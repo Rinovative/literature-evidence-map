@@ -17,7 +17,8 @@ Responsibilities:
     its title never takes this route; an archive in the inbox is listed as not read
   - Check that a PDF with a stamped DOI is attached although its metadata cannot be decoded
   - Check the records with the source of each PDF (its bare file name, or the address of a fetched one), the copied PDFs
-    and the report of that import, and a new conference paper filed under the year of its proceedings
+    and the report of that import, and a new conference paper filed under the year of its proceedings with
+    its split author names
   - Check the removal: a mixed import deletes the attached, created and duplicate PDFs from `inbox/` and
     `records/fetched/` with the folder it empties, keeps the unfiled PDFs, the other files and the receipts, and reports
     and prints the count; a filed PDF stays when it lies outside the project, is reached through a link or belongs to a
@@ -153,12 +154,14 @@ def test_a_pdf_of_a_new_work_is_filed_under_names_from_its_record(project: Path)
 
 def test_a_new_conference_paper_is_filed_under_the_year_of_its_proceedings(project: Path) -> None:
     container = ["Proceedings of the 2019 Conference on Image Restoration"]
-    registered = {"message": {"DOI": "10.1000/new", "type": "proceedings-article", "container-title": container}}
+    authors = [{"given": given, "family": family} for given, family in (("A.", "Lin"), ("B.", "Su"), ("C.", "Wu"))]
+    registered = {"message": {"DOI": "10.1000/new", "type": "proceedings-article", "container-title": container, "author": authors}}
     api = FakeApi(ANSWERS | {f"{CROSSREF}/10.1000/new": (200, registered)})
     (result,) = importer.import_pdfs(project, [project / "inbox" / "new.pdf"], project.parent / "cache", env={}, transport=api).pdfs
     assert (result.outcome, result.key) == ("created", NEW_KEY.replace("2023", "2019"))
     metadata = store.load_project(project).works[result.key or ""].metadata
     assert (metadata.year, metadata.citation_label) == (2019, "Lin, Su et al. (2019)")
+    assert [f"{name.given} {name.family}" for name in metadata.author_names] == metadata.authors  # split by Crossref, in the spelling of the authors
 
 
 def test_a_new_work_whose_publication_lookup_times_out_is_filed_without_it_and_the_warning_reported(project: Path) -> None:
@@ -285,6 +288,7 @@ def test_a_pdf_without_usable_text_is_reported_with_the_ocr_command(project: Pat
     assert "Recover the text of the `no_text` PDFs, then import them again:" in rendered
     assert f"literature-evidence-map recover-texts --cache {pages} {project / 'inbox' / 'b_blank.pdf'}" in rendered
     assert "--env-file" not in rendered  # the import was given none
+    assert "if nothing is recognised, add it with `store`" in rendered  # the way out where the recovery finds no text
 
 
 def test_the_rerun_import_of_a_no_text_pdf_names_the_imports_env_file_and_the_text_recovery_none(

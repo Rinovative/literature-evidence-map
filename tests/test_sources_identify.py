@@ -413,6 +413,7 @@ def test_a_pdf_doi_openalex_does_not_know_identifies_the_work_as_crossref_gives_
         pages="1-9",
         article_number="42",
         publisher="ACM",
+        families=("Brown",),
     )
     assert (doi, found, reason) == ("10.1000/beta", given, "")
 

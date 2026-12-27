@@ -10,11 +10,15 @@ Responsibilities:
   - Render the crop from the original PDF with the pinned render profile `RENDER` and return it with its caption
     locator, rectangle and binding, or one refusal reason (`Refusal`), for a group of one or two requests
     (`resolve_figures`), each member resolved on its own so a refused member leaves its partner usable
+  - Cut the region a request states instead of searching one, its edges snapped to white (module notes)
+  - List the lines of page texts that read as a figure caption, each as a quote a request can name (`list_captions`)
 
 Design principles:
+  - A stated region says which figure is meant, so the rules that find or doubt one (a caption's lead, its uniqueness on
+    the page, the layout) do not apply to it, and an OCR page works; its edges never run through ink
   - Fail closed with one reason, never a fallback crop: a caption not on the page alone, one running over a page break,
     a duplicate anchor, no caption lead, a page without line geometry (an OCR page: its text may verify the caption,
-    the crop stays unavailable), no region, competing regions, clipped or contaminated bounds, too few pixels; where
+    only a stated region is cut), no region, competing regions, clipped or contaminated bounds, too few pixels; where
     the figure's extent or ownership is unclear, the crop is refused rather than guessed
   - Deterministic: the same PDF bytes, page texts, request and display give the same rectangle and the same image bytes
     (the PDFium build, pypdfium2, Pillow and its zlib, all named in `RENDER`); the PDF bytes must have the sha256 of the
@@ -56,9 +60,18 @@ Notes:
     caption, anywhere across the band), may be the figure's and clip it, as does ink within `_EDGE` of the band's sides
     or the far edge. The crop is the ink padded by `_PAD` within the region.
     Known limit: a line of the figure set like body text bounds the region as the page's, so the crop stops short of it.
-  Render profile `crop/1` of `RENDER`: the crop rectangle at `_CROP_DPI` dpi, as pypdfium2 cuts it from the page's crop
-  box, without page rotation (only an unrotated page has geometry), annotations and forms not drawn, RGB on white, PNG
-  encoded by Pillow with its defaults. Bump it when any of these changes.
+  Stated region (`FigureRequest.region`):
+    The page is rendered whole once with the render profile. The ink (the grey below `_INK`) is read off that image and
+    the crop is cut out of it, so no outermost row or column of the crop holds ink and every page PDFium renders works, a
+    turned one as it is displayed; the rectangle only reports the pixels, in points from the image's lower left corner.
+    Every edge line must be free of ink within the crop's extent on the other axis. One that is not moves to the nearest
+    free line at most `_SNAP` of the page's size from where it was stated, of two equally near ones to the outer. The
+    edges bound each other's lines, so they are placed in turn until a turn changes nothing, in at most `_ROUNDS`
+    turns; an edge without a free line in reach, or edges that never settle, are `clipped`. The crop is the ink inside,
+    at least `_FIGURE` in both directions (else `no_region`), padded by up to `_PAD` as far as the page stays white.
+  Render profile `crop/1` of `RENDER`: the crop rectangle (for a stated region the whole page) at `_CROP_DPI` dpi, as
+  pypdfium2 cuts it from the page's crop box (without a stated region a rotated page is `no_geometry`), annotations and
+  forms not drawn, RGB on white, PNG encoded by Pillow with its defaults. Bump it when any of these changes.
   Pixels: a crop is refused when the display box the renderer proposes would show the PNG PDFium rendered at more than
   `MAX_UPSCALE` times its size (the aspect-preserving fit of its pixels).
 
@@ -80,7 +93,7 @@ from typing import Any, Literal
 import numpy as np
 import numpy.typing as npt
 import pypdfium2 as pdfium  # type: ignore[import-untyped]  # pypdfium2 ships no py.typed marker
-from PIL import features
+from PIL import Image, features
 
 from . import evidence_layout as layout
 from . import evidence_quotes as quotes
@@ -99,6 +112,7 @@ type Refusal = Literal[
     "contaminated",
     "too_few_pixels",
 ]
+type Region = tuple[float, float, float, float]  # left, top, right, bottom as shares of the displayed page's width and height from its top left
 type _Rendered = tuple[bytes, tuple[int, int]]  # a crop's PNG bytes and its width and height in pixels
 
 COORDINATES = "pdf-points unrotated left-bottom-right-top"  # the system of `FigureCrop.box`, that of evidence_layout
@@ -132,14 +146,22 @@ _SIZE = 0.3  # points the font size of a caption's continuation differs at most
 _LABEL = 12.0  # points a line of a figure (a label, a legend, a title) lies from its artwork or another of its lines at most
 _PANEL = 24.0  # points of white across a figure's artwork that part two groups needing panel names to be one figure
 _PANEL_NAME = re.compile(r"\(([A-Za-z]|left|right|top|bottom)\)")  # a panel the caption or a line of the figure names
+_SNAP = 0.02  # share of the page's width or height an edge of a stated region moves to reach white at most
+_ROUNDS = 8  # turns in which the edges of a stated region settle at most
+_CAPTION_LETTERS = 24  # letters a listed caption holds at least, else the lines below join it, above `quotes.MIN_QUOTE_CHARS`
+_BROKEN = ("-", chr(0xFFFE))  # how a word split at the line end reads in a normalized line
 
 
 @dataclass(frozen=True, slots=True)
 class FigureRequest:
-    """A figure the agent chose: its 1-based physical page and a quote of its caption from the caption's start."""
+    """A figure the agent chose: its 1-based physical page, a quote of its caption from the caption's start and, if stated, its region.
+
+    A region holds `left < right` and `top < bottom` within 0 to 1 (`project_schema.SlideFigure` checks it).
+    """
 
     page: int
     caption: str
+    region: Region | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,8 +178,8 @@ class CaptionLocator:
 class FigureCrop:
     """The outcome of one request: the crop and its rendered PNG, or the refusal with what was verified before it.
 
-    `box` is in `COORDINATES`, `pixels` the PNG's width and height, `render` the profile id; `pdf_sha256` and
-    `pages_sha256` bind the PDF bytes and the page texts.
+    `box` is in `COORDINATES` (of a stated region on the displayed page), `pixels` the PNG's width and height, `render` the
+    profile id; `pdf_sha256` and `pages_sha256` bind the PDF bytes and the page texts.
     """
 
     request: FigureRequest
@@ -473,17 +495,66 @@ def _crop(page: _Page, first: int, last: int) -> Box | Refusal:
     return (max(region[0], ink[0] - _PAD), max(region[1], ink[1] - _PAD), min(region[2], ink[2] + _PAD), min(region[3], ink[3] + _PAD))
 
 
-def _render(page_object: Any, cropbox: Box, box: Box) -> _Rendered:  # noqa: ANN401 - an untyped pypdfium2 page
-    """Render a crop rectangle with the profile `RENDER` and return its PNG bytes and pixel size."""
-    crop = (box[0] - cropbox[0], box[1] - cropbox[1], cropbox[2] - box[2], cropbox[3] - box[3])
+def _render(page_object: Any, crop: Box = (0, 0, 0, 0)) -> Image.Image:  # noqa: ANN401 - an untyped pypdfium2 page
+    """Render the page without the points `crop` cuts off its left, bottom, right and top with the profile `RENDER`."""
     bitmap = page_object.render(scale=_CROP_SCALE, crop=crop, draw_annots=False, may_draw_forms=False, rev_byteorder=True)
     try:
-        image = bitmap.to_pil().convert("RGB")  # a copy: the bitmap's buffer is released below
+        return bitmap.to_pil().convert("RGB")  # a copy: the bitmap's buffer is released below
     finally:
         bitmap.close()
-    found = io.BytesIO()
-    image.save(found, format="PNG")
-    return found.getvalue(), image.size
+
+
+def _inked(mask: npt.NDArray[np.bool_], edges: Sequence[int], index: int, line: int) -> bool:
+    """Whether a column (`index` 0 or 2) or row (1 or 3) of a mask holds ink between the two edges on the other axis.
+
+    `edges` are the first column, first row, last column and last row of a rectangle.
+    """
+    left, top, right, bottom = edges
+    return bool((mask[line, left : right + 1] if index % 2 else mask[top : bottom + 1, line]).any())
+
+
+def _snapped(mask: npt.NDArray[np.bool_], region: Region) -> list[int] | None:
+    """Return the edges (`_inked`) of a stated region moved to white (module notes), None when one has no white line in reach."""
+    sizes = (mask.shape[1], mask.shape[0]) * 2
+    stated = [min(int(share * size), size - 1) for share, size in zip(region, sizes, strict=True)]
+    edges = list(stated)
+    for _ in range(_ROUNDS):
+        before = list(edges)
+        for index, (size, line) in enumerate(zip(sizes, stated, strict=True)):
+            reach, outward = int(_SNAP * size), 1 if index > 1 else -1
+            moves = sorted(range(-reach, reach + 1), key=lambda move: (abs(move), -move))  # the nearest first, of two the outer one
+            places = (line + move * outward for move in moves)
+            edges[index] = next((place for place in places if 0 <= place < size and not _inked(mask, edges, index, place)), line)
+        if edges == before:
+            return None if any(_inked(mask, edges, index, line) for index, line in enumerate(edges)) else edges
+    return None
+
+
+def _cut(document: Any, page: int, region: Region) -> tuple[Box, Image.Image] | Refusal:  # noqa: ANN401 - an untyped pypdfium2 document
+    """Return the rectangle and the image of a stated region, judged and cut on the same pixels (module notes), or why there is none."""
+    page_object = document[page - 1]
+    try:
+        image = _render(page_object)  # the whole page as it is displayed
+    finally:
+        page_object.close()
+    mask = np.asarray(image.convert("L")) < _INK
+    snapped = _snapped(mask, region)
+    if snapped is None:
+        return "clipped"
+    left, top, right, bottom = snapped
+    window = mask[top : bottom + 1, left : right + 1]
+    rows, columns = np.flatnonzero(window.any(axis=1)), np.flatnonzero(window.any(axis=0))
+    if not len(rows) or min(np.ptp(rows), np.ptp(columns)) + 1 < _FIGURE * _CROP_SCALE:
+        return "no_region"
+    edges = [left + int(columns[0]), top + int(rows[0]), left + int(columns[-1]), top + int(rows[-1])]
+    for _ in range(round(_PAD * _CROP_SCALE)):  # line by line, each judged over the extent reached: the outermost lines stay free of ink
+        for index, step in enumerate((-1, -1, 1, 1)):
+            line = edges[index] + step
+            if 0 <= line < mask.shape[1 - index % 2] and not _inked(mask, edges, index, line):
+                edges[index] = line
+    left, top, right, bottom = edges[0], edges[1], edges[2] + 1, edges[3] + 1
+    box = (left / _CROP_SCALE, (image.height - bottom) / _CROP_SCALE, right / _CROP_SCALE, (image.height - top) / _CROP_SCALE)
+    return box, image.crop((left, top, right, bottom))
 
 
 def _spans_pages(quote: str, pages: Sequence[str], page: int) -> bool:
@@ -496,12 +567,29 @@ def _spans_pages(quote: str, pages: Sequence[str], page: int) -> bool:
     )
 
 
+def _line_bounds(page_text: str) -> list[tuple[int, int]]:
+    """Return the start and end of each line of a page text without its break: those of its layout."""
+    bounds: list[tuple[int, int]] = []
+    offset = 0
+    for kept in page_text.splitlines(keepends=True):
+        bounds.append((offset, offset + len(kept.splitlines()[0])))
+        offset += len(kept)
+    return bounds
+
+
 def _resolve(document: Any, texts: text.PageTexts, request: FigureRequest, display: tuple[int, int]) -> FigureCrop:  # noqa: ANN401 - an untyped pypdfium2 document
     """Resolve one request (`resolve_figures`)."""
 
     def outcome(refusal: Refusal | None, caption: CaptionLocator | None = None, box: Box | None = None, made: _Rendered | None = None) -> FigureCrop:
         image, pixels = made if made is not None else (None, None)
         return FigureCrop(request, caption, box, COORDINATES, pixels, image, texts.sha256, texts.pages_sha256, RENDER, refusal)
+
+    def cropped(caption: CaptionLocator, box: Box, image: Image.Image) -> FigureCrop:
+        if min(display[0] / image.width, display[1] / image.height) > MAX_UPSCALE:  # the fit of the pixels PDFium rendered
+            return outcome("too_few_pixels", caption, box)
+        png = io.BytesIO()
+        image.save(png, format="PNG")
+        return outcome(None, caption, box, (png.getvalue(), image.size))
 
     if not 1 <= request.page <= len(texts.pages):
         return outcome("caption_not_on_page")
@@ -510,14 +598,13 @@ def _resolve(document: Any, texts: text.PageTexts, request: FigureRequest, displ
     if not found:
         return outcome("caption_spans_pages" if _spans_pages(request.caption, texts.pages, request.page) else "caption_not_on_page")
     status, start, end = found[0]
+    caption = CaptionLocator(request.page, start, end, status)
+    if request.region is not None:
+        cut = _cut(document, request.page, request.region)
+        return outcome(cut, caption) if isinstance(cut, str) else cropped(caption, *cut)
     if len(found) > 1:
         return outcome("duplicate_anchor")
-    caption = CaptionLocator(request.page, start, end, status)
-    bounds: list[tuple[int, int]] = []  # each line of the page text without its break: those of its layout
-    offset = 0
-    for kept in page_text.splitlines(keepends=True):
-        bounds.append((offset, offset + len(kept.splitlines()[0])))
-        offset += len(kept)
+    bounds = _line_bounds(page_text)
     first = next(index for index, (left, right) in enumerate(bounds) if left <= start < right)
     last = next(index for index, (left, right) in enumerate(bounds) if left < end <= right)
     page_layout = layout.read_page_layout(document, texts, request.page)
@@ -534,12 +621,33 @@ def _resolve(document: Any, texts: text.PageTexts, request: FigureRequest, displ
         box = _crop(page, first, last)
         if isinstance(box, str):
             return outcome(box, caption)
-        made = _render(page_object, page.cropbox, box)
-        if min(display[0] / made[1][0], display[1] / made[1][1]) > MAX_UPSCALE:  # the fit of the pixels PDFium rendered
-            return outcome("too_few_pixels", caption, box)
-        return outcome(None, caption, box, made)
+        edges = page.cropbox
+        return cropped(caption, box, _render(page_object, (box[0] - edges[0], box[1] - edges[1], edges[2] - box[2], edges[3] - box[3])))
     finally:
         page_object.close()
+
+
+def list_captions(pages: Sequence[str]) -> tuple[tuple[int, str], ...]:
+    """Return every line of the page texts that reads as a figure caption, as its 1-based page and a quote, each pair once in page order.
+
+    Such a line starts with a figure label and number followed by a delimiter or the line end (`_is_lead` on the text
+    alone). The quote is the normalized line without a word split at its end, with the lines below it until it holds
+    `_CAPTION_LETTERS` letters, so `resolve_figures` finds it again.
+    """
+
+    def quoted(raw: str) -> str:
+        words = quotes.normalize(quotes.join_wraps(raw)).split(" ")
+        return " ".join(words[:-1] if words[-1].endswith(_BROKEN) else words)
+
+    found: list[tuple[int, str]] = []
+    for number, page_text in enumerate(pages, start=1):
+        bounds = _line_bounds(page_text)
+        for index, (start, end) in enumerate(bounds):
+            if _is_lead(page_text, (start, end), (), 0.0):
+                quotes_to_line = (quoted(page_text[start:last]) for _, last in bounds[index:])
+                enough = (quote for quote in quotes_to_line if sum(map(str.isalpha, quote)) >= _CAPTION_LETTERS)
+                found.append((number, next(enough, quoted(page_text[start:end]))))
+    return tuple(dict.fromkeys(found))
 
 
 def resolve_figures(pdf: Path, texts: text.PageTexts, requests: Sequence[FigureRequest], *, display: tuple[int, int]) -> tuple[FigureCrop, ...]:
@@ -552,7 +660,7 @@ def resolve_figures(pdf: Path, texts: text.PageTexts, requests: Sequence[FigureR
     texts : evidence.text.PageTexts
         Its page texts, as `evidence_text.load_page_texts` serves them.
     requests : Sequence[FigureRequest]
-        One or two requests, each a physical page and a caption quote.
+        One or two requests, each a physical page, a caption quote and optionally the figure's region on that page.
     display : tuple[int, int]
         Width and height in pixels of the box the renderer proposes to show a figure in; a crop whose rendered pixels it
         would enlarge more than `MAX_UPSCALE` times is refused (`too_few_pixels`).

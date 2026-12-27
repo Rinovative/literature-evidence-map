@@ -129,9 +129,9 @@ def _kind(publication: schema.Publication | None) -> str:
 
 
 def _creators(metadata: schema.Metadata) -> list[dict[str, str]]:
-    """Return the authors with family and given names: those of the checked bibliography, else each display name split before its last word."""
-    if metadata.bibliography is not None:
-        names = [(name.family, name.given or "") for name in metadata.bibliography.names]
+    """Return the authors with family and given names: the stored split names, else each display name split before its last word."""
+    if metadata.author_names:
+        names = [(name.family, name.given or "") for name in metadata.author_names]
     else:
         families = keys.display_families(metadata.authors)
         names = [(family, name.strip().removesuffix(family).strip()) for name, family in zip(metadata.authors, families, strict=True) if family]
@@ -143,11 +143,11 @@ def _item(work: schema.Work, collection: str) -> dict[str, Any]:
     metadata, publication = work.metadata, work.metadata.publication
     kind = _kind(publication)
     doi = schema.normalize_doi(metadata.doi or "")
-    fields = {
+    fields: dict[str, str | None] = {
         "title": metadata.title,
         "date": metadata.publication_date or str(metadata.year or ""),
         "DOI": doi,
-        "url": f"https://doi.org/{doi}" if doi else metadata.url,
+        "url": f"https://doi.org/{doi}" if doi else "",
     }
     if publication is not None and kind in _CONTAINERS:
         fields[_CONTAINERS[kind]] = publication.container

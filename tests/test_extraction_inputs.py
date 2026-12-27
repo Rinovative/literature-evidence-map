@@ -6,8 +6,6 @@ Responsibilities:
     across a U+FFFD where the fuzzy stage accepts the passage, else `unverified`
   - Check for a U+FFFE that ends a page that the next page's first character decides alike, that the next page is
     rendered as alone and that a quote copied across the page break gets the same status
-  - Check that a quote found on another page than stated gets `needs_review` and a locator on the page where it was
-    found, and that a quote not found gets no locator (`quote_locator`)
 
 Design principles:
   - The page texts are short strings built in the test, so no PDF, fixture file or real content is involved
@@ -23,7 +21,6 @@ import yaml
 
 from literature_evidence_map import evidence
 from literature_evidence_map.extraction import extraction_inputs as inputs
-from literature_evidence_map.project import project_schema as schema
 
 
 @pytest.mark.parametrize(
@@ -102,12 +99,3 @@ def test_a_quote_copied_across_a_page_final_mark_gets_the_check_status(pages: li
     first, second = re.split(r"=== page \d ===\n", inputs.render_pages(pages))[1:]
     assert " ".join(f"{first.rstrip()}{second.lstrip()}".split()) == quote  # copied across the page break, its edges dropped
     assert evidence.quotes.verify_quote(quote, pages, 1).status == status
-
-
-def test_a_quote_found_on_another_page_than_stated_is_located_where_it_was_found() -> None:
-    pages = ["The model preserves the colour balance of every image exactly.", "Energy drifts slowly over long rollouts in every test case."]
-    check, locator = inputs.quote_locator("Energy drifts slowly over long rollouts", 1, "Results", pages, "w.pdf")
-    assert (check.status, check.page) == ("needs_review", 2)
-    source = schema.SourceRef(artifact="pdf", ref="w.pdf")
-    assert locator == schema.Locator(page=2, place="Results", quote="Energy drifts slowly over long rollouts", status="needs_review", source=source)
-    assert inputs.quote_locator("Nothing like this stands anywhere", 1, "Results", pages, "w.pdf")[1] is None  # not found: no locator

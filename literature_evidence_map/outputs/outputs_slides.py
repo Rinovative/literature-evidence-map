@@ -1,15 +1,16 @@
-"""Slide deck of a literature project from one template: overview tables of all works, detail and figure slides.
+"""Slide deck of a literature project from one template: per topic the overview table, then its works' detail and figure slides.
 
 Responsibilities:
   - Lay out the deck of the shown works (`build_slides`, `outputs_checks.shown_project`: no excluded work): cover,
-    contents, the overview tables grouped by section (`project_sorting.sections`: each topic cluster, then its
-    sub-themes, titled `2 <label>` and `2.3 <short> · <label>`), then a group of the works without cluster
-    (a row per work in the columns of `presentation.slide_columns`: citation, method and short name, the first sentence
-    of its description as mechanism (`mechanism`), tier only for a project with tiers, area, contribution, year or
-    cluster; in the sorting's one order, `project_sorting.works_by_section`, which the workbook's overview shares;
-    paginated by the rows' heights), then per group the detail slide of each work
-    with slide texts (a statement with a non-blank text in its `slide` record) in table order, each followed by its
-    figure slides
+    contents, the legend of the codes the slides show (the tiers and, with a detail slide, the codes of its matrix
+    strip; no slide without any), then group by group its overview tables and right after them the slides of its works; a group is a
+    section (`project_sorting.sections`: each topic cluster, then its sub-themes, titled `2 <label>` and
+    `2.3 <short> · <label>`), the last one the works without cluster
+  - Fill the overview tables with a row per work in the columns of `presentation.slide_columns` (citation, method and
+    short name, the first sentence of its description as mechanism (`mechanism`), tier only for a project with tiers,
+    area, contribution, year or cluster) in the sorting's one order (`project_sorting.works_by_section`, which the
+    workbook's works sheet shares), paginated by the rows' heights; give each work with slide texts (a statement with
+    a non-blank text in its `slide` record) its detail slide in table order, followed by its figure slides
   - Draw the deck light or dark (`_Palette`): in the built-in design on python-pptx's default template, the dark one
     with a dark master background; or on a slide template, emptied of its slides, of the parts that show or name them
     and of its custom properties, every slide on its first blank layout and on its master's background
@@ -29,14 +30,14 @@ Responsibilities:
     in italic grey
   - Mark the overview citation and the detail title of a work whose bibliography was not found
     (`outputs_checks.bibliography_found`) the same way, followed by the label of `outputs_checks.BIBLIOGRAPHY_LABELS`
-  - Resolve each figure group on the work's filed PDF and its page texts (`evidence_figures.resolve_figures`,
-    `sources_identify.load_texts`) before the layout, so every slide number is known: a pair stands side by side when
-    both crops are taller than wide, stacked otherwise, each as large as its cell and `evidence_figures.MAX_UPSCALE`
-    allow, with corners rounded by `_CORNER`; a refused figure is left out and named in the summary, each figure of a
-    work without a filed PDF (none of its file in `pdf_paths`) as `no_pdf`
+  - Resolve each figure group, a figure with its stated region, on the work's filed PDF and its page texts
+    (`evidence_figures.resolve_figures`, `sources_identify.load_texts`) before the layout, so every slide number is
+    known: a pair stands side by side when both crops are taller than wide, stacked otherwise, each as large as its
+    cell and `evidence_figures.MAX_UPSCALE` allow, with corners rounded by `_CORNER`; a refused figure is left out and
+    named in the summary, each figure of a work without a filed PDF (none of its file in `pdf_paths`) as `no_pdf`
   - Shrink a text that does not fit its box down to a floor size, then cut it with an ellipsis and name it in the summary
-  - Return the deck's bytes with the slide count, the work-to-slide map, the core works without slide texts
-    (`has_texts`, the one test of slide texts), the refused figures and the cut texts
+  - Return the deck's bytes with the slide count, the work-to-slide map (`has_texts`, the one test of slide texts),
+    the refused figures and the cut texts
 
 Design principles:
   - The same project, PDFs, page texts, date, theme and template give the same bytes: fixed document times and zip
@@ -44,8 +45,8 @@ Design principles:
   - The labels and the date format of a project language live in one mapping (`_LABELS`)
   - A text's fit is estimated from its character count (`_CHAR_WIDTH` of the em of Arial, whose metrics LibreOffice's
     Liberation Sans shares), so the fit needs no font file
-  - A crop is resolved against its cell in the area above a footer (`_CHECKED`), so a figure slide, which has none,
-    refuses no crop a slide with one would show; it is drawn into its taller cell at most `evidence_figures.MAX_UPSCALE`
+  - A crop is resolved against its cell in the area above a footer (`_CHECKED`, for a figure alone `DISPLAY_BOX`), so a
+    figure slide, which has none, refuses no crop a slide with one would show; it is drawn into its taller cell at most `evidence_figures.MAX_UPSCALE`
     times its pixels, so the limit holds for the shown size
   - Links are shape clicks like those of the owner's earlier decks, so a linked text keeps its look; only a table cell
     and the citation inside a header line link by their text run. A slide jump is set once every slide exists
@@ -143,6 +144,7 @@ _COLUMN_WIDTHS: Mapping[str, float] = MappingProxyType(
 )
 _GROUP_WIDTH = 20.58  # cm, the contents column of the sections, before `_CONTENTS_COLUMNS`
 _CONTENTS_COLUMNS = (("works", 5.0), ("slide", 5.0))
+_LEGEND_COLUMNS = (("code", 6.0), ("meaning", 24.58))
 _MARKED = frozenset({"method", "tier"})  # the overview columns whose empty cell shows the `missing` word
 _LINKED = frozenset({"citation", "method"})  # the overview columns whose cell jumps to the work's detail slide
 _FIELDS = (("problem", 2.24, 5.16, 14.07), ("core", 2.24, 9.92, 14.07), ("results", 17.58, 5.16, 15.24), ("scope", 17.58, 9.92, 15.24))
@@ -157,6 +159,9 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "scope": "Geltungsbereich",
                 "overview": "Literaturübersicht",
                 "contents": "Inhalt",
+                "legend": "Legende",
+                "code": "Kürzel",
+                "meaning": "Bedeutung",
                 "cluster": "Cluster",
                 "works": "Arbeiten",
                 "slide": "Folie",
@@ -182,6 +187,9 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "scope": "Scope",
                 "overview": "Literature overview",
                 "contents": "Contents",
+                "legend": "Legend",
+                "code": "Code",
+                "meaning": "Meaning",
                 "cluster": "Cluster",
                 "works": "Works",
                 "slide": "Slide",
@@ -249,11 +257,10 @@ class RefusedFigure:
 
 @dataclass(frozen=True, slots=True)
 class SlidesSummary:
-    """Result of a build: slide count, the slides of each work in project order, core works without slide texts, refused figures and cut texts."""
+    """Result of a build: slide count, the slides of each work in project order, refused figures and cut texts."""
 
     slides: int
     works: Mapping[str, WorkSlides]
-    without_texts: tuple[str, ...]
     refused: tuple[RefusedFigure, ...]
     cut: tuple[str, ...]
 
@@ -372,6 +379,9 @@ def _pages(columns: Sequence[tuple[str, float]], rows: Sequence[tuple[str, Seque
 def _pixels(cell: _Box) -> tuple[int, int]:
     """Return the display box of a cell in pixels at `_DISPLAY_DPI`."""
     return round(cell[2] / 2.54 * _DISPLAY_DPI), round(cell[3] / 2.54 * _DISPLAY_DPI)
+
+
+DISPLAY_BOX = _pixels(_CHECKED)  # the display box a figure alone on its slide is resolved against, also by the preview (`outputs_figures`)
 
 
 def _pair_cells(crops: Sequence[evidence.figures.FigureCrop], area: _Box) -> tuple[_Box, _Box]:
@@ -587,7 +597,7 @@ class _Deck:
 
     def strip(self, slide: Slide, work: schema.Work) -> None:
         """Add the strip of the project's first matrix with columns in two rows: per column label and code, italic grey unless `verified`."""
-        matrix = next((entry for entry in self.project.settings.matrices if entry.columns), None)
+        matrix = _strip_matrix(self.project)
         if matrix is None:
             return
         left, top, width, height = _STRIP
@@ -624,7 +634,7 @@ class _Deck:
         A work without a filed PDF (no PDF record, or none of its file in `pdf_paths`) refuses each figure as `no_pdf`.
         """
         assert work.slide is not None  # noqa: S101 - figures belong to a work with slide texts
-        groups = [[evidence.figures.FigureRequest(item.page, item.caption) for item in group] for group in work.slide.figures]
+        groups = [[evidence.figures.FigureRequest(item.page, item.caption, item.region) for item in group] for group in work.slide.figures]
         pdf = work.metadata.pdf
         filed = None if pdf is None else self.pdf_paths.get(pdf.name)  # `pdf_paths` alone locates a PDF, as for the links
         if filed is None:
@@ -635,7 +645,7 @@ class _Deck:
         shown: list[list[_Shown]] = []
         for group in groups:
             assert texts is not None  # noqa: S101 - read above for any group
-            first = [evidence.figures.resolve_figures(path, texts, [request], display=_pixels(_CHECKED))[0] for request in group]
+            first = [evidence.figures.resolve_figures(path, texts, [request], display=DISPLAY_BOX)[0] for request in group]
             boxed = [crop for crop in first if crop.box is not None]  # the crops found, also those too small for the whole area
             if len(boxed) == len(group) == 2:  # noqa: PLR2004 - a pair, each resolved again against its own cell
                 cells = zip(_pair_cells(boxed, _CHECKED), _pair_cells(boxed, _FIGURES), strict=True)  # the cell checked, the cell drawn into
@@ -735,6 +745,27 @@ def _groups(project: store.Project, without: str) -> list[tuple[str, list[schema
     return [(without if section is None else section.title, works) for section, works in sorting.works_by_section(project)]
 
 
+def _strip_matrix(project: store.Project) -> schema.MatrixSpec | None:
+    """Return the matrix a detail slide shows as its strip: the project's first one with columns, None without one."""
+    return next((matrix for matrix in project.settings.matrices if matrix.columns), None)
+
+
+def _legend(project: store.Project, *, strip: bool) -> list[tuple[str, list[_Text]]]:
+    """Return the legend's rows by name: a row per tier and, with `strip`, one for the codes of the matrix strip.
+
+    A tier shows its label and its description, where that says more; a code the first part of its meaning, up to a colon, as on the page.
+    """
+    rows = [
+        (tier.key, [_Text(tier.key, _METHOD), _Text(": ".join(dict.fromkeys((tier.label, tier.description))), _ENTRY)])
+        for tier in project.settings.tiers
+    ]
+    matrix = _strip_matrix(project) if strip else None
+    if matrix is not None and matrix.codes:
+        codes = " \N{MIDDLE DOT} ".join(f"{entry.code} {entry.meaning.split(':', 1)[0].strip()}" for entry in matrix.codes)
+        rows.append((matrix.label, [_Text(matrix.label, _METHOD), _Text(codes, _ENTRY)]))
+    return rows
+
+
 def build_slides(  # noqa: PLR0913 - the project, its folder, the cache, and the date, theme and template the deck shows
     project: store.Project, folder: Path, cache: Path, pdf_paths: Mapping[str, str], *, date: dt.date, dark: bool, template: Path | None
 ) -> tuple[bytes, SlidesSummary]:
@@ -761,8 +792,7 @@ def build_slides(  # noqa: PLR0913 - the project, its folder, the cache, and the
     Returns
     -------
     tuple[bytes, SlidesSummary]
-        The deck's bytes; slide count, the slides of every work, the core works without slide texts, the refused figures
-        and the cut texts.
+        The deck's bytes; slide count, the slides of every work, the refused figures and the cut texts.
 
     Raises
     ------
@@ -779,12 +809,18 @@ def build_slides(  # noqa: PLR0913 - the project, its folder, the cache, and the
     columns = _work_columns(project)
     names = [name for name, _ in columns]
     tables = [(label, _pages(columns, [(work.key, deck.row(work, names)) for work in works])) for label, works in groups]
-    contents = math.ceil(len(groups) / _ROWS)
-    *first, number = itertools.accumulate((len(pages) for _, pages in tables), initial=2 + contents)  # each group's first table slide
-    table_slide = {key: start + index for (_, pages), start in zip(tables, first, strict=True) for index, page in enumerate(pages) for key, _ in page}
+    legend = _legend(project, strip=bool(shown))
+    number = 2 + math.ceil(len(groups) / _ROWS) + math.ceil(len(legend) / _ROWS)  # the first slide after the cover, the contents and the legend
+    first: list[int] = []  # each group's first table slide
+    table_slide: dict[str, int] = {}
     detail_slide: dict[str, int] = {}
-    for key, figures in shown.items():
-        detail_slide[key], number = number, number + 1 + len(figures)
+    for (_, pages), (_, works) in zip(tables, groups, strict=True):
+        first.append(number)
+        table_slide |= {key: number + index for index, page in enumerate(pages) for key, _ in page}
+        number += len(pages)
+        for work in works:
+            if work.key in shown:
+                detail_slide[work.key], number = number, number + 1 + len(shown[work.key])
     cover = deck.slide()
     deck.text(cover, (_LEFT, 4.8, _WIDTH, 1.0), _Text(words["overview"], 20, 14, bold=True), "cover")
     deck.text(cover, (_LEFT, 6.0, _WIDTH, 3.2), _Text(project.settings.title, 36, 24, bold=True, color="accent"), "cover: title")
@@ -796,7 +832,11 @@ def build_slides(  # noqa: PLR0913 - the project, its folder, the cache, and the
         slide = deck.slide()
         deck.head(slide, _crumb([project.settings.title]), _title(words["contents"]), "contents")
         deck.table(slide, (("cluster", _GROUP_WIDTH), *_CONTENTS_COLUMNS), rows[start : start + _ROWS])
-    for label, pages in tables:
+    for start in range(0, len(legend), _ROWS):
+        slide = deck.slide()
+        deck.head(slide, _crumb([words["overview"]], 2), _title(words["legend"]), "legend")
+        deck.table(slide, _LEGEND_COLUMNS, legend[start : start + _ROWS])
+    for (label, pages), (_, works) in zip(tables, groups, strict=True):
         for index, page in enumerate(pages):
             slide = deck.slide()
             deck.head(slide, _crumb([words["overview"]], 2), _title(label if len(pages) == 1 else f"{label} ({index + 1}/{len(pages)})"), label)
@@ -805,7 +845,6 @@ def build_slides(  # noqa: PLR0913 - the project, its folder, the cache, and the
                 jump = detail_slide.get(key)
                 linked.append((key, [dataclasses.replace(cell, link=jump) if n in _LINKED else cell for n, cell in zip(names, cells, strict=True)]))
             deck.table(slide, columns, linked)
-    for label, works in groups:
         for work in works:
             if work.key not in shown:
                 continue
@@ -819,5 +858,4 @@ def build_slides(  # noqa: PLR0913 - the project, its folder, the cache, and the
                 deck.figure(work, crumb, title, items)
     deck.resolve_jumps()
     placed = MappingProxyType({key: WorkSlides(table_slide[key], detail_slide.get(key)) for key in project.works})
-    without = tuple(key for key, work in project.works.items() if work.classification.core and not has_texts(work))
-    return _serialize(deck.deck), SlidesSummary(len(deck.deck.slides), placed, without, tuple(deck.refused), tuple(deck.cut))
+    return _serialize(deck.deck), SlidesSummary(len(deck.deck.slides), placed, tuple(deck.refused), tuple(deck.cut))

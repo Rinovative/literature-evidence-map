@@ -53,7 +53,7 @@ from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
 
 ALPHA, BETA = "2020_Alpha_Network", "2021_Beta_Method"
-UNVERIFIED = {"status": "unverified", "source": {"artifact": "graph", "ref": "ideas/B023"}}
+UNVERIFIED = {"status": "unverified", "source": {"artifact": "agent", "ref": "store"}}
 VERIFIED = {"page": 4, "place": "Section 3", "quote": "The model conserves mass.", "status": "verified", "source": {"artifact": "pdf", "ref": "p4"}}
 LONG_TEXT = " ".join(["word"] * 100)
 TRICKY_TITLE = 'Yes: "Müller" \N{EN DASH} 1e3, null\nsecond line'
@@ -160,9 +160,6 @@ def _work(key: str, legacy_id: str, title: str, relations: list[dict[str, Any]],
         "matrix": matrix,
         "implementations": [_implementation(implementation_id, "A1")],
         "relations": relations,
-        "alternatives": [
-            {"field": f"implementations[{implementation_id}].how", "value": ["a", None, 2.5], "source": {"artifact": "workbook", "ref": "row 17"}}
-        ],
     }
 
 
@@ -172,7 +169,7 @@ WORKS = {
         "W1",
         "Alpha network",
         [
-            {"id": "r1", "role": "extends", "target": BETA, "detail": "d", "citing": VERIFIED, "cited": UNVERIFIED},
+            {"id": "r1", "role": "extends", "target": BETA, "detail": "d", "citing": VERIFIED},
             {"id": "r2", "role": "uses_block", "target": "A2", "detail": "d", "citing": UNVERIFIED},
         ],
         {"cells": {"mass": "R+B", "energy": "?"}, "labels": {"energy": "Innere Energie"}},
@@ -325,7 +322,6 @@ def test_dump_and_load_keep_every_string_exactly(project_dir: Path) -> None:
     data = copy.deepcopy(WORKS[ALPHA])
     data["metadata"]["title"] = " \x85padded title\N{PARAGRAPH SEPARATOR} "
     data["display"].update(display_keywords=TRICKY_TEXTS, description="\N{LINE SEPARATOR}".join(TRICKY_TEXTS))
-    data["alternatives"][0]["value"] = TRICKY_TEXTS
     work = schema.Work.model_validate(data)
     store.write_record(project_dir / "records" / "works" / f"{ALPHA}.yaml", work)
     assert store.load_project(project_dir).works[ALPHA] == work
@@ -339,15 +335,12 @@ def test_dump_is_deterministic_and_leaves_out_only_the_fields_at_their_default(t
     assert "  keywords:\n    - grid\n" in text
     assert "implementations:\n  - legacy_id: I1\n" in text
     assert "links:" not in text  # a section with nothing but defaults
-    assert "application_evidence" not in text
     assert "  pdf:" not in text
     assert f"  description: {LONG_TEXT}\n" in text  # one line, not folded
     assert "&id" not in text
 
 
 def test_a_dump_writes_every_value_whose_absence_would_not_restore_it() -> None:
-    candidate = schema.SourceCandidate(source="openalex", doi_refused=None)  # a required null
-    assert yaml.safe_load(store.dump_record(candidate)) == {"source": "openalex", "doi_refused": None}
     empty = schema.ProjectSettings.model_validate(SETTINGS | {"claims": [], "presentation": {"slide_columns": ["method"], "xlsx_columns": []}})
     data = yaml.safe_load(store.dump_record(empty))
     assert (data["claims"], data["presentation"]) == ([], {"slide_columns": ["method"], "xlsx_columns": []})  # empty is no default here
@@ -623,12 +616,12 @@ def test_reference_checks_run_beside_file_errors_and_skip_only_unloaded_targets(
     assert found[3].startswith("records/taxonomy/keywords.yaml: [0].terms: ")
 
 
-def test_an_alternative_path_must_resolve_on_its_own_record(project_dir: Path) -> None:
-    mutate(project_dir, f"records/works/{BETA}.yaml", lambda data: data["alternatives"][0].update(field="implementations[I1].how"))
+def test_a_refusal_of_a_whole_record_is_listed_at_its_field(project_dir: Path) -> None:
+    names = {"authors": ["Ann Kim", "Jo Lee"], "author_names": [{"family": "Kim", "given": "Ann"}]}
+    mutate(project_dir, f"records/works/{BETA}.yaml", lambda data: data["metadata"].update(names))
     assert violations(project_dir) == [
         SKIPPED + "implementation legacy ids",
-        f"records/works/{BETA}.yaml: alternatives[0].field: 'implementations[I1].how' does not resolve: "
-        "'implementations' holds no item with legacy_id or id 'I1'",
+        f"records/works/{BETA}.yaml: metadata.author_names: author_names holds 1 names for 2 authors: one per author, or none",
     ]
 
 
@@ -660,7 +653,6 @@ def test_every_reference_kind_is_checked(project_dir: Path) -> None:
     def break_beta(data: dict[str, Any]) -> None:
         data["legacy_id"] = "W1"
         data["implementations"][0]["legacy_id"] = "I1"
-        data["alternatives"][0]["field"] = "implementations[I1].how"
 
     mutate(project_dir, f"records/works/{ALPHA}.yaml", break_alpha)
     mutate(project_dir, f"records/works/{BETA}.yaml", break_beta)

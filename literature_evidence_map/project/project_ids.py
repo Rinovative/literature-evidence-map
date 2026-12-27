@@ -1,16 +1,14 @@
-"""Stable ids of the list items a field path selects (implementations, relations, application evidence, resource-work links) and resource keys.
+"""Stable ids of the list items a field path selects (implementations, relations, resource-work links) and resource keys.
 
 Responsibilities:
-  - Name the id prefix of each list (`r`, `e`, `l`; `<work key>-i` for implementations) and collect the ids a record has
-    taken in a list
+  - Name the id prefix of each list (`r`, `l`; `<work key>-i` for implementations)
   - Allocate the next id of a list, the one allocator of every producer that adds such an item, and the ids of several
     items at once, a given id kept (`assign_ids`)
   - Derive the key of a new resource from its name (`resource_key`)
 
 Design principles:
-  - An id is never reused: the ids a check or audit path selects stay taken after their item is gone
-  - The next id is one more than the largest taken number of the list's prefix, so allocation is deterministic; only ids
-    of the schema's form (at most nine digits) count, so a longer selector of a check or audit path is no id
+  - The next id is one more than the largest number of the list's prefix among its items, so allocation is
+    deterministic; only ids of the schema's form (at most nine digits) count
   - An implementation id carries its work's key (`<work key>-i<n>`), so the ids of different works never collide; the
     `legacy_id` of an implementation of an earlier project is of another form and is not counted
 
@@ -27,7 +25,7 @@ from typing import Any
 from . import project_keys as keys
 from . import project_schema as schema
 
-PREFIXES: Mapping[str, str] = MappingProxyType({"relations": "r", "application_evidence": "e", "work_links": "l"})
+PREFIXES: Mapping[str, str] = MappingProxyType({"relations": "r", "work_links": "l"})
 IMPLEMENTATIONS = "implementations"  # its ids are `<work key>-i<n>`, selected by `legacy_id`
 
 
@@ -48,40 +46,11 @@ def id_field(list_name: str) -> str:
     return "legacy_id" if list_name == IMPLEMENTATIONS else "id"
 
 
-def taken_ids(record: Mapping[str, Any], list_name: str) -> set[str]:
-    """Return the ids taken in a list of a record: its items' ids and every id a check or audit path selects in it.
-
-    Parameters
-    ----------
-    record : Mapping[str, Any]
-        JSON data of a work or resource.
-    list_name : str
-        A key of `PREFIXES`, or `implementations` (the items' `legacy_id`).
-
-    Returns
-    -------
-    set[str]
-        The ids of the list's items and the `x` of every `checks[].field` or `audit[].field` starting with `<list_name>[x]`.
-
-    Raises
-    ------
-    ValueError
-        If the list has no ids.
-
-    """
-    if list_name != IMPLEMENTATIONS:
-        _prefix(list_name, None)
-    selected = re.compile(rf"{re.escape(list_name)}\[([A-Za-z0-9_-]+)\]")
-    taken = {item[id_field(list_name)] for item in record.get(list_name, [])}
-    paths = [entry["field"] for name in ("checks", "audit") for entry in record.get(name, [])]
-    return taken | {match[1] for path in paths if (match := selected.match(path))}
-
-
 def next_id(list_name: str, taken: Iterable[str], *, owner: str | None = None) -> str:
     """Return the next id of a list: its prefix and one more than the largest taken number of that prefix (1 when none).
 
-    Only taken ids of the schema's form count (`project_schema.ITEM_NUMBER_PATTERN`, at most nine digits); a longer
-    selector in a check or audit path is no id. The prefix of `implementations` is `<owner>-i`, the work's key.
+    Only taken ids of the schema's form count (`project_schema.ITEM_NUMBER_PATTERN`, at most nine digits). The prefix of
+    `implementations` is `<owner>-i`, the work's key.
 
     Raises
     ------
@@ -101,7 +70,7 @@ def next_id(list_name: str, taken: Iterable[str], *, owner: str | None = None) -
 
 def assign_ids(record: Mapping[str, Any], list_name: str, given: Sequence[str | None], *, owner: str | None = None) -> list[str]:
     """Return an id per item for a list of a record: the given one, else the next that neither the record nor another item takes (`next_id`)."""
-    taken = taken_ids(record, list_name) | {item for item in given if item}
+    taken = {item[id_field(list_name)] for item in record.get(list_name, [])} | {item for item in given if item}
     assigned: list[str] = []
     for item in given:
         assigned.append(item or next_id(list_name, taken, owner=owner))

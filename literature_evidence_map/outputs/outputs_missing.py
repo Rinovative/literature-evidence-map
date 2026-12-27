@@ -11,7 +11,7 @@ Design principles:
   - The page opens what the user clicks and nothing else: it downloads no PDF and needs no login, and the pages open in
     the user's own browser, where their access to a publisher counts
   - Self-contained and offline until a link is opened; the ticks stay in the browser
-  - A work without a DOI and address leads to the page its search hit names (`records/candidates/`), without one to a
+  - A work without a DOI leads to the page its search hit names (`records/candidates/`), without one to a
     search for its title
 
 This module does NOT:
@@ -108,12 +108,10 @@ def _hit_pages(folder: Path, project: store.Project) -> dict[str, str]:
 
 
 def _link(work: schema.Work, page: str | None) -> str:
-    """Return where to look for the PDF: the DOI, the work's address, the page of its search hit, else a search for its title."""
+    """Return where to look for the PDF: the DOI, the page of its search hit, else a search for its title."""
     data = work.metadata
     if data.doi:
         return f"https://doi.org/{urllib.parse.quote(schema.normalize_doi(data.doi), safe='/')}"
-    if (data.url or "").startswith(_WEB):
-        return data.url or ""
     if page is not None:
         return page
     return f"https://scholar.google.com/scholar?q={urllib.parse.quote_plus(data.title)}"

@@ -41,7 +41,7 @@ from literature_evidence_map.sources import sources_http as http
 CITING, CITED = "2022_Adler_Survey_of_drifting", "2015_Brandt_Estimating_the_drift"
 TITLE = "Estimating the drift of floating markers in shallow channels"
 ENTRY = f"[1] Brandt, C., Moser, D.: {TITLE}. J. Flow 3, 2015.\n"
-UNVERIFIED = {"status": "unverified", "source": {"artifact": "graph", "ref": "edges/1"}}
+UNVERIFIED = {"status": "unverified", "source": {"artifact": "agent", "ref": "store"}}
 
 
 def _work(key: str, title: str, author: str, year: int, **metadata: object) -> schema.Work:

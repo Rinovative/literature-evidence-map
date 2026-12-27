@@ -473,8 +473,9 @@ def _missing(folder: Path, key: str, title: str, publication: dict[str, Any] | N
 
 def test_only_the_missing_works_are_added_and_nothing_is_changed(project: Path, server: FakeZotero) -> None:  # noqa: F811
     publication = {"providers": ["crossref"], "type": "proceedings-article", "container": "Proc. Flows"}
-    _missing(project, "2020_Kim_Paper", "Paper", publication, doi="10.1000/P")
-    _missing(project, "2020_Kim_Untyped", "Untyped", url="https://example.org/u")
+    split = {"authors": ["Ann Van Kim"], "author_names": [{"family": "Van Kim", "given": "Ann"}]}
+    _missing(project, "2020_Kim_Paper", "Paper", publication, doi="10.1000/P", **split)
+    _missing(project, "2020_Kim_Untyped", "Untyped")
     _missing(project, "2020_Kim_Out", "Out")
     store.write_record(project / "records/exclusions.yaml", [schema.Exclusion(id="2020_Kim_Out", reason="off topic")])
     first = _round(project, server)
@@ -488,9 +489,10 @@ def test_only_the_missing_works_are_added_and_nothing_is_changed(project: Path, 
         "url": "https://doi.org/10.1000/p",
         "date": "2020",
         "collections": [collection["key"]],
-        "creators": [{"creatorType": "author", "firstName": "Ann", "lastName": "Kim"}],
+        "creators": [{"creatorType": "author", "firstName": "Ann", "lastName": "Van Kim"}],
     }
-    assert (untyped["itemType"], untyped["url"], "DOI" in untyped) == ("document", "https://example.org/u", False)
+    assert (untyped["itemType"], "url" in untyped, "DOI" in untyped) == ("document", False, False)
+    assert untyped["creators"] == [{"creatorType": "author", "firstName": "Ann", "lastName": "Kim"}]  # split before its last word
     paper["title"] = "Paper, corrected by the user"  # found by its DOI, the others by their titles
     _missing(project, "2020_Kim_Late", "Late")
     second = _round(project, server)

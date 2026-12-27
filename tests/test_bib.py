@@ -5,8 +5,8 @@ Responsibilities:
     container before the book types), that an unsupported or ambiguous type gives `@misc` and is listed with its
     provider type, and that an entry missing a required field falls back to `@misc` with every value and is listed
     with its intended type and missing fields
-  - Check the author field (the bibliography's names as `Family, Given`, one without given part braced; display names,
-    braced when they hold «and»), the one-pass escaping with UTF-8 kept, the bare DOI and the page range with any
+  - Check the author field (the split names as `Family, Given`, one without given part braced; display names, braced
+    when they hold «and»), the one-pass escaping with UTF-8 kept, the bare DOI and the page range with any
     dash written `--`, and that the same works give the same bytes in key order
   - Check the cited keys of a BibTeX and a biblatex `.aux`, a `.tex` with its spaced and unbraced includes and a key
     list, the refusal of a wildcard before anything is written, the subset of `bib-subset` with an unknown key (exit
@@ -34,7 +34,6 @@ from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_bib as bib
 from literature_evidence_map.outputs import outputs_bib_subset as bib_subset
 from literature_evidence_map.outputs import outputs_citations as citations
-from literature_evidence_map.project import project_keys as keys
 from literature_evidence_map.project import project_schema as schema
 
 KEY, OTHER = "2020_Doe_Flow", "nd_Roe_Haze"
@@ -89,17 +88,12 @@ def test_an_entry_missing_a_required_field_falls_back_to_misc_and_is_listed() ->
     assert (diagnostics.without_publication, diagnostics.openalex_only) == (("2021_Poe_Sand",), (OTHER,))
 
 
-def test_authors_are_family_given_from_the_bibliography_and_display_names_otherwise() -> None:
-    families = [("van der Berg", "Jan"), ("García Márquez", "Ana"), ("OpenAI", None)]
-    names = [{"family": family, "given": given} for family, given in families]
-    byline = {"status": "unverified", "source": {"artifact": "pdf", "ref": f"{KEY}.pdf"}}
-    structured = _work(
-        authors=["Jan van der Berg", "Ana García Márquez", "OpenAI"],
-        citation_label=keys.citation_label([family for family, _ in families], 2020),
-        pdf={"name": f"{KEY}.pdf"},
-        bibliography={"version": "other", "names": names, "byline": byline},
-    )
-    assert "  author = {van der Berg, Jan and García Márquez, Ana and {OpenAI}},\n" in _text(structured)
+def test_authors_are_the_split_names_as_family_given_and_display_names_otherwise() -> None:
+    names = [{"family": "van der Berg", "given": "Jan"}, {"family": "García Márquez", "given": "Ana"}, {"family": "Plato"}]
+    split = _work(authors=["Jan van der Berg", "Ana García Márquez", "Plato"], author_names=names)
+    assert "  author = {van der Berg, Jan and García Márquez, Ana and {Plato}},\n" in _text(split)
+    joined = _work(authors=["Ana and Peña and Smith"], author_names=[{"family": "Peña and Smith", "given": "Ana and"}])
+    assert "  author = {{Peña and Smith}, {Ana and}},\n" in _text(joined)  # one author, also with the word at a part's end
     unsplit = _work(authors=["Jane Doe", "Research and Development Group"])
     assert "  author = {Jane Doe and {Research and Development Group}},\n" in _text(unsplit)
 

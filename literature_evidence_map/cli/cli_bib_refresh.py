@@ -1,4 +1,4 @@
-"""Refresh the publication data of every work of a project from Crossref and OpenAlex.
+"""Refresh the publication data of every work of a project from Crossref and OpenAlex and fill missing split author names.
 
 Responsibilities:
   - Add the arguments of `bib-refresh` and its handler to the parser `cli_main` gives

@@ -9,18 +9,14 @@ Responsibilities:
   - Check on a graph of two clusters with weakly linked sub-themes that every published cluster and sub-theme outline
     is strictly convex and counter-clockwise from its lexicographically smallest vertex, that no member lies in another
     sub-theme's outline and that every published sub-theme outline lies inside its cluster's outline
-  - Check on the same graph with nodes shared by two sub-themes, and on a five-node cluster with the pairs a+b and a+c,
-    that every padded box lies inside the outlines of its cluster and of the sub-themes its node names and stays
+  - Check on the same graph that every padded box lies inside the outlines of its cluster and its sub-theme and stays
     SUB_MARGIN clear of every other sub-theme outline of its cluster, both unrounded and in the published (rounded)
-    geometry, each shared node in both outlines, deterministically
-  - Check that a cluster whose clearing does not converge is reported and laid out by first sub-themes only, clear of
-    foreign outlines, without a region for a sub-theme named only second, deterministically and with the inner layout
-    of the other cluster unchanged
+    geometry, deterministically
 
 Design principles:
   - One synthetic graph (conftest.py) with the structural special cases; the layout is computed once per
-    session and only the reruns that a test needs are added; the sub-theme graphs are built in this module, the
-    first laid out once per module
+    session and only the reruns that a test needs are added; the sub-theme graph is built in this module and
+    laid out once per module
 
 This module does NOT:
   - Test the layout acceptance on the example graphs (test_layout_projects) or the metric counters (test_layout_metrics)
@@ -30,7 +26,6 @@ import hashlib
 import itertools
 import json
 import math
-from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -203,41 +198,10 @@ def _inside(points: np.ndarray, outline: np.ndarray) -> bool:
     return bool((layout.outline.get_distances(np.hstack([points, points]), outline) == 0.0).all())
 
 
-def _shared_document() -> dict[str, Any]:
-    """Extend the sub-theme graph by three nodes of ps1 and ps0, each linked into both chains."""
-    document = _subtheme_document()
-    shared = [f"pshared{i}" for i in range(3)]
-    node = {"cluster": "p", "hierarchy": False, "radius": 6, "hit_radius": 10, "label_width": 130, "label_height": 40}
-    document["nodes"] += [node | {"id": ident, "subtheme": "ps1", "also_subtheme": "ps0"} for ident in shared]
-    document["edges"] += [{"source": ident, "target": f"ps{s}w2", "type": "cites"} for ident in shared for s in (0, 1)]
-    return document
-
-
-def _pairs_document() -> dict[str, Any]:
-    """One cluster with one node each of the sub-themes a, b, c and the pairs a+b, a+c; each pair node links to both, b to a and c."""
-    memberships = (("a", None), ("b", None), ("c", None), ("a", "b"), ("a", "c"))  # sub-theme and second sub-theme
-    sizes = ((73.7, 42), (179, 63), (120, 33), (162, 53), (194, 48))  # label width and height
-    nodes: list[dict[str, Any]] = []
-    for i, ((first, second), (width, height)) in enumerate(zip(memberships, sizes, strict=True)):
-        node = {"id": str(i), "cluster": "c", "hierarchy": False, "radius": 6, "hit_radius": 10, "label_width": width, "label_height": height}
-        nodes.append(node | {"subtheme": first} | ({"also_subtheme": second} if second else {}))
-    pairs = ((0, 3), (1, 3), (1, 2), (0, 1), (0, 4), (2, 4))
-    return {
-        "clusters": {"c": {"label": "C"}},
-        "edge_type_weights": {"cites": 1},
-        "label_offset": {"dx": 6, "dy": -5},
-        "nodes": nodes,
-        "edges": [{"source": str(a), "target": str(b), "type": "cites"} for a, b in pairs],
-        "subthemes": {key: {"label": key, "cluster": "c"} for key in "abc"},
-    }
-
-
-@pytest.mark.parametrize("build", [_shared_document, _pairs_document], ids=["chains", "pairs"])
-def test_shared_nodes_lie_where_their_two_sub_regions_overlap_and_in_no_other(build: Callable[[], dict[str, Any]]) -> None:
-    """Every padded box lies in the outlines of its cluster and its node's sub-themes, SUB_MARGIN clear of the others, unrounded and as published."""
-    graph = layout.graph.parse_graph(build())
-    positions, regions, subregions, _, unshared = layout.twostage.compute_twostage_layout(graph)
-    assert unshared == ()  # the clearing converges: no fallback
+def test_every_box_lies_in_the_outlines_of_its_cluster_and_sub_theme_and_clear_of_the_others() -> None:
+    """Every padded box lies in the outlines of its cluster and sub-theme, SUB_MARGIN clear of the other sub-themes', unrounded and as published."""
+    graph = layout.graph.parse_graph(_subtheme_document())
+    positions, regions, subregions, _ = layout.twostage.compute_twostage_layout(graph)
     again = layout.twostage.compute_twostage_layout(graph)
     assert np.array_equal(positions, again[0])  # deterministic
     assert all(np.array_equal(a, b) for a, b in zip(subregions, again[2], strict=True))
@@ -258,45 +222,11 @@ def test_shared_nodes_lie_where_their_two_sub_regions_overlap_and_in_no_other(bu
             for s, key in enumerate(keys):
                 if graph.subthemes[key].cluster != item.cluster:
                     continue
-                if key in (item.subtheme, item.also_subtheme):  # every corner of the box inside the outline
+                if key == item.subtheme:  # every corner of the box inside the outline
                     assert _inside(corners, subs[s]), (geometry, item.id, key)
-                    if item.also_subtheme is not None:  # a shared node itself lies in both outlines
-                        assert _inside(points[i : i + 1], subs[s]), (geometry, item.id, key)
                 else:  # the box clear of the outline grown by SUB_MARGIN
                     distance = layout.outline.get_distances(rects[i : i + 1], subs[s])[0]
                     assert distance >= layout.twostage.SUB_MARGIN, (geometry, item.id, key, distance)
-
-
-def test_a_cluster_whose_clearing_does_not_converge_falls_back_to_first_sub_themes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The shared nodes lie in p, laid out before q; one more names a sub-theme no node has as its first."""
-    document = _shared_document()
-    document["subthemes"]["ps3"] = {"label": "Second only", "cluster": "p"}
-    document["nodes"].append(document["nodes"][-1] | {"id": "plast", "also_subtheme": "ps3"})
-    graph, shared = _compute(document)
-    assert (shared.unshared, "ps3" in shared.subregions) == ((), True)
-    monkeypatch.setattr(layout.twostage, "ITER_CLEAR", 0)
-    _, result = _compute(document)
-    _, again = _compute(document)
-    assert (again.to_document(), again.unshared) == (result.to_document(), result.unshared)
-    assert result.unshared == ("p",)
-    assert set(result.subregions) == set(graph.subthemes) - {"ps3"}
-    pad = layout.twostage.PAD
-    boxes = layout.graph.get_node_boxes(graph) + np.array([-pad, -pad, pad, pad])
-    rects = np.array([result.positions[node.id] for node in graph.nodes])[:, [0, 1, 0, 1]] + boxes
-    for key, region in result.subregions.items():
-        outline = np.array(region.outline)
-        assert _inside(outline, np.array(result.regions[region.cluster].outline)), key
-        for node, rect in zip(graph.nodes, rects, strict=True):
-            if node.subtheme == key:
-                assert _inside(rect[[[0, 1], [2, 1], [2, 3], [0, 3]]], outline), (node.id, key)
-            else:
-                assert layout.outline.get_distances(rect[None], outline)[0] >= layout.twostage.SUB_MARGIN, (node.id, key)
-
-    def inner(placed: layout.result.MapLayout) -> np.ndarray:
-        points = np.array([placed.positions[node.id] for node in graph.nodes if node.cluster == "q"])
-        return points - points[0]
-
-    assert inner(result) == pytest.approx(inner(shared), abs=2 * _ROUNDING_SLACK)  # differences of positions rounded to 0.1
 
 
 def test_non_finite_numerics_are_refused_before_rounding_and_hashing(
@@ -307,7 +237,7 @@ def test_non_finite_numerics_are_refused_before_rounding_and_hashing(
     positions = np.arange(2.0 * len(graph.nodes)).reshape(-1, 2) * 100.0
     positions[0, 0] = np.nan
     regions = [np.array([[0.0, 0.0], [50.0, 0.0], [0.0, 50.0]])] * len(graph.clusters)
-    monkeypatch.setattr(layout.twostage, "compute_twostage_layout", lambda _graph: (positions, regions, [], np.zeros((0, 2)), ()))
+    monkeypatch.setattr(layout.twostage, "compute_twostage_layout", lambda _graph: (positions, regions, [], np.zeros((0, 2))))
 
     def _route(*_args: object) -> None:
         pytest.fail("the bundler must not see non-finite positions")

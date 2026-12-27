@@ -7,17 +7,19 @@ Responsibilities:
     node per block id, cluster names at 11.7 px below a map scale of 0.78 (overview and radial view) and inside the
     fitted map once the start-up has settled; on five regions, names placed in the browser clear of each other below a
     map width of 740 px and at their geometry caption boxes above; one outline path per region inside the fitted view,
-    sub-theme outlines hidden there and drawn after zooming in, the last caption line of one whose shared node moves its
-    outline's top and middle away from its anchor centred just above that anchor; one radial work ring per tier
-    group with works
-    (core and other works without tiers); every filter, question, view and search result working on a growing project
+    sub-theme outlines hidden there and drawn after zooming in, a name with room centred just above its anchor; the
+    further themes and sub-themes of a selected work, block or question named below the map and lit on it at the fitted
+    view, gone with the selection and in the radial view; sub-theme names that never cover each other or a taken box,
+    lit ones first, shortened or left out without room, inside a narrow map; one radial work ring per tier group with works (core and
+    other works without tiers); every filter, question, view and search result working on a growing project
     with unused terms, blocks, questions, groups, clusters and tiers, on one without works and on one whose blocks have
     no assignments; a project that chose the tier colouring starting in it as after a click on
     the tier switch; the legend and its help naming the project's own tiers; the entry of the works without a tier; the pale
     disc, legend entry and filter of a work without a PDF; filter menus offering only what the works have; a keyword
     group with a menu of its own (any ticked term, every menu, counts, reset, chip, a term of two groups, a name with
     markup as text); the switch «any / all» of every filter menu with its start, numbers, result, reset, keyboard and
-    empty-result note, and none in a menu with one entry; the question picker and the search hint only for the kinds the project has; «Gesamtnetz»
+    empty-result note, and none in a menu with one entry; the methods menu
+    naming each code; the question picker and the search hint only for the kinds the project has; «Gesamtnetz»
     putting dragged nodes back in both maps; «Nur Nachbarn» opening the compact view, also of an unused block, which
     «Kompakt» leaves; the matrix filter offering single codes only and finding a combined cell by each of them; a matrix code with a colour
     drawn in it on a work's matrix card in each theme and one without a colour not; one menu and one card block per matrix with a cell,
@@ -41,8 +43,8 @@ Responsibilities:
   - Every browser test asserts on close that the page raised no error and requested nothing but itself
 
 Design principles:
-  - The projection is the shared fixture project (`graph_project`) with a self-citation, an
-    application evidence, a further passage, a second block of the same name, a quoted tier key, hostile links and statuses set directly,
+  - The projection is the shared fixture project (`graph_project`) with a self-citation, a
+    further passage, a second block of the same name, a quoted tier key, hostile links and statuses set directly,
     so every branch is present on one page; its geometry is computed once
   - Expectations are derived from the fixture's evidence, so the counts and dimmed sets are exact
   - One Chromium per module and a fresh context per test; skipped with the launch error when Chromium cannot start
@@ -129,15 +131,14 @@ _GERMAN = (  # interface words of the German page that an English page must not 
 
 
 def _project() -> store.Project:
-    """Return the shared fixture with a self-citation, an application evidence and a further passage of the hub, and a twin of A001."""
+    """Return the shared fixture with a self-citation and a further passage of the hub, and a twin of A001."""
     project = shared.project()
     hub = project.works[HUB]
     loop = schema.Relation(id="r6", role="cites", target=HUB, detail="cites itself", citing=shared.locator("verified"))
-    note = schema.ApplicationEvidence(id="e1", role="Sampler", description="Reverse diffusion test", locators=[shared.locator("verified")])
     further = schema.Locator(page=4, place="Fig. 3", quote="a further quote", status="needs_review", source=shared.locator().source)
     idea = hub.implementations[0]
     idea = idea.model_copy(update={"how": idea.how.model_copy(update={"supporting": [further]})})
-    hub = hub.model_copy(update={"relations": [*hub.relations, loop], "application_evidence": [note], "implementations": [idea]})
+    hub = hub.model_copy(update={"relations": [*hub.relations, loop], "implementations": [idea]})
     twin = schema.BuildingBlock(id="A999", name="Block", description="Twin")
     taxonomy = dataclasses.replace(project.taxonomy, building_blocks=(*project.taxonomy.building_blocks, twin))
     return store.Project(project.settings, taxonomy, {**project.works, HUB: hub}, project.resources)
@@ -422,37 +423,45 @@ def test_cluster_names_are_placed_in_the_browser_only_on_a_narrow_map(browser: "
         assert [key for key, (x, y) in centres.items() if not (boxes[key][0] <= x <= boxes[key][2] and boxes[key][1] <= y <= boxes[key][3])] == []
 
 
-def test_sub_theme_regions_are_hidden_at_the_fitted_view_and_their_captions_stand_at_their_anchors_after_zooming_in(
-    browser: "Browser", tmp_path: Path
-) -> None:
-    project, theory = shared.project(), "Sampling theory"
-    subs = (
+THEORY = "Sampling theory"
+
+
+def _placed_twice() -> graph_data.GraphData:
+    """Return the fixture with its first work in c1a, recorded also in c1b and in c2, its second in c1b and a copy in c2a, all with the same block."""
+    project = shared.project()
+    first, second = (project.works[key] for key in shared.KEYS)
+    works = {}
+    for work, key, sub, also in ((first, first.key, "c1a", ["c1b", "c2"]), (second, second.key, "c1b", []), (second, "2023_Other_Copy", "c2a", [])):
+        classification = work.classification.model_copy(update={"cluster": sub, "also_clusters": also})
+        update = {"key": key, "legacy_id": f"P{len(works)}", "classification": classification, "implementations": first.implementations}
+        works[key] = work.model_copy(update=update)
+    clusters = (
+        *project.taxonomy.topic_clusters,
         schema.TopicCluster(key="c1a", label=SUBTHEME, short="Guided", parent="c1"),
-        schema.TopicCluster(key="c1b", label=theory, short="Theory", parent="c1"),
+        schema.TopicCluster(key="c1b", label=THEORY, short="Theory", parent="c1"),
+        schema.TopicCluster(key="c2", label="Other cluster", short="Other"),
+        schema.TopicCluster(key="c2a", label="Other part", short="Part", parent="c2"),
     )
-    works = dict(project.works)
-    for key, sub, also in zip(shared.KEYS, ("c1a", "c1b"), (["c1b"], []), strict=True):  # the first work names c1a and second c1b
-        classification = works[key].classification.model_copy(update={"cluster": sub, "also_clusters": also})
-        works[key] = works[key].model_copy(update={"classification": classification})
-    taxonomy = dataclasses.replace(project.taxonomy, topic_clusters=(*project.taxonomy.topic_clusters, *subs))
-    graph = graph_data.project_graph(store.Project(project.settings, taxonomy, works, project.resources))
-    opened = _Tab(browser, _write_page(graph, tmp_path / "graph.html"))
+    taxonomy = dataclasses.replace(project.taxonomy, topic_clusters=clusters)
+    return graph_data.project_graph(store.Project(project.settings, taxonomy, works, project.resources))
+
+
+def test_sub_theme_regions_are_hidden_at_the_fitted_view_and_named_above_their_nodes_after_zooming_in(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_placed_twice(), tmp_path / "graph.html"))
     outlines = "[...document.querySelectorAll('#clusterBands [data-subregion] > path')].map(p => p.parentElement.dataset.subregion)"
-    captions = "[...document.querySelectorAll('#subregionCaptions text')].map(t => [t.dataset.subregionCaption, t.textContent])"
+    captions = "[...document.querySelectorAll('#subregionCaptions text')].map(t => [t.dataset.subregionCaption, t.textContent]).sort()"
     # the overview draws one path per shown region
     paths = """(() => { const regions = document.querySelectorAll('#clusterBands [data-region]');
       return regions.length > 0 && [...regions].every(g => g.querySelectorAll(':scope > path').length === 1); })()"""
     # the fit of an isolated cluster, which frames its region, holds the region's outline
     fit = """(() => { isolateCluster('c1'); fitBounds(); const f = S.fit;
       return clusterAtlas.groups.c1.outline.every(([x, y]) => Math.abs(x - f.x) <= f.w / 2 && Math.abs(y - f.y) <= f.h / 2); })()"""
-    # c1b's caption group follows the nodes in the document; its last line's offsets from the published anchor (x right,
-    # y up) and the anchor's offsets below the top and beside the middle of c1b's outline, which the shared node moves
-    placed = """(() => { const s = clusterAtlas.subregions.c1b, [ax, ay] = s.anchor, xs = s.outline.map(p => p[0]);
+    # c1b's caption follows the nodes in the document; its last line's offsets from the published anchor (x right, y up)
+    placed = """(() => { const [ax, ay] = clusterAtlas.subregions.c1b.anchor;
       const t = document.querySelector('#subregionCaptions text[data-subregion-caption="c1b"]');
       const last = [...t.querySelectorAll('tspan')].at(-1);
       return {follows: !!(document.querySelector('#nodes').compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING),
-              x: Number(last.getAttribute('x')) - ax, y: ay - Number(last.getAttribute('y')), size: Number(t.getAttribute('font-size')),
-              top: ay - Math.min(...s.outline.map(p => p[1])), middle: Math.abs(ax - (Math.min(...xs) + Math.max(...xs)) / 2)}; })()"""
+              x: Number(last.getAttribute('x')) - ax, y: ay - Number(last.getAttribute('y')), size: Number(t.getAttribute('font-size'))}; })()"""
     fitted = opened.page.evaluate(f"[Math.abs(S.zoom - 1) < .01, {outlines}, {captions}, {paths}]")  # the fitted overview has zoom 1
     opened.page.evaluate("cameraTo(2, S.cam.x, S.cam.y)")  # zoomed in beyond the fitted overview
     zoomed = opened.page.evaluate(f"[{outlines}, {captions}]")
@@ -464,11 +473,71 @@ def test_sub_theme_regions_are_hidden_at_the_fitted_view_and_their_captions_stan
     opened.page.click('[data-map-layout="radial"]')  # leaving the cluster map
     radial = opened.page.evaluate(captions)
     opened.close()
-    assert (fitted, zoomed, back, framed, radial) == ([True, [], [], True], [["c1a", "c1b"], [["c1a", SUBTHEME], ["c1b", theory]]], [], True, [])
+    named = [["c1a", SUBTHEME], ["c1b", THEORY], ["c2a", "Other part"]]
+    assert (fitted, zoomed, back, framed, radial) == ([True, [], [], True], [["c1a", "c1b", "c2a"], named], [], True, [])
     assert caption["follows"]
-    assert min(caption["top"], caption["middle"]) > caption["size"]  # a painter at the outline's top centre would miss the anchor
     assert abs(caption["x"]) < 1e-9, caption  # centred on the anchor ...
     assert 0 < caption["y"] < caption["size"], caption  # ... just above it
+
+
+def test_the_further_places_of_the_selected_node_are_named_below_the_map_and_lit_on_it(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_placed_twice(), tmp_path / "graph.html"))
+    lit = """[...document.querySelectorAll('#clusterBands [data-lit]')].map(g => g.dataset.region || g.dataset.subregion).concat(
+      [...document.querySelectorAll('#subregionCaptions [data-lit]')].map(t => t.textContent).sort())"""
+    named = "[...document.querySelectorAll('#clusterContext:not([hidden]) .furtherPlace')].map(e => e.textContent)"
+    seen = {}
+    for name, call in (
+        ("work", f"selectPaper('{shared.KEYS[0]}')"),
+        ("other work", f"selectPaper('{shared.KEYS[1]}')"),
+        ("block", "selectApproach('block:A001')"),
+        ("none", "(clearSelection(), paintNetwork(), updateDetail())"),
+        ("edge", f"(selectPaper('{shared.KEYS[0]}'), selectEdge(scene.edges.find(e => e.a === S.sel || e.b === S.sel).id))"),
+    ):
+        opened.page.evaluate(call)
+        seen[name] = opened.page.evaluate(f"[S.zoom < SUBREGION_ZOOM, {lit}, {named}]")
+    opened.page.evaluate(f"selectPaper('{shared.KEYS[0]}')")
+    opened.page.click('[data-map-layout="radial"]')
+    radial = opened.page.evaluate(f"[{lit}, {named}.length]")
+    opened.close()
+    assert seen["work"] == [True, ["c2", "c1b", THEORY], [THEORY, "Other cluster"]]  # as recorded, without a number
+    assert seen["other work"] == [True, [], []]
+    # with the number of its works there; a sub-theme of another theme behind that theme's short name
+    beyond = "Other \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Other part (1)"
+    assert seen["block"] == [True, ["c1b", "c2a", "Other part", THEORY], [f"{THEORY} (1)", beyond]]
+    assert (seen["none"], seen["edge"]) == ([True, [], []], [True, [], []])  # an edge takes the place of the selected node
+    assert radial == [[], 2]  # no regions to light, the names stay
+
+
+def test_sub_theme_names_never_cover_each_other_and_give_way_to_lit_ones(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_placed_twice(), tmp_path / "graph.html"))
+    # five regions of one size side by side, each far narrower than its name; `taken` is the box of a cluster's name
+    names = opened.page.evaluate("""(() => {
+      const items = 'abcde'.split('').map((key, i) => ({key, label: key, color: '#000', anchor: [20 * i + 10, 0],
+        outline: [[20 * i, 0], [20 * i, 18], [20 * i + 18, 18], [20 * i + 18, 0]], caption: ['A long first line of ' + key, 'and a second']}));
+      const taken = {x: -400, y: -60, w: 1000, h: 45}, placed = [taken];
+      const holder = document.querySelector('#subregionCaptions');
+      holder.innerHTML = r2SubregionNames(items, 1, new Set(['d']), placed);
+      const box = b => [b.x, b.y, b.x + b.w, b.y + b.h], own = [];
+      // on a narrow map: a region at the upper edge of the view, which leaves no room above it
+      const edge = {...items[0], outline: [[0, 4], [0, 60], [80, 60], [80, 4]], anchor: [40, 4], caption: ['A name']};
+      r2SubregionNames([edge], 1, new Set(), own, {x: 0, y: 0, width: 300, height: 200});
+      const under = [];  // a cluster's name whose place lies under the bar of a selection
+      r2GeometryCaption({caption: {lines: ['Name'], box: [0, 0, 100, 40]}, color: '#000'}, 1, under, {x: 0, y: 25, w: 200, h: 30});
+      const wide = r2SubregionNames([edge], 1, new Set(), [], {x: 0, y: 0, width: 20, height: 200});  // narrower than the name
+      return {boxes: placed.map(box), edge: own.map(box), wide, under: under.map(box),
+              names: [...holder.querySelectorAll('text')].map(t => [t.dataset.subregionCaption, t.querySelectorAll('tspan').length])};
+    })()""")
+    opened.close()
+    boxes = names["boxes"]
+    assert [(a, b) for i, a in enumerate(boxes) for b in boxes[:i] if _overlap(a, b)] == []
+    assert names["names"][0] == ["d", 2]  # the lit one is placed first, in full
+    assert 1 < len(names["names"]) < 5  # some have no room at all
+    assert len(boxes) == 1 + len(names["names"])
+    ((left, top, right, bottom),) = names["edge"]
+    assert 0 <= left < right <= 300
+    assert 4 <= top < bottom <= 200  # inside the map, below the region's upper edge
+    assert not names["wide"]
+    assert names["under"][0][3] < 25  # it moves above the bar
 
 
 @pytest.mark.parametrize("tiers", [(), ("K1", "K2", "G")])
@@ -792,6 +861,16 @@ def test_every_filter_menu_has_one_switch_between_any_and_all_of_its_entries(bro
     assert (cleared["works"], cleared["rule"], cleared["chosen"]) == (everything, "alle nötig", 0)
     assert (keyed["rule"], keyed["numbers"], keyed["works"], focused) == ("eine genügt", [2], ["Both", "Second"], "eine genügt")
     assert (crossed["works"], crossed["numbers"]) == (["Both"], [1])  # between menus every choice must fit
+
+
+def test_the_methods_menu_shows_a_code_with_its_name_and_the_name_alone_where_the_code_is_a_word_of_it(browser: "Browser", tmp_path: Path) -> None:
+    graph = _paired()
+    families = (("DM", "Diffusion model (generative)"), ("GP", "GP regression"), ("ZZ", "Jazz"))
+    graph = dataclasses.replace(graph, vocabulary=dataclasses.replace(graph.vocabulary, method_families=families))
+    opened = _Tab(browser, _write_page(graph, tmp_path / "graph.html"))
+    labels = opened.page.evaluate("[...document.querySelectorAll('#tags .tagList label')].map(l => l.textContent.replace(/ \\(\\d*\\)$/, ''))")
+    opened.close()
+    assert labels == ["DM \N{MIDDLE DOT} Diffusion model", "GP regression", "ZZ \N{MIDDLE DOT} Jazz"]
 
 
 def test_a_resource_stays_with_a_work_that_has_every_required_method(browser: "Browser", tmp_path: Path) -> None:
@@ -1199,8 +1278,8 @@ def test_every_evidence_item_shows_its_status_locators_and_text(tab: _Tab) -> No
     assert proof.get_attribute("data-status") == "missing"
     assert all(part in (proof.text_content() or "") for part in ("fehlt", "Seite 3 · Sec. 2", "Zitat fehlt"))
     assert info.locator('.focusedEvidence [data-check-item="resource:r1/work_links[l1]"]').count() == 1  # a resource connection
-    row = info.locator(f'[data-check-panel] [data-check-item="{HUB}/application_evidence[e1]"]')
-    assert all(part in (row.text_content() or "") for part in ("Sampler", "Reverse diffusion test", "Seite 2 · Sec. 1", "a quote"))
+    row = info.locator(f'[data-check-panel] [data-check-item="{HUB}/implementations[B1]"]')
+    assert all(part in (row.text_content() or "") for part in ("Idea", "How text", "Seite 2 · Sec. 1", "a quote"))
 
 
 @pytest.mark.parametrize("tab", [{"fragment": "#paper=" + HUB}], indirect=True)
@@ -1347,7 +1426,12 @@ def test_the_architecture_tab_draws_switches_stages_and_themes_with_english_cont
     for step in ('[data-matrix-column="count"][value="B"]', '[data-matrix-column="mass"][value="B"]', '.ruleSwitch [value="any"]'):
         tab.locator("#matrixDrop0").locator(step).click()
         ruled.append(tab.evaluate(_ARCHITECTURE)["works"])
+    overall = tab.evaluate("""(s => { s.value = 'all'; s.dispatchEvent(new Event('change', {bubbles: true}));
+      return [document.querySelector('#archStageDetailsTitle').hidden, document.querySelector('#archStageDetailsBody').innerHTML,
+              archTitleStyle('Short', 200), parseFloat(archTitleStyle('A section title far wider than its frame', 100).split(':')[1]) < 16]; })(
+      document.querySelector('#archStageSelect'))""")
     opened.close()
+    assert overall == [True, "", "", True]  # no heading over nothing; a title shrinks only where it would leave its frame
     assert ruled == [1, 0, 1]  # the selected module's work has a cell in the first row only; the switch rules here too
     assert errors == []
     assert (first["components"], second["components"]) == (["M1", "M2"], ["M1", "M2", "M3"])

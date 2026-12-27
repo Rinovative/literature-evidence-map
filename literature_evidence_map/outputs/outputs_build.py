@@ -8,10 +8,10 @@ Responsibilities:
     made directly in the records is followed, and pass page, workbook and deck each PDF's path below `pdfs/` by name
   - Build the outputs `settings.outputs` names, each in memory: the page (`outputs_graph_data.project_graph`,
     `outputs_graph_layout.compute_overview`, `outputs_graph_page.render_page` with the PDF base `../pdfs/` and the
-    project's architecture extension), the workbook (`outputs_xlsx.build_xlsx`) and the deck
-    (`outputs_slides.build_slides`), each dark unless `settings.light_outputs` names it, the deck on the project's
-    slide template of its theme when one is set; and on every build, whatever `settings.outputs` lists, the `.bib` of
-    the shown works (`outputs_bib.render`)
+    project's architecture extension), the workbook (`outputs_xlsx.build_xlsx`, which has no theme) and the deck
+    (`outputs_slides.build_slides`), page and deck dark unless `settings.light_outputs` names them, the deck on the
+    project's slide template of its theme when one is set; and on every build, whatever `settings.outputs` lists, the
+    `.bib` of the shown works (`outputs_bib.render`)
   - Render the check report (`outputs_report.render_report`) from the same load, with the `.bib` diagnostics
   - Publish each as `outputs/<name>.<html|xlsx|pptx|bib>` and the report as `records/reports/build.md` (both folders
     created when missing) in place of the previous build's, through the project's write slot (`common.paths.SLOT`), and
@@ -30,7 +30,7 @@ Design principles:
     the next report still lists the changes since the last complete one, and at worst one output is kept as if edited;
     a missing or unreadable state counts as a first build
   - One implementation per output: this module only orchestrates the builders and owns no layout or marking; it alone
-    reads the theme settings and passes each builder its theme explicitly
+    reads the theme settings and passes the page and the deck their theme explicitly
 
 This module does NOT:
   - Choose the build time or the deck's date (the caller passes them), verify quotes, change a record, or touch any other
@@ -216,7 +216,7 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
         state = read_state(folder)
         built: dict[str, bytes] = {}
         page = workbook = deck = None
-        dark = {kind: kind not in settings.light_outputs for kind in _ORDER}
+        dark = {kind: kind not in settings.light_outputs for kind in ("html", "pptx")}
         if "html" in paths:
             graph = graph_data.project_graph(loaded)
             geometry = graph_layout.compute_overview(graph)
@@ -225,7 +225,7 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
             )
             built["html"], page = rendered.html.encode("utf-8"), rendered.diagnostics
         if "xlsx" in paths:
-            built["xlsx"], workbook = xlsx.build_xlsx(loaded, pdf_paths, dark=dark["xlsx"])
+            built["xlsx"], workbook = xlsx.build_xlsx(loaded, pdf_paths)
         if "pptx" in paths:
             template = _template(folder, settings.slide_templates.get("dark" if dark["pptx"] else "light"))
             built["pptx"], deck = slides.build_slides(loaded, folder, cache, pdf_paths, date=date, dark=dark["pptx"], template=template)

@@ -10,12 +10,12 @@ Responsibilities:
   - Check `update_relations`: only the given fields of a relation change, its quote gets a status, and the refusal of an
     unknown id, one given twice, an empty change, a page without quote and a repeated relation
   - Check `identify`: a stored work takes the provider's bibliography and keeps the rest, its title where the PDF holds it
-    and its own display title; the given authors and year of a work no provider knows; and each refusal writing nothing
+    and its own display title; the given authors and year of a work no provider knows; split author names that follow the
+    new authors; and each refusal writing nothing
   - Check resources: a new one named by its key, its link quotes checked against the works they name (one of the same
     call, one without PDF), a stored one merged, its links appended or replaced, and each refusal writing nothing
   - Check that a page is a hint: a quote on another page verified there, a page outside the document no refusal and no
     hint; a quote on a PDF without usable text `no_text` before its length is judged
-  - Check that the stored checks and alternatives of exactly the changed fields go, each named, and the others stay
   - Check that a stored classification moves the work's PDF into its cluster folder, where a later quote is checked
   - Check a given place (statement and relation quote) kept, `page <n>` without one, further passages located and
     counted in the given order (an unfound one `unverified` with its place), and a further passage without quote and a
@@ -90,7 +90,7 @@ SETTINGS = {
     "edge_type_weights": {"cites": 1, "compares": 2, "uses": 2, "extends": 3, "hierarchy": 3, "block": 2, "describes": 2, "refers": 1},
 }
 TAXONOMY = ("guiding_questions", "method_groups", "building_blocks", "method_families", "aspects", "keywords")
-UNVERIFIED = {"status": "unverified", "source": {"artifact": "graph", "ref": "edges/1"}}
+UNVERIFIED = {"status": "unverified", "source": {"artifact": "agent", "ref": "store"}}
 NEW_DOI = "https://api.openalex.org/works/doi:10.1000/new"
 NEW_ID = "https://api.openalex.org/works/W5"
 NEW_CROSSREF = "https://api.crossref.org/works/10.1000/new"
@@ -200,10 +200,9 @@ def full(project: Path) -> Path:
     store.write_record(project / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS | {"matrices": [matrix]}))
     statement = {"text": "old", "locator": UNVERIFIED}
     implementation = {"legacy_id": "I7", "name": "GNN", "question": "q", "task": "t", "how": statement, "transfer": statement}
-    named = {"method_short": "GNN", "method_short_locator": UNVERIFIED}
     sections = {
-        "classification": {"core": True, "contribution": "procedure", "cluster": "c1"} | named,
-        "display": {"title": "Diffusion models", "description": "kept", "deck_slide": 3},
+        "classification": {"core": True, "contribution": "procedure", "cluster": "c1", "method_short": "GNN"},
+        "display": {"title": "Diffusion models", "description": "kept", "specific_terms": ["old"]},
         "claims": {"use": statement, "limit": statement},
         "links": {"code": [{"label": "Code", "url": "https://example.org/code"}], "note": "n"},
         "matrix": {
@@ -229,16 +228,11 @@ def _rewrite(project: Path, fields: dict[str, Any], key: str = ALPHA) -> None:
     store.write_record(project / "records" / "works" / f"{key}.yaml", schema.Work.model_validate(work))
 
 
-def _check(path: str) -> dict[str, Any]:
-    binding = {"pdf_sha256": "a" * 64, "pages_sha256": "b" * 64, "extractor": "text"}
-    return {"field": path, "outcome": "confirmed", "digest": "c" * 64, "evidence": binding, "worker": "w", "checker": "c", "run": "r1"}
-
-
 @pytest.mark.parametrize(
     ("section", "given", "changed"),
     [
         ("classification", {"contribution": "dataset"}, {"contribution": "dataset"}),
-        ("display", {"deck_slide": 4}, {"deck_slide": 4}),
+        ("display", {"specific_terms": ["new"]}, {"specific_terms": ["new"]}),
         ("links", {"note": "new"}, {"note": "new"}),
         ("matrix", {"cells": {"a": "B"}}, {}),  # the stored code again: its quotes stay
         ("matrix", {"labels": {"b": "New"}}, {"labels": {"a": "Alpha", "b": "New"}}),
@@ -275,8 +269,9 @@ def test_null_clears_optional_fields_claims_cells_and_link_lists_and_the_line_na
     }
     stored = _store(full, {"works": [entry]})
     work = store.load_project(full).works[ALPHA]
-    assert (work.classification.method_short, work.classification.method_short_locator, work.classification.contribution) == (None, None, "procedure")
-    assert (work.display.description, work.display.deck_slide, work.claims.limit, work.links.code, work.links.note) == (None, 3, None, [], "n")
+    assert (work.classification.method_short, work.classification.contribution) == (None, "procedure")
+    assert (work.display.description, work.display.specific_terms, work.claims.limit) == (None, ["old"], None)
+    assert (work.links.code, work.links.note) == ([], "n")
     assert work.claims.use is not None
     assert (work.matrix.scope, work.matrix.cells, work.matrix.labels) == (None, {"a": None, "b": "M"}, {"a": "Alpha"})
     assert (work.matrix.locators, work.matrix.supporting) == ({}, {})  # a cleared cell takes its quotes with it
@@ -286,7 +281,6 @@ def test_null_clears_optional_fields_claims_cells_and_link_lists_and_the_line_na
     assert line == f"stored {ALPHA}"
     assert set(gone.split(", ")) == {
         "cleared classification.method_short",
-        "cleared classification.method_short_locator",
         "cleared display.description",
         "cleared claims.limit",
         "cleared links.code",
@@ -298,33 +292,6 @@ def test_null_clears_optional_fields_claims_cells_and_link_lists_and_the_line_na
         "cleared matrix.supporting.a",
         "cleared slide.footnote",
     }
-
-
-def test_the_checks_and_alternatives_of_exactly_the_changed_fields_go_and_are_named(full: Path) -> None:
-    paths = ["claims.use.text", "claims.limit", "classification", "matrix.cells.a", "matrix.cells.b", "relations[r3]", "relations"]
-    source = {"artifact": "agent", "ref": "a"}
-    alternatives = [{"field": path, "value": "other", "source": source} for path in ("classification.tier", "display.description", "matrix.cells.a")]
-    _rewrite(full, {"checks": [_check(path) for path in paths], "alternatives": alternatives})
-    entry = {
-        "key": ALPHA,
-        "classification": {"contribution": "dataset"},
-        "display": {"description": "new"},
-        "claims": {"limit": {"text": "new"}},
-        "matrix": {"quotes": {"a": {"quote": QUOTE}}},  # the check of a cell also binds its quote, an alternative code does not
-        "add_relations": [{"role": "uses", "target": BETA, "detail": "d"}],
-    }
-    stored = _store(full, {"works": [entry]})
-    work = store.load_project(full).works[ALPHA]
-    assert [check.field for check in work.checks] == ["claims.use.text", "matrix.cells.b", "relations[r3]"]
-    assert [item.field for item in work.alternatives] == ["classification.tier", "matrix.cells.a"]
-    dropped = [
-        "check of claims.limit",
-        "check of classification",
-        "check of matrix.cells.a",
-        "check of relations",
-        "alternative of display.description",
-    ]
-    assert stored.lines == (f"stored {ALPHA}: " + ", ".join(f"dropped the {item}" for item in dropped),)
 
 
 def test_added_relations_and_implementations_leave_the_stored_ones_and_get_new_ids(full: Path) -> None:
@@ -409,9 +376,8 @@ def test_a_list_given_both_ways_a_repeated_item_and_a_wrong_null_are_refused(ful
 
 
 def test_a_changed_relation_keeps_every_field_not_given_and_a_given_quote_gets_its_status(project: Path) -> None:
-    relation = {"role": "cites", "target": BETA, "detail": "d", "citing": UNVERIFIED, "cited": UNVERIFIED | {"place": "Sec. 9"}}
-    relations = [relation | {"id": f"r{number}", "detail": f"d{number}"} for number in (3, 4, 5)]
-    _rewrite(project, {"relations": relations, "checks": [_check("relations[r3]"), _check("relations[r5]")]})
+    relation = {"role": "cites", "target": BETA, "citing": UNVERIFIED}
+    _rewrite(project, {"relations": [relation | {"id": f"r{number}", "detail": f"d{number}"} for number in (3, 4, 5)]})
     before = store.load_project(project).works[ALPHA].relations
     changes = [{"id": "r4", "role": "uses", "quote": NOWHERE}, {"id": "r3", "quote": QUOTE, "page": 1, "place": "Sec. 2"}]
     added = [{"role": "extends", "target": BETA, "detail": "new"}]
@@ -419,17 +385,14 @@ def test_a_changed_relation_keeps_every_field_not_given_and_a_given_quote_gets_i
     work = store.load_project(project).works[ALPHA]
     proven, changed, kept, new = work.relations
     assert (kept, new.id) == (before[2], "r6")
-    assert proven == before[0].model_copy(update={"citing": proven.citing})  # the second locator too
+    assert proven == before[0].model_copy(update={"citing": proven.citing})
     assert (proven.citing.status, proven.citing.page, proven.citing.place) == ("verified", 2, "Sec. 2")
     assert changed == before[1].model_copy(update={"role": "uses", "citing": changed.citing})
     assert changed.citing.quote == NOWHERE
-    assert stored.lines == (f"stored {ALPHA}: dropped the check of relations[r3]",)
+    assert stored.lines == (f"stored {ALPHA}",)
     assert stored.unconfirmed[0] == f'{ALPHA} update_relations[0]: unverified: "{NOWHERE}"'
     _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "detail": "x"}]}]})
     assert store.load_project(project).works[ALPHA].relations[0] == proven.model_copy(update={"detail": "x"})  # its quote stays
-    moved = _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r5", "target": ALPHA}]}]})
-    assert store.load_project(project).works[ALPHA].relations[2].cited is None  # a place in the former target
-    assert "cleared relations[r5].cited" in moved.lines[0]
 
 
 def test_a_change_may_not_repeat_another_relation_but_one_repeated_before_still_takes_its_quote(project: Path) -> None:
@@ -453,26 +416,28 @@ REGISTERED = {"message": {"DOI": "10.1000/new", "type": "journal-article", "cont
 
 
 def test_identify_gives_a_stored_work_the_bibliography_of_a_new_one_and_keeps_the_rest(full: Path) -> None:
-    metadata = {"title": "Graph networks", "citation_label": "Lee (2019)", "url": "https://example.org/lee", "identification": {"reason": "no match"}}
+    split = {"authors": ["Jo Van Lee"], "author_names": [{"family": "Van Lee", "given": "Jo"}]}
+    metadata = {"title": "Graph networks", "citation_label": "Lee (2019)"} | split
     relation = {"id": "r1", "role": "uses", "target": ALPHA, "detail": "d", "citing": UNVERIFIED}
-    _rewrite(full, {"metadata": metadata, "relations": [relation], "checks": [_check("metadata.title"), _check("relations[r1]")]}, BETA)
+    _rewrite(full, {"metadata": metadata, "relations": [relation]}, BETA)
     before = store.load_project(full).works[BETA]
-    stored = _store(full, {"works": [{"key": BETA, "identify": {"doi": "10.1000/new"}}]}, {NEW_DOI: ANSWER, NEW_CROSSREF: REGISTERED})
+    answers = {NEW_DOI: ANSWER, NEW_CROSSREF: {"message": REGISTERED["message"] | {"author": [{"given": "A.", "family": "Kim"}]}}}
+    stored = _store(full, {"works": [{"key": BETA, "identify": {"doi": "10.1000/new"}}]}, answers)
     work = store.load_project(full).works[BETA]
     assert (work.key, work.legacy_id, work.classification, work.relations) == (BETA, BETA, before.classification, before.relations)
     assert work.metadata == schema.Metadata(
         title="Image Synthesis with Graph Networks",
         citation_label="Kim (2022)",
         authors=["Ann Kim"],
+        author_names=[schema.AuthorName(family="Kim", given="Ann")],  # of the new authors, not the stored split
         year=2022,
         doi="10.1000/new",
         openalex_id="W5",
-        url="https://example.org/lee",
         identified_from=schema.SourceRef(artifact="openalex", ref="W5"),
         publication=schema.Publication(providers=["crossref"], type="journal-article", container="J. Flow"),
     )
     assert work.display.title == work.metadata.title  # it equalled the old title
-    assert stored.lines == (f"stored {BETA} (identified from openalex): dropped the check of metadata.title",)
+    assert stored.lines == (f"stored {BETA} (identified from openalex)",)
     records = _records(full)
     with pytest.raises(ValueError, match="identify: its bibliography is from openalex W5 already"):
         _store(full, {"works": [{"key": BETA, "identify": {"authors": ["Jo Lee"], "year": 2019}}]})
@@ -501,12 +466,13 @@ def test_an_identified_work_keeps_a_title_its_pdf_holds_and_a_display_title_of_i
 
 def test_a_work_no_provider_knows_takes_the_given_authors_and_year_and_stays_unidentified(project: Path) -> None:
     metadata = {"title": "Graph networks", "citation_label": "Lee (2019)", "year": 2019, "publication_date": "2019-05-01", "doi": "10.1000/lost"}
-    _rewrite(project, {"metadata": metadata}, BETA)
+    _rewrite(project, {"metadata": metadata | {"authors": ["J. Lee"], "author_names": [{"family": "Lee", "given": "J."}]}}, BETA)
     stored = _store(project, {"works": [{"key": BETA, "identify": {"authors": ["Jo Lee", "Mia Orr"], "year": 2018}}]})
     work = store.load_project(project).works[BETA].metadata
     assert (work.title, work.authors, work.year, work.citation_label) == ("Graph networks", ["Jo Lee", "Mia Orr"], 2018, "Lee, Orr (2018)")
     assert (work.doi, work.identified_from) == ("10.1000/lost", None)
-    assert stored.lines == (f"stored {BETA} (unidentified): cleared metadata.publication_date",)  # the date of the former year
+    gone = "cleared metadata.author_names, cleared metadata.publication_date"  # of the former authors and the former year
+    assert stored.lines == (f"stored {BETA} (unidentified): {gone}",)
 
 
 def test_an_identification_without_publication_data_keeps_those_of_the_same_doi(project: Path) -> None:
@@ -593,20 +559,16 @@ def _filed_name(project: Path, key: str) -> str:
 
 
 def test_a_stored_resource_merges_its_fields_and_appends_or_replaces_its_links(full: Path) -> None:
-    path = full / "records" / "resources" / "demo-set.yaml"
     before = store.load_project(full).resources["demo-set"]
-    checks = [schema.Check.model_validate(_check(name)) for name in ("provider", "work_links[l2]")]
-    store.write_record(path, before.model_copy(update={"checks": checks}))
     link = {"work": BETA, "role": "uses", "reason": "new"}
     stored = _store(full, {"resources": [{"key": "demo-set", "provider": None, "description": "new", "add_work_links": [link]}]})
     record = store.load_project(full).resources["demo-set"]
     assert (record.name, record.tags, record.provider, record.description) == ("Demo", ["x"], None, "new")
     assert (record.work_links[0], record.work_links[1].id) == (before.work_links[0], "l3")
-    assert [check.field for check in record.checks] == ["work_links[l2]"]
-    assert stored.lines == ("stored resource demo-set: cleared provider, dropped the check of provider",)
+    assert stored.lines == ("stored resource demo-set: cleared provider",)
     stored = _store(full, {"resources": [{"key": "demo-set", "work_links": [link | {"id": "l3"}]}]})
     assert [item.id for item in store.load_project(full).resources["demo-set"].work_links] == ["l3"]
-    assert stored.lines == ("stored resource demo-set: removed work_links[l2], dropped the check of work_links[l2]",)
+    assert stored.lines == ("stored resource demo-set: removed work_links[l2]",)
 
 
 @pytest.mark.parametrize(
@@ -619,7 +581,7 @@ def test_a_stored_resource_merges_its_fields_and_appends_or_replaces_its_links(f
         ({"key": "other"}, "'other' is no resource of the project"),
         ({"key": "demo-set", "described_by": {"work": "2000_Nobody_Here", "reason": "r", "quote": QUOTE}}, "'2000_Nobody_Here' is not a work key"),
         ({"key": "demo-set", "work_links": [], "add_work_links": []}, "work_links replaces the stored list"),
-        ({"key": "demo-set", "checks": []}, "checks: never given for a resource"),
+        ({"key": "demo-set", "legacy_id": "D1"}, "legacy_id: never given for a resource"),
         ({"key": "demo-set", "colour": "red"}, "colour: Extra inputs"),
     ],
     ids=["no-kind", "no-description", "taken-key", "no-key", "unknown-resource", "unknown-work", "links-twice", "own-field", "unknown-field"],
@@ -944,13 +906,12 @@ def test_a_refused_entry_lists_every_reason_and_leaves_every_record_unchanged(pr
         _store(project, {"works": entries})
     for reason in ("'2000_Nobody_Here' is not", "cluster 'c9' is no cluster", "'2030_Missing_Work' is no work"):
         assert reason in str(refused.value)
-    locator = {"status": "verified", "page": 1, "place": "page 1", "quote": QUOTE, "source": {"artifact": "agent", "ref": "a"}}
     implementation = {"name": "GNN", "question": "q", "task": "t", "how": {"text": "h"}, "colour": "red"}
     for entry, reason in (
         ({"key": ALPHA, "colour": "red"}, "colour"),
         ({"key": BETA, "display": {"colour": "red"}}, "colour"),  # the record model is the display's validator
         ({"key": ALPHA, "implementations": [implementation]}, "colour"),
-        ({"key": BETA, "classification": {"core": True, "method_short": "GNN", "method_short_locator": locator}}, "method_short_locator"),
+        ({"key": BETA, "claims": {"result": {"text": "t", "quote": QUOTE, "status": "verified"}}}, "status"),
     ):
         with pytest.raises(ValueError, match=reason):
             _store(project, {"works": [entry]})

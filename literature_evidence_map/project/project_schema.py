@@ -3,24 +3,17 @@
 Responsibilities:
   - Declare one frozen pydantic model per record of the project folder (REFERENCE.md sections 2 and 4)
   - Validate each record on its own: closed vocabularies, key, implementation-id, list-item-id and OpenAlex-id patterns,
-    locator completeness, edge-type weights, matrix codes, the PDF name against the work key, every alternative's and
-    check's field path against its own record, unique item ids and check paths, a check on page images only at the
-    four bibliographic fields (`BIBLIOGRAPHIC_PATHS`) of a work with a bibliography, supporting quotes only for held
-    cells, a classification's `method_short` locator only beside its name and beside every checked one, the
+    locator completeness, edge-type weights, matrix codes, the PDF name against the work key, unique item ids,
+    supporting quotes only for held cells, the
     project's claim slots as distinct `Claims` field names, its light outputs as distinct outputs, its slide
     templates as relative paths without `.` or `..` segments (`PROJECT_PATH_PATTERN`; a reader resolves links) and
     its presentation choices (`Presentation`: distinct columns, at least one slide column, a tier choice only with tiers)
     and the name of its aspect list (`aspects_label`: a valid Excel sheet title)
-  - Hold a work's checked title-page bibliography (structured author names, the PDF version, the title, byline and year
-    locators) and refuse authors and a citation label that differ from it (`project_keys.citation_label`), a missing
-    PDF and a locator that cites anything but the declared PDF
+  - Hold a work's authors split into family and given part (`AuthorName`), optional and then exactly one per author
   - Hold a work's publication data from Crossref and OpenAlex (`Publication`: one merged set of string values, the
     providers that supplied them), optional so a record without it loads and dumps unchanged
-  - Hold the review's records of a work or resource: one check per item path (who checked it and the digest binding the
-    item and the PDF text, or for a bibliographic field verified by agent the PDF's page images, `ImageBinding`) and
-    the append-only audit of what a correction replaced
   - Hold the slide texts and figure choices of a work's detail slide (`Slide`: four statements, a footnote and at most
-    three groups of one or two figures by page and caption)
+    three groups of one or two figures by page, caption and, if stated, region)
   - Hold the candidate ledger's records and the search bounds of `project.yaml`: a candidate's discoveries (each route
     with its own fields, no other route's), its normalised DOI and the later hit of a recorded candidate (`CandidateHit`)
   - Hold an entry of the project's one exclusion list (`Exclusion`)
@@ -30,21 +23,19 @@ Responsibilities:
   - Normalise a DOI (`normalize_doi`: lower case, without a `https://doi.org/`, `dx.doi.org` or `doi:` prefix), the one
     normaliser of the repository and the form a candidate's DOI must have
   - Resolve a dotted field path on a record (`resolve_field`, a malformed path refused before resolving), the one rule for
-    the alternative and check paths and their readers
+    the item paths of the outputs
 
 Design principles:
   - Every model forbids unknown fields and coerces nothing, so a YAML value must have the declared type; `schema_version`
     is the integer 3 (YAML `true` and `3.0` are refused; `project_store.load_project` names an older format) and no number is
     NaN or infinite
-  - Relations, application evidence and resource-work links carry a stable id (`r<n>`, `e<n>`, `l<n>` with n of at most
-    nine digits, allocated by `project_ids`), so a field path selects them by id and a selector survives additions and
-    removals
-  - An audit entry's path and readings are history: they need not resolve on the current record
+  - Relations and resource-work links carry a stable id (`r<n>`, `l<n>` with n of at most nine digits, allocated by
+    `project_ids`), so a field path selects them by id and a selector survives additions and removals
   - A locator claims only what its fields hold: a verified status needs page, a non-blank place and a non-blank quote,
     `needs_review` a non-blank quote; the strings are kept as given
-  - The statuses are the closed set of the quote verification, and the work-key and PDF-name lengths and the label format
-    those of `project_keys`, not second definitions
-  - A work without bibliography keeps its authors and legacy citation label unchecked against each other
+  - The statuses are the closed set of the quote verification, and the work-key and PDF-name lengths those of
+    `project_keys`, not second definitions
+  - A work's authors and its citation label are not checked against each other
   - An implementation id and a field-path selector share one pattern, so a field path can name every implementation
   - References between records are only strings here; the store checks them, and the uniqueness of matrix keys, column
     keys and the codes of a matrix, where all files are known
@@ -55,7 +46,7 @@ This module does NOT:
 """
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import Annotated, Literal, Self
@@ -63,9 +54,9 @@ from typing import Annotated, Literal, Self
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
-    JsonValue,
     StringConstraints,
     ValidationError,
     ValidationInfo,
@@ -78,7 +69,7 @@ from literature_evidence_map import evidence, layout
 
 from . import project_keys as keys
 
-Artifact = Literal["graph", "workbook", "deck", "catalogue", "pdf", "agent", "openalex", "crossref"]
+Artifact = Literal["pdf", "agent", "openalex", "crossref"]
 Language = Literal["de", "en"]
 Output = Literal["html", "xlsx", "pptx"]
 RelationRole = Literal["cites", "compares", "uses", "extends", "adopts", "uses_block"]
@@ -135,10 +126,10 @@ OPENALEX_ID_PATTERN = r"^W[0-9]+$"  # the short form of an OpenAlex work id, wit
 SCHEMA_VERSION = 3  # the one version of the project files this version reads and writes
 MAX_RESOURCE_KEY_CHARS = 60
 RESOURCE_KEY_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
-COLUMN_KEY_PATTERN = r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"  # snake_case, so an alternative can name a cell
+COLUMN_KEY_PATTERN = r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"  # snake_case, so a field path can name a cell
 COLOUR_PATTERN = r"^#[0-9a-fA-F]{6}$"  # a page colour: nothing but this form reaches a style rule
 _SELECTOR = r"[A-Za-z0-9_-]+"  # an implementation or list-item id, so a field path can select its item
-ITEM_NUMBER_PATTERN = r"[1-9][0-9]{0,8}"  # the number of a list-item id (r<n>, e<n>, l<n>), the one form project_ids counts
+ITEM_NUMBER_PATTERN = r"[1-9][0-9]{0,8}"  # the number of a list-item id (r<n>, l<n>), the one form project_ids counts
 _PATH_NAME = rf"[a-z][a-z0-9]*(?:_[a-z0-9]+)*(?:\[{_SELECTOR}\])?"
 FIELD_PATH_PATTERN = rf"^{_PATH_NAME}(?:\.{_PATH_NAME})*$"  # "implementations[B023].how"
 _PDF_WORDS = r"(?:_[A-Za-z0-9]+)*\.pdf"  # what follows the work key in its PDF name (REFERENCE.md section 2)
@@ -153,7 +144,6 @@ _SHEET_TITLE_MAX, _SHEET_TITLE_FORBIDDEN = 31, "[]:*?/\\"  # Excel's rules for a
 WorkKey = Annotated[str, StringConstraints(pattern=WORK_KEY_PATTERN, max_length=keys.MAX_KEY)]
 ResourceKey = Annotated[str, StringConstraints(pattern=RESOURCE_KEY_PATTERN, max_length=MAX_RESOURCE_KEY_CHARS)]
 Weight = Annotated[float, Field(ge=layout.graph.MIN_WEIGHT, le=layout.graph.MAX_WEIGHT)]
-FieldPath = Annotated[str, StringConstraints(pattern=FIELD_PATH_PATTERN)]
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 OpenAlexId = Annotated[str, StringConstraints(pattern=OPENALEX_ID_PATTERN)]
 NonBlank = Annotated[str, StringConstraints(pattern=r"\S")]
@@ -166,8 +156,6 @@ _DOI_RESOLVERS = ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", 
 _ROUTE_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {"query": ("query",), "reference": ("parent",), "citation": ("parent",), "seed": ()},
 )
-# The four fields of a work its title-page bibliography decides, the only paths a check on page images (`ImageBinding`) names
-BIBLIOGRAPHIC_PATHS = frozenset({"metadata.title", "metadata.authors", "metadata.year", "metadata.citation_label"})
 
 type _Problem = tuple[tuple[str | int, ...], object, str]  # location in the record, offending value, message
 
@@ -204,8 +192,8 @@ def resolve_field(record: BaseModel, path: str) -> object:
     """Return the value at a dotted field path of the record.
 
     A segment names a field of the model reached so far or an existing key of a mapping field (`matrix.cells.<column>`);
-    a `[x]` selector names the item of that list whose `legacy_id` (an implementation) or `id` (a relation, application
-    evidence or resource-work link) is `x`.
+    a `[x]` selector names the item of that list whose `legacy_id` (an implementation) or `id` (a relation or
+    resource-work link) is `x`.
 
     Raises
     ------
@@ -236,15 +224,6 @@ def resolve_field(record: BaseModel, path: str) -> object:
     return node
 
 
-def _unresolved(record: BaseModel, path: str) -> str:
-    """Return why the dotted field path names nothing on the record, or an empty string when it resolves."""
-    try:
-        resolve_field(record, path)
-    except LookupError as error:
-        return str(error)
-    return ""
-
-
 def _refuse(record: BaseModel, problems: Sequence[_Problem]) -> None:
     """Raise one validation error with a line per problem at its location (pydantic keeps the lines of a raised one)."""
     if problems:
@@ -261,7 +240,7 @@ class _Record(BaseModel):
 
 # ---------------------------------------------------------------- shared types
 class SourceRef(_Record):
-    """Where a value was read: a legacy artifact, a PDF, the agent, OpenAlex or Crossref, and a short path inside it (an OpenAlex id, a DOI)."""
+    """Where a value was read: a PDF, the agent, OpenAlex or Crossref, and a short path inside it (a PDF name, an OpenAlex id, a DOI)."""
 
     artifact: Artifact
     ref: str
@@ -304,101 +283,14 @@ class Link(_Record):
     kind: str | None = None
 
 
-class Alternative(_Record):
-    """Another reading of a field that disagrees with the canonical value; `field` is a dotted path inside the record."""
-
-    field: FieldPath
-    value: JsonValue
-    source: SourceRef
-    note: str | None = None
-
-
-class EvidenceBinding(_Record):
-    """The PDF text an item was checked against: the sha256 of the PDF, of its page list, and the extractor that read it."""
-
-    pdf_sha256: Sha256
-    pages_sha256: Sha256
-    extractor: Annotated[str, StringConstraints(min_length=1)]
-
-
-class ImageBinding(_Record):
-    """The page images two agreeing readers read: the sha256 of the PDF, its physical pages, of their images and the render profile.
-
-    `images_sha256` is the sha256 of the images' sha256 hex digests in page order, joined by line breaks.
-    """
-
-    pdf_sha256: Sha256
-    pages: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=2)]
-    images_sha256: Sha256
-    render: NonBlank
-
-    @field_validator("pages")
-    @classmethod
-    def _ascending(cls, value: list[int]) -> list[int]:
-        if value != sorted(set(value)):
-            msg = "pages must be ascending and distinct"
-            raise ValueError(msg)
-        return value
-
-
-class Check(_Record):
-    """Acceptance of one item of a record by the review; `digest` binds the item's value and its evidence (`project_checks`).
-
-    The evidence is the page texts of a check by code, or the page images of a bibliographic field verified by agent,
-    which its owner admits only at `BIBLIOGRAPHIC_PATHS` of a work with a bibliography.
-    """
-
-    field: FieldPath
-    outcome: Literal["confirmed", "corrected", "added"]
-    digest: Sha256
-    evidence: EvidenceBinding | ImageBinding
-    worker: str
-    checker: str
-    arbiter: str | None = None
-    run: str
-
-
-class AuditEntry(_Record):
-    """What a review run replaced, removed or resolved at a field path; the path and readings are history and need not resolve."""
-
-    run: str
-    field: FieldPath
-    action: Literal["corrected", "removed", "alternative_resolved", "check_withdrawn"]
-    previous: JsonValue = None
-    readings: list[Alternative] = []
-    reason: str
-    decided_by: str
-
-
-def _shared_problems(
-    record: BaseModel, alternatives: Sequence[Alternative], checks: Sequence[Check], lists: Sequence[str], imaged: Collection[str] = ()
-) -> list[_Problem]:
-    """Return a problem for every alternative or check whose path names nothing, every repeated check path and list-item id.
-
-    A check on page images (`ImageBinding`) at a path outside `imaged`, the paths of the record that take one, is one too.
-    """
-    paths = [("alternatives", index, item.field) for index, item in enumerate(alternatives)]
-    paths += [("checks", index, item.field) for index, item in enumerate(checks)]
-    problems: list[_Problem] = [
-        ((name, index, "field"), path, f"{path!r} does not resolve: {reason}") for name, index, path in paths if (reason := _unresolved(record, path))
-    ]
-    imaging = "on page images: only the four bibliographic fields of a work with a bibliography take one"
-    problems += [
-        (("checks", index, "evidence"), check.field, f"a check of {check.field!r} {imaging}")
-        for index, check in enumerate(checks)
-        if isinstance(check.evidence, ImageBinding) and check.field not in imaged
-    ]
+def _repeated_ids(name: str, items: Sequence["Relation | ResourceWorkLink"]) -> list[_Problem]:
+    """Return a problem for every item of the list `name` whose id an earlier one has."""
+    problems: list[_Problem] = []
     seen: set[str] = set()
-    for index, check in enumerate(checks):
-        if check.field in seen:
-            problems.append((("checks", index, "field"), check.field, f"a check of {check.field!r} is listed before"))
-        seen.add(check.field)
-    for name in lists:
-        ids: set[str] = set()
-        for index, item in enumerate(getattr(record, name)):
-            if item.id in ids:
-                problems.append(((name, index, "id"), item.id, f"id {item.id!r} is used by an earlier item of {name}"))
-            ids.add(item.id)
+    for index, item in enumerate(items):
+        if item.id in seen:
+            problems.append(((name, index, "id"), item.id, f"id {item.id!r} is used by an earlier item of {name}"))
+        seen.add(item.id)
     return problems
 
 
@@ -498,11 +390,11 @@ class Presentation(_Record):
 class ProjectSettings(_Record):
     """Content of `project.yaml`; `search` is optional, its defaults apply to a project that does not set it.
 
-    `light_outputs` names the outputs built light, every other one is built dark; `slide_templates` names per theme a
+    `light_outputs` names the outputs built light, every other one is built dark (the workbook has no theme); `slide_templates` names per theme a
     pptx relative to the project folder that the deck of that theme is built on (without one, its built-in design);
     `presentation` chooses the order and columns of the outputs (`Presentation`), a tier choice only with tiers;
-    `aspects_label` is the project's name for its optional aspect list (`aspects.yaml`), which the workbook shows as a
-    sheet title: 1 to 31 characters without a character Excel forbids there (`[`, `]`, `:`, `*`, `?`, `/`, backslash) and
+    `aspects_label` is the project's name for its optional aspect list (`aspects.yaml`), which page and
+    workbook show in their headings: 1 to 31 characters without a character Excel forbids there (`[`, `]`, `:`, `*`, `?`, `/`, backslash) and
     without leading or trailing whitespace. `literature` names the existing literature the project starts from
     (`sources_collect`): files and folders, absolute or relative to the project folder, and `zotero:<collection>`; with `search_allowed` false the
     project only orders these works, with true it may search further.
@@ -695,174 +587,51 @@ class Publication(_Record):
 
 
 class AuthorName(_Record):
-    """An author's name split into family and given parts (after `typography.clean_name`); the family forms the citation label."""
+    """An author's name split into family and given parts (after `typography.clean_name`), for the `.bib` and Zotero."""
 
     family: Annotated[str, StringConstraints(pattern=r"^[^,()]*[^,()\s][^,()]*$")]  # non-blank, without the label grammar's , ( )
     given: Annotated[str, StringConstraints(pattern=r"\S")] | None = None
-
-    @property
-    def display(self) -> str:
-        """Return the display name: the given names and the family, or the family alone."""
-        return self.family if self.given is None else f"{self.given} {self.family}"
-
-
-class BibliographicEvidence(_Record):
-    """The title-page bibliography the review checked: the authors in byline order, the PDF version and the locators.
-
-    `version` is `published` when the filed PDF is the published version and `other` for a preprint, a report or an
-    unclear version. `names` is the structured form of the record's display authors in byline order: the printed form
-    for the published version, or, for another version naming the same people in the same order, the identified form
-    split into family and given parts. A published version needs the title and year locators; for another version title
-    and year stay as identified and need none.
-    """
-
-    version: Literal["published", "other"]
-    names: Annotated[list[AuthorName], Field(min_length=1)]
-    title: Locator | None = None
-    byline: Locator
-    year: Locator | None = None
-
-    @model_validator(mode="after")
-    def _check_published(self) -> Self:
-        if self.version == "published" and (missing := [name for name in ("title", "year") if getattr(self, name) is None]):
-            msg = f"a published version needs the {' and '.join(missing)} locator"
-            raise ValueError(msg)
-        return self
-
-
-class SourceCandidate(_Record):
-    """A source row of an earlier record's identity item, kept as the earlier lookup pinned it; nothing writes it any more.
-
-    `venue` is the source's journal or proceedings, `locations` its landing-page and PDF URLs, `year_doi` a DOI-dated
-    year string the earlier lookup recorded, and `doi_refused` why the row's DOI is not its own (None when it is or the
-    row has none).
-    """
-
-    source: Literal["openalex", "crossref"]
-    id: Annotated[str, StringConstraints(pattern=OPENALEX_ID_PATTERN)] | None = None
-    doi: str | None = None
-    title: str | None = None
-    authors: list[str] = []
-    year: int | None = None
-    publication_date: str | None = None
-    venue: str | None = None
-    type: str | None = None
-    locations: list[str] = []
-    open_access: OpenAccess | None = None
-    year_doi: str | None = None
-    doi_refused: str | None
-
-
-class IdentityLookup(_Record):
-    """A completed bounded lookup an accepted identity proposal requested: what was queried, its outcome and the rows it pinned.
-
-    `outcome` is `exact` (the DOI or arXiv id resolved), `related` (a title search answered) or `miss` (no row); `ref`
-    names the proposal, which the lookup consumes (a failed lookup records nothing and is retried).
-    """
-
-    kind: Literal["doi", "arxiv", "title"]
-    query: NonBlank
-    outcome: Literal["exact", "related", "miss"]
-    run: str
-    ref: Sha256
-    candidates: list[SourceCandidate] = []
-
-
-class Identification(_Record):
-    """The pinned identity inputs of a work the code could not identify: why, the rows its route found and the lookups since."""
-
-    reason: str
-    candidates: list[SourceCandidate] = []
-    lookups: list[IdentityLookup] = []
-
-
-class IdentityEvidence(_Record):
-    """The PDF evidence an accepted identity proposal stood on (`review_gate`), kept so later passes need not repeat the title check.
-
-    `branch` is `select` (an offered source row) or `pdf` (the document identified from its PDF alone); `ref` names the
-    proposal (`review_model.candidate_ref`), which this evidence in a record marks as consumed; `link` names the checked
-    version link of a selected row whose title the PDF does not print; `binding` the page texts it was verified on, or
-    the title-page images two agreeing image readers read (`ImageBinding`, its locators `unverified`).
-    """
-
-    branch: Literal["select", "pdf"]
-    run: str
-    ref: Sha256
-    title: Locator | None = None
-    byline: Locator
-    identifier: Locator | None = None
-    year: Locator | None = None
-    link: str | None = None
-    binding: EvidenceBinding | ImageBinding
 
 
 class Metadata(_Record):
     """Bibliographic data of a work.
 
-    `authors` holds the display names in author order, `openalex_id` the short OpenAlex work id (`W` and digits) and
-    `open_access` the status OpenAlex reports. `identified_from` names the source chosen by the work's first successful
-    identification (OpenAlex with the work id, else Crossref with the DOI); that identification replaced each bibliographic
-    field the source reports, and a field the source omits kept its existing value. None means no identification has
-    succeeded yet; the fields may still hold earlier values. `bibliography` holds the title-page bibliography the review
-    checked; when it is set, `authors` are its names' display names, `citation_label` is `project_keys.citation_label`
-    of its families and the year, and `pdf` is declared, which every locator of the bibliography cites (artifact `pdf`,
-    ref the PDF name), so renaming the PDF rewrites the refs with it. `identification` holds the pinned identity inputs of
-    a work not identified yet with a filed PDF (cleared by its identification), `looked_up` the refs of the completed
-    lookups those inputs held, and `identity`
-    the PDF evidence of an identification by an accepted identity proposal. A work identified from its PDF alone names
-    the PDF in `identified_from` (artifact `pdf`). `publication` holds the publication data from the databases
-    (`Publication`), None when not looked up or nothing found.
+    `authors` holds the display names in author order and `author_names` the same authors split into family and given
+    part, one per author, or nothing where the split is not known (`sources_publication.author_names`). `openalex_id` is
+    the short OpenAlex work id (`W` and digits) and `open_access` the status OpenAlex reports. `identified_from` names the
+    source chosen by the work's first successful identification (OpenAlex with the work id, else Crossref with the DOI);
+    that identification replaced each bibliographic field the source reports, and a field the source omits kept its
+    existing value. None means no identification has succeeded yet; the fields may still hold earlier values. A work
+    identified from its PDF alone names the PDF there (artifact `pdf`). `publication` holds the publication data from the
+    databases (`Publication`), None when not looked up or nothing found.
     """
 
     title: str
     citation_label: str
     authors: list[str] = []
+    author_names: list[AuthorName] = []
     year: int | None = None
     publication_date: str | None = None
     doi: str | None = None
     openalex_id: Annotated[str, StringConstraints(pattern=OPENALEX_ID_PATTERN)] | None = None
-    url: str | None = None
     open_access: OpenAccess | None = None
     pdf: PdfFile | None = None
     identified_from: SourceRef | None = None
-    bibliography: BibliographicEvidence | None = None
     publication: Publication | None = None
-    identification: Identification | None = None
-    looked_up: list[Sha256] | None = None
-    identity: IdentityEvidence | None = None
 
     @model_validator(mode="after")
-    def _check_bibliography(self) -> Self:
-        """Refuse authors or a citation label that differ from what the bibliography gives, and locators citing no declared PDF."""
-        bibliography, pdf = self.bibliography, self.pdf
-        if bibliography is None:
-            return self
-        displays = [name.display for name in bibliography.names]
-        label = keys.citation_label([name.family for name in bibliography.names], self.year)
-        problems: list[_Problem] = []
-        if self.authors != displays:
-            problems.append((("authors",), self.authors, f"authors must be the bibliography's display names {displays}"))
-        if self.citation_label != label:
-            problems.append((("citation_label",), self.citation_label, f"citation_label must be {label!r}, from the bibliography and the year"))
-        if pdf is None:
-            problems.append((("pdf",), pdf, "a work with a bibliography needs its PDF, which the bibliography's locators cite"))
-        else:
-            cited = SourceRef(artifact="pdf", ref=pdf.name)
-            problems += [
-                (("bibliography", name, "source"), locator.source, f"the {name} locator must cite the declared PDF: artifact 'pdf', ref {pdf.name!r}")
-                for name, locator in (("title", bibliography.title), ("byline", bibliography.byline), ("year", bibliography.year))
-                if locator is not None and locator.source != cited
-            ]
-        _refuse(self, problems)
+    def _check_author_names(self) -> Self:
+        """Refuse split names that are not exactly one per author."""
+        names, authors = len(self.author_names), len(self.authors)
+        if names not in (0, authors):
+            _refuse(self, [(("author_names",), names, f"author_names holds {names} names for {authors} authors: one per author, or none")])
         return self
 
 
 class Classification(_Record):
-    """Tier, topic cluster, area, contribution type and method classification of a work, the one bundle the review checks.
+    """Tier, topic cluster, area, contribution type and method classification of a work.
 
-    `contribution` is None in a record no review classified yet (a legacy or imported one). `method_short_locator` is
-    the verified quote of `method_short` the review's gate stored with it, part of the bundle its check binds; a
-    legacy or imported `method_short` has none, a checked one always (`Work`).
+    `contribution` is None in a record not classified yet (an imported one).
     """
 
     tier: str | None = None
@@ -871,29 +640,19 @@ class Classification(_Record):
     contribution: Contribution | None = None
     method: str | None = None
     method_short: str | None = None
-    method_short_locator: Locator | None = None
     method_tags: list[str] = []
     cluster: str | None = None
     also_clusters: list[str] = []
 
-    @model_validator(mode="after")
-    def _check_locator(self) -> Self:
-        if self.method_short_locator is not None and self.method_short is None:
-            msg = "a method_short_locator needs its method_short"
-            raise ValueError(msg)
-        return self
-
 
 class Display(_Record):
-    """Texts and slide numbers the outputs show."""
+    """Texts the outputs show."""
 
     title: str
     description: str | None = None
     keywords: list[str] = []
     specific_terms: list[str] = []
     display_keywords: list[str] = []
-    deck_slide: int | None = None
-    detail_slide: int | None = None
 
 
 class Claims(_Record):
@@ -911,13 +670,11 @@ class Claims(_Record):
 
 
 class WorkLinks(_Record):
-    """Code, weights and access links of a work with their status texts."""
+    """Code, weights and access links of a work with a note on them."""
 
     code: list[Link] = []
     weights: list[Link] = []
     access: list[Link] = []
-    code_status: str | None = None
-    weights_status: str | None = None
     note: str | None = None
 
 
@@ -957,7 +714,6 @@ class Implementation(_Record):
     aspects: list[str] = []
     transfer_aspects: list[str] = []
     assignments: list[Assignment] = []
-    target: Link | None = None
 
 
 class Relation(_Record):
@@ -968,23 +724,27 @@ class Relation(_Record):
     target: str
     detail: str
     citing: Locator
-    cited: Locator | None = None
 
 
-class ApplicationEvidence(_Record):
-    """Experiment or application evidence of a work; `id` selects it in a field path."""
-
-    id: Annotated[str, StringConstraints(pattern=rf"^e{ITEM_NUMBER_PATTERN}$")]
-    role: str
-    description: str
-    locators: list[Locator] = []
+def _check_region(value: object) -> object:
+    if isinstance(value, list | tuple) and len(value) == 4 and all(type(share) in (int, float) for share in value):  # noqa: PLR2004 - the four edges
+        left, top, right, bottom = value
+        if 0 <= left < right <= 1 and 0 <= top < bottom <= 1:  # refuses NaN too
+            return tuple(value)
+    msg = "region is [left, top, right, bottom]: four shares of the page's width and height from 0 to 1, left < right and top < bottom"
+    raise ValueError(msg)
 
 
 class SlideFigure(_Record):
-    """A figure the agent chose for a slide: its 1-based physical page and a quote of its caption from the caption's start."""
+    """A figure the agent chose for a slide: its 1-based physical page and a quote of its caption from the caption's start.
+
+    `region` states where the figure lies, where the code cannot find it by its caption: the left, top, right and bottom
+    edge as shares of the page's width and height from the upper left corner of the page as displayed.
+    """
 
     page: Annotated[int, Field(ge=1)]
     caption: NonBlank
+    region: Annotated[tuple[float, float, float, float], BeforeValidator(_check_region)] | None = None
 
 
 class Slide(_Record):
@@ -1015,30 +775,17 @@ class Work(_Record):
     matrix: WorkMatrix = WorkMatrix()
     implementations: list[Implementation] = []
     relations: list[Relation] = []
-    application_evidence: list[ApplicationEvidence] = []
     slide: Slide | None = None
-    alternatives: list[Alternative] = []
-    checks: list[Check] = []
-    audit: list[AuditEntry] = []
 
     @model_validator(mode="after")
     def _check_own_names(self) -> Self:
-        """Refuse a bad PDF name, unresolved or repeated paths, repeated item ids and supporting quotes of no held cell.
-
-        The PDF name must be the key with further `_word` parts; alternative and check paths must name something here; a
-        check on page images names one of `BIBLIOGRAPHIC_PATHS` of a work with a bibliography; a checked classification's
-        `method_short` has its locator.
-        """
-        imaged = BIBLIOGRAPHIC_PATHS if self.metadata.bibliography is not None else ()
-        problems = _shared_problems(self, self.alternatives, self.checks, ("relations", "application_evidence"), imaged)
+        """Refuse a PDF name other than the key with further `_word` parts, repeated relation ids and supporting quotes of no held cell."""
+        problems = _repeated_ids("relations", self.relations)
         problems += [
             (("matrix", "supporting", column), column, f"supporting quotes of column {column!r}, which cells does not hold")
             for column in self.matrix.supporting
             if column not in self.matrix.cells
         ]
-        checked = any(check.field == "classification" for check in self.checks)
-        if checked and self.classification.method_short is not None and self.classification.method_short_locator is None:
-            problems.append((("classification", "method_short_locator"), None, "a checked classification's method_short needs its locator"))
         pdf = self.metadata.pdf
         if pdf is not None and not (len(pdf.name) <= keys.MAX_PDF_NAME and re.fullmatch(re.escape(self.key) + _PDF_WORDS, pdf.name)):
             message = f"{pdf.name!r} is not the work key with optional _<letters or digits> parts and .pdf, at most {keys.MAX_PDF_NAME} characters"
@@ -1105,14 +852,11 @@ class Resource(_Record):
     described_by: DescribedBy | None = None
     work_links: list[ResourceWorkLink] = []
     product: Product | None = None
-    alternatives: list[Alternative] = []
-    checks: list[Check] = []
-    audit: list[AuditEntry] = []
 
     @model_validator(mode="after")
     def _check_own_names(self) -> Self:
-        """Refuse alternative and check paths naming nothing on the resource, repeated check paths and work-link ids, any check on page images."""
-        _refuse(self, _shared_problems(self, self.alternatives, self.checks, ("work_links",)))
+        """Refuse repeated work-link ids."""
+        _refuse(self, _repeated_ids("work_links", self.work_links))
         return self
 
 

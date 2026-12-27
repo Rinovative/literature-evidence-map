@@ -8,6 +8,7 @@ Responsibilities:
     the works without cluster; inside a group by tier order, citation label and key
   - Return the folder below `pdfs/` a work's PDF belongs in (`pdf_folder`): its section's folder, a subfolder per tier
     that is not core
+  - Return the method families of a work as page and workbook group it (`work_families`)
 
 Design principles:
   - Pure: no files, the same taxonomy, settings and works always give the same sections, order and folders
@@ -18,7 +19,7 @@ Design principles:
 
 This module does NOT:
   - Move, list or read PDFs (`project_pdfs`) or check the parents of sub-themes (`project_store` does on load)
-  - Order the rows of the workbook's other sheets (implementations, method tree, questions, aspects keep the file order)
+  - Order the workbook's outline and implementations sheets (`outputs_xlsx`)
 """
 
 from dataclasses import dataclass
@@ -111,6 +112,12 @@ def works_by_section(project: store.Project) -> list[tuple[Section | None, list[
 
     places: list[Section | None] = [*sections(project.taxonomy), None]
     return [(place, sorted(grouped[key], key=order)) for place in places if (key := None if place is None else place.key) in grouped]
+
+
+def work_families(taxonomy: store.Taxonomy, work: schema.Work) -> tuple[str, ...]:
+    """Return the codes of the work's method families: its `method_tags`, then the family its method names, each once."""
+    named = (method.family for method in taxonomy.methods if method.name == work.classification.method and method.family is not None)
+    return tuple(dict.fromkeys([*work.classification.method_tags, *named]))
 
 
 def pdf_folder(project: store.Project, work: schema.Work) -> PurePosixPath:

@@ -40,8 +40,6 @@ def _print_summaries(result: outputs.build.BuildResult) -> None:
     """Print the page diagnostics and the summaries the workbook and the deck report."""
     if (page := result.page) is not None:
         print(f"page: evidence items {dict(page.evidence)}; works not found: {page.not_found}; data {page.data_bytes} bytes")
-        for label in page.unshared:
-            print(f"map: cluster {label}: sub-themes drawn without shared nodes (no arrangement found)")
     if (workbook := result.xlsx) is not None:
         for sheet, rows in workbook.rows.items():
             print(f"{sheet}: {rows} rows")
@@ -52,13 +50,12 @@ def _print_summaries(result: outputs.build.BuildResult) -> None:
     if (deck := result.slides) is not None:
         for key, slides in deck.works.items():
             print(f"{key}\ttable {slides.deck_slide}\tdetail {slides.detail_slide or '-'}")
-        for key in deck.without_texts:
-            print(f"core work without slide texts\t{key}")
         for figure in deck.refused:
             print(f"figure refused\t{figure.work}\tpage {figure.page}\t{figure.reason}\t{figure.caption}")
         for what in deck.cut:
             print(f"text cut\t{what}")
-        counts = f"core works without slide texts: {len(deck.without_texts)}; refused figures: {len(deck.refused)}"
+        detailed = sum(slides.detail_slide is not None for slides in deck.works.values())
+        counts = f"works with a detail slide: {detailed}; refused figures: {len(deck.refused)}"
         print(f"slides: {deck.slides}; {counts}; cut texts: {len(deck.cut)}")
 
 

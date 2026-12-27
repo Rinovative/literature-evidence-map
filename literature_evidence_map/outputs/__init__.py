@@ -10,6 +10,8 @@ Provides:
 - citations: `read_keys`, the keys a LaTeX `.aux` or `.tex` file or a key list cites
 - checks: `item_status` and `bibliography_found` with `STATUS_LABELS` and `BIBLIOGRAPHY_LABELS`, the one rule by which
   the outputs mark what the code could not confirm (`unverified`, `missing`) and a bibliography not found in OpenAlex or Crossref
+- figures: `write_previews`, the crops of works' figures as the deck cuts them and every page with a figure, as images
+  in the cache folder
 - graph_data: `project_graph` and `to_json`, the projection of a project onto the nodes, edges, relation records and
   evidence items of the literature-network page, with `node_id` and `split_node_id`
 - graph_layout: `compute_overview`, `get_layout_graph` and `to_json`, the overview geometry of a projection: positions, label
@@ -24,7 +26,7 @@ Provides:
 - slides: `build_slides` and `has_texts`, the deck of a project from one template: overview tables, detail slides and
   figure slides
 - status: `project_status`, the counts of a project's state: works, evidence items by status and what is still open
-- xlsx: `build_xlsx`, the workbook of a project with its six views and unverified items marked
+- xlsx: `build_xlsx`, the workbook of a project: works, matrices, methods, relations and implementations, unverified items marked
 """
 
 from . import outputs_bib as bib
@@ -32,6 +34,7 @@ from . import outputs_bib_subset as bib_subset
 from . import outputs_build as build
 from . import outputs_checks as checks
 from . import outputs_citations as citations
+from . import outputs_figures as figures
 from . import outputs_graph_data as graph_data
 from . import outputs_graph_layout as graph_layout
 from . import outputs_graph_page as graph_page
@@ -48,6 +51,7 @@ __all__ = [
     "build",
     "checks",
     "citations",
+    "figures",
     "graph_data",
     "graph_layout",
     "graph_page",

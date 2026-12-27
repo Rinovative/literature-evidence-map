@@ -5,7 +5,7 @@ Responsibilities:
   - Print every error of an invalid project (or candidate ledger) and exit with status 1: this is the project check
   - Otherwise print the counts of `outputs_status.project_status`, the keys behind each open count and one line per
     hint (`outputs_status.project_hints`: name, count, names), each list at most `NAMES_SHOWN` names long and then
-    `and N more (all in the check report)`; the core works without slide texts only when the outputs name `pptx`, the
+    `and N more (all in the check report)`; the number of works with a detail slide only when the outputs name `pptx`, the
     number of other files behind an import folder that holds some, and the works per tier, per cluster and sub-theme
     and per guiding question and the relations per role on one line each, only when the project has them
 
@@ -57,8 +57,8 @@ def run(args: argparse.Namespace) -> int:
     print(f"evidence items: {', '.join(f'{status} {count}' for status, count in state.evidence.items())}")
     print(f"bibliography not found: {len(state.not_found)}")
     print(f"classification refused: {len(state.refused_classifications)}")
-    if state.without_slide_texts is not None:
-        print(f"core works without slide texts: {len(state.without_slide_texts)}")
+    if state.detail_slides is not None:
+        print(f"works with a detail slide: {state.detail_slides}")
     held = "no ledger" if state.candidates is None else f"{state.candidates[0]} ({state.candidates[1]} held by a work)"
     print(f"candidates: {held}")
     others = {folder: f" ({count} other file{'' if count == 1 else 's'})" for folder, count in state.other_files.items()}
@@ -75,7 +75,6 @@ def run(args: argparse.Namespace) -> int:
     for label, lines in (
         ("bibliography not found", state.not_found),
         ("classification refused", refused),
-        ("core work without slide texts", state.without_slide_texts or ()),
     ):
         for line in _limited(lines):
             print(f"{label}\t{line}")

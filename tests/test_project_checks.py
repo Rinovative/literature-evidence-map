@@ -2,9 +2,9 @@
 
 Responsibilities:
   - Check the quote rule per kind of item: the primary locators of statements, implementations with a transfer,
-    relations, evidence, positive cells, resource items and a PDF-cited setup, and no quote for an empty claim, a `?`
-    cell, a completeness slot, a catalogue setup or another path
-  - Check the refusal of a path that names nothing and of a bibliographic field, which follows the identification
+    relations, positive cells, resource items and a PDF-cited setup, and no quote for an empty claim, a `?`
+    cell, a setup without PDF or another path
+  - Check the refusal of a path that names nothing
 
 Design principles:
   - A small work and resource built from dictionaries
@@ -51,13 +51,11 @@ def _statement(quote: str, artifact: str = "pdf") -> dict[str, Any]:
 def test_the_quote_rule_names_the_primary_locators_of_each_kind_of_item() -> None:
     implementation = {"legacy_id": "I2", "name": "N", "question": "Q", "task": "T", "how": _statement("how"), "transfer": _statement("premise")}
     matrix = {"cells": {"mass": "R", "energy": "?", "contrast": "R+B"}, "locators": {"mass": _locator("cell")}}
-    evidence = {"id": "e3", "role": "experiment", "description": "d", "locators": [_locator("a"), _locator("b")]}
-    work = _work(claims={"result": _statement("claim")}, matrix=matrix, implementations=[implementation], application_evidence=[evidence])
+    work = _work(claims={"result": _statement("claim")}, matrix=matrix, implementations=[implementation])
     quotes = {
         "claims.result": ["claim"],
         "implementations[I2]": ["how", "premise"],
         "relations[r1]": ["q"],
-        "application_evidence[e3]": ["a", "b"],
         "matrix.cells.mass": ["cell"],
         "matrix.cells.contrast": [],  # a positive code whose locator is still absent
     }
@@ -70,14 +68,12 @@ def test_the_quote_rule_names_the_primary_locators_of_each_kind_of_item() -> Non
     )
     assert [locator.quote for locator in checks.primary_locators(resource, "described_by")] == ["d"]
     assert checks.quote_required(resource, "work_links[l1]")
-    for artifact, required in (("pdf", True), ("catalogue", False)):  # a catalogue setup is no PDF item
+    for artifact, required in (("pdf", True), ("agent", False)):  # a setup from a catalogue is no PDF item
         product = {"category": "c", "configuration": "c", "model": "m", "price": {"text": "1"}, "setup": _statement("setup", artifact)}
         rig = schema.Resource.model_validate(_resource().model_dump(mode="json") | {"kind": "industrial", "product": product})
         assert (checks.quote_required(rig, "product.setup"), len(checks.primary_locators(rig, "product.setup"))) == (required, 1)
 
 
-def test_a_path_that_names_nothing_and_a_bibliographic_field_are_refused() -> None:
+def test_a_path_that_names_nothing_is_refused() -> None:
     with pytest.raises(LookupError, match="holds no item"):
         checks.quote_required(_work(), "implementations[I9]")
-    with pytest.raises(ValueError, match="bibliographic field"):
-        checks.primary_locators(_work(), "metadata.authors")

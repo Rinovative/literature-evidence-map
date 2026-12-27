@@ -72,9 +72,6 @@ class MapLayout:
         Hex digest of the canonical JSON of the positions and paths of the document.
     subregions : Mapping[str, MapSubregion]
         Sub-theme key to its region inside its cluster's region, in sorted key order; empty without sub-themes.
-    unshared : tuple[str, ...]
-        Sorted keys of the clusters laid out without shared nodes because no arrangement was found (`layout_twostage`
-        notes); a diagnostic, not part of the document.
 
     """
 
@@ -83,7 +80,6 @@ class MapLayout:
     paths: Mapping[str, bundling.Path]
     sha256: str
     subregions: Mapping[str, MapSubregion] = MappingProxyType({})
-    unshared: tuple[str, ...] = ()
 
     def to_document(self) -> dict[str, Any]:
         """Return the JSON-ready document ``{"positions", "regions", "subregions", "paths", "sha256"}``."""
@@ -135,7 +131,7 @@ def compute_map_layout(graph: inputs.LayoutGraph) -> MapLayout:
         is not finite.
 
     """
-    node_positions, node_regions, node_subregions, anchors, unshared = twostage.compute_twostage_layout(graph)
+    node_positions, node_regions, node_subregions, anchors = twostage.compute_twostage_layout(graph)
     if not all(np.isfinite(values).all() for values in (node_positions, anchors, *node_regions, *node_subregions)):
         msg = "compute_map_layout: node positions, cluster and sub-theme outlines and anchors must be finite before routing"
         raise RuntimeError(msg)
@@ -152,7 +148,6 @@ def compute_map_layout(graph: inputs.LayoutGraph) -> MapLayout:
     subregions = {
         key: MapSubregion(outline=_finalize(points), label=item.label, cluster=item.cluster, anchor=(round_(x), round_(y)))
         for (key, item), points, (x, y) in zip(graph.subthemes.items(), node_subregions, anchors, strict=True)
-        if len(points)  # a sub-theme that lost all its nodes to the fallback has no region
     }
     return MapLayout(
         positions=MappingProxyType(positions),
@@ -160,5 +155,4 @@ def compute_map_layout(graph: inputs.LayoutGraph) -> MapLayout:
         paths=MappingProxyType(paths),
         sha256=_digest(positions, paths),
         subregions=MappingProxyType(subregions),
-        unshared=unshared,
     )

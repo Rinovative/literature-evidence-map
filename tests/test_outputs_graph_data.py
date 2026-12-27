@@ -7,8 +7,8 @@ Responsibilities:
     relations kept apart, identical memberships sharing one edge, repeated hierarchy rows and assignments with their own
     ids on that edge, a self-reference and an invalid target in the diagnostics, the placement of taxonomy and resource
     nodes, empty clusters, an authored cluster key beside the Unassigned region and the chronology; a work of a
-    sub-theme placed in its cluster with its further clusters mapped to their roots, the first sibling sub-theme among
-    them as its second sub-theme and none from another cluster
+    sub-theme placed in its cluster with its further places in authored order: a sub-theme of another theme and of its
+    own, a root, each once, without its own sub-theme and root
   - Check that an excluded work leaves the projection: its node, items, implementations and chronology place, and every
     relation, resource link, edge and hierarchy evidence that names it, without a diagnostic; and an excluded resource
     with its links, while an excluded candidate changes nothing
@@ -17,8 +17,9 @@ Responsibilities:
   - Check that a tie of summed incidences falls to the taxonomy order whatever the rounding of partial sums
   - Check that a node other than a work takes the sub-theme with the largest support among the works of its cluster,
     also through the members of a group, a tie going by the taxonomy order and none without a supporting sub-theme
-  - Check that its runner-up becomes the second sub-theme from exactly two thirds of the first one's support on, also
-    with decimal weights, while a work keeps its authored second sub-theme without any support
+  - Check that such a node lists every other place of the works that link it (also through the members of a group),
+    each work once however many links it has, the most works first, ties in the taxonomy order, and no place for a node
+    with one only
   - Check that shuffled unordered inputs give byte-identical JSON and that node ids round-trip
 
 Design principles:
@@ -221,29 +222,27 @@ def test_an_authored_cluster_key_stays_apart_from_the_unassigned_region() -> Non
     assert [(cluster.key, cluster.size) for cluster in graph.clusters][-2:] == [("_unassigned", 1), (None, 2)]
 
 
-def test_a_sub_theme_places_its_work_in_its_cluster_and_maps_further_clusters_to_their_roots() -> None:
+def test_a_sub_theme_places_its_work_in_its_cluster_and_lists_its_further_places_in_authored_order() -> None:
     project = _project()
     subs = (
         schema.TopicCluster(key="c2a", label="Sub A", short="A", parent="c2"),
         schema.TopicCluster(key="c1a", label="Sub B", short="B", parent="c1"),
-        schema.TopicCluster(key="c2b", label="Sub C", short="C", parent="c2"),
         schema.TopicCluster(key="c2c", label="Sub D", short="D", parent="c2"),
     )
     taxonomy = dataclasses.replace(project.taxonomy, topic_clusters=(*project.taxonomy.topic_clusters, *subs))
-
-    def gamma_node(also: list[str]) -> graph_data.GraphNode:
-        update = {"cluster": "c2a", "also_clusters": also}
-        gamma = project.works[GAMMA].model_copy(update={"classification": project.works[GAMMA].classification.model_copy(update=update)})
-        graph = graph_data.project_graph(dataclasses.replace(project, taxonomy=taxonomy, works=dict(project.works) | {GAMMA: gamma}))
-        assert [cluster.key for cluster in graph.clusters] == ["c1", "c2", "c3", None]  # sub-themes are no clusters of the page
-        return next(node for node in graph.nodes if node.id == GAMMA)
-
-    node = gamma_node(["c2", "c1a", "c3", "c1"])  # own root, a sub-theme of c1, c3, c1 again
-    assert node.work is not None
-    assert (node.cluster, node.work.also_clusters, node.subtheme, node.subtheme_key) == ("c2", ("c1", "c3"), "Sub A", "c2a")
-    assert (node.also_subtheme, node.also_subtheme_key) == (None, None)  # a sub-theme of another cluster is no second one
-    node = gamma_node(["c1a", "c2c", "c2b"])  # two siblings: the first authored wins over taxonomy order, key order and the last
-    assert (node.cluster, node.subtheme_key, node.also_subtheme, node.also_subtheme_key) == ("c2", "c2a", "Sub D", "c2c")
+    update = {"cluster": "c2a", "also_clusters": ["c2", "c2a", "c1a", "c2c", "c3", "c1", "c1a"]}
+    gamma = project.works[GAMMA].model_copy(update={"classification": project.works[GAMMA].classification.model_copy(update=update)})
+    graph = graph_data.project_graph(dataclasses.replace(project, taxonomy=taxonomy, works=dict(project.works) | {GAMMA: gamma}))
+    assert [cluster.key for cluster in graph.clusters] == ["c1", "c2", "c3", None]  # sub-themes are no clusters of the page
+    node = next(node for node in graph.nodes if node.id == GAMMA)
+    assert (node.cluster, node.subtheme, node.subtheme_key) == ("c2", "Sub A", "c2a")
+    # without its own root and sub-theme and each place once: a sub-theme of another theme, one of its own, two roots
+    assert node.elsewhere == (
+        graph_data.Membership("c1", "c1a", "Sub B", None),
+        graph_data.Membership("c2", "c2c", "Sub D", None),
+        graph_data.Membership("c3", None, "C3", None),
+        graph_data.Membership("c1", None, "C1", None),
+    )
 
 
 def test_a_tie_of_summed_incidences_falls_to_the_taxonomy_order() -> None:
@@ -261,18 +260,19 @@ def test_a_tie_of_summed_incidences_falls_to_the_taxonomy_order() -> None:
     assert (placed["block:Ka"], placed["block:Kb"], placed["group:G1"]) == ("c1", "c2", "c1")
 
 
-def test_a_node_takes_the_sub_theme_with_the_largest_support_among_the_works_of_its_cluster() -> None:
-    """Sub-themes: c1b before c1a in the taxonomy; wa in c1a, wb in c1b, wr in c1 without one, wo in c2."""
+def test_a_node_takes_the_sub_theme_with_the_largest_support_and_lists_the_places_of_its_works() -> None:
+    """Sub-themes: c1b before c1a in the taxonomy; wa and wq in c1a, wb in c1b, wr in c1 without one, wo in c2."""
 
     def work(key: str, cluster: str, uses: dict[str, int]) -> schema.Work:
         relations = [_relation(number, "uses_block", block) for number, block in enumerate((b for b, n in uses.items() for _ in range(n)), 1)]
         return _work(key, 2020, cluster, relations=relations)
 
     works = [
-        work("2020_A_Work", "c1a", {"Ka": 2, "Kb": 1, "Kd": 1, "Kf": 1}),
-        work("2020_B_Work", "c1b", {"Ka": 1, "Kb": 1, "Ke": 2}),
-        work("2020_R_Work", "c1", {"Kc": 1}),
-        work("2020_O_Work", "c2", {"Kd": 3}),
+        work("2020_A_Work", "c1a", {"Ka": 2, "Kb": 1, "Kd": 1, "Kf": 1, "Kg": 1, "Kh": 1}),
+        work("2020_B_Work", "c1b", {"Ka": 1, "Kb": 1, "Ke": 2, "Kg": 1, "Kh": 1}),
+        work("2020_R_Work", "c1", {"Kc": 1, "Kg": 1}),
+        work("2020_O_Work", "c2", {"Kd": 3, "Kg": 5, "Kh": 5}),
+        work("2020_Q_Work", "c1a", {"Kh": 1}),
     ]
     weights = schema.EdgeTypeWeights(cites=1, compares=1, uses=1, extends=1, hierarchy=1, block=1, describes=3, refers=1)
     settings = schema.ProjectSettings(schema_version=3, name="t", title="T", language="en", search_allowed=False, edge_type_weights=weights)
@@ -283,7 +283,7 @@ def test_a_node_takes_the_sub_theme_with_the_largest_support_among_the_works_of_
 
     heavy = resource("heavy-set", [("l1", "2020_A_Work", "describes"), ("l2", "2020_B_Work", "uses"), ("l3", "2020_B_Work", "uses")])
     light = resource("light-set", [("l1", "2020_A_Work", "describes"), ("l2", "2020_B_Work", "uses")])
-    blocks = tuple(schema.BuildingBlock(id=f"K{letter}", name=letter, description="d") for letter in "abcdef")
+    blocks = tuple(schema.BuildingBlock(id=f"K{letter}", name=letter, description="d") for letter in "abcdefgh")
     groups = (schema.MethodGroup(id="G1", name="G", description="d", members=["Ke", "Kf"]),)
     clusters = (
         schema.TopicCluster(key="c1", label="C1", short="c1"),
@@ -296,11 +296,18 @@ def test_a_node_takes_the_sub_theme_with_the_largest_support_among_the_works_of_
         store.Project(settings, taxonomy, {item.key: item for item in works}, {item.key: item for item in (heavy, light)})
     )
     placed = {node.id: (node.cluster, node.subtheme_key, node.subtheme) for node in graph.nodes}
-    second = {node.id: (node.also_subtheme_key, node.also_subtheme) for node in graph.nodes}
+    elsewhere = {node.id: node.elsewhere for node in graph.nodes}
+    sub_a, sub_b = ("c1", "c1a", "Sub A"), ("c1", "c1b", "Sub B")
     assert placed["resource:heavy-set"] == ("c1", "c1a", "Sub A")  # summed weights 3 against 1 + 1, not 1 link against 2
-    assert second["resource:heavy-set"] == ("c1b", "Sub B")  # the runner-up, 2 against 3
-    assert second["resource:light-set"] == (None, None)  # a weak runner-up, 1 against 3, is none
-    assert second["block:Kf"] == (None, None)  # a single supporting sub-theme leaves no runner-up
+    assert elsewhere["resource:heavy-set"] == (graph_data.Membership(*sub_b, 1),)  # two links of the work in c1b count once
+    assert elsewhere["resource:light-set"] == (graph_data.Membership(*sub_b, 1),)
+    assert elsewhere["block:Kb"] == (graph_data.Membership(*sub_a, 1),)  # the tie chose c1b, so c1a is further
+    assert elsewhere["block:Kc"] == elsewhere["2020_Q_Work"] == ()  # one place only
+    assert elsewhere["block:Kd"] == (graph_data.Membership(*sub_a, 1),)  # its own place is the cluster c2 as a whole
+    assert elsewhere["group:G1"] == (graph_data.Membership(*sub_a, 1),)  # through its members: c1a for Kf, c1b for Ke
+    # c1b before c1a in the taxonomy, c1 before both; c2 holds the node by summed weights, 5 links of one work
+    assert elsewhere["block:Kg"] == (graph_data.Membership("c1", None, "C1", 1), graph_data.Membership(*sub_b, 1), graph_data.Membership(*sub_a, 1))
+    assert elsewhere["block:Kh"] == (graph_data.Membership(*sub_a, 2), graph_data.Membership(*sub_b, 1))  # the most works first
     assert placed["2020_A_Work"] == ("c1", "c1a", "Sub A")  # a work keeps its own sub-theme
     assert placed["block:Ka"] == ("c1", "c1a", "Sub A")  # support 2 against 1
     assert placed["block:Kb"] == ("c1", "c1b", "Sub B")  # a tie falls to the taxonomy order, not to the key
@@ -308,30 +315,6 @@ def test_a_node_takes_the_sub_theme_with_the_largest_support_among_the_works_of_
     assert placed["block:Kd"] == ("c2", None, None)  # the works of the other cluster do not count
     assert placed["group:G1"] == ("c1", "c1b", "Sub B")  # through its members: 2 for c1b against 1 for c1a
     assert placed["block:Kf"] == ("c1", "c1a", "Sub A")
-
-
-@pytest.mark.parametrize(
-    ("first", "runner_up", "second"),
-    [(20, 13, None), (3, 2, "c1b"), (10, 7, "c1b")],
-    ids=["just-below", "exactly-two-thirds", "just-above"],
-)
-def test_a_runner_up_is_second_from_two_thirds_of_the_first_support_on(first: int, runner_up: int, second: str | None) -> None:
-    """Links of weight 0.7 to one block: 3 * 1.4 falls below 2 * 2.1 in floating point, which must not decide the boundary."""
-
-    def work(key: str, links: int, **classification: object) -> schema.Work:
-        relations = [_relation(number, "uses_block", "Ka") for number in range(1, links + 1)]
-        return _work(key, 2020, None, relations=relations, classification={"core": False} | classification)
-
-    works = [work("2020_A_Work", first, cluster="c1a", also_clusters=["c1c"]), work("2020_B_Work", runner_up, cluster="c1b")]
-    weights = schema.EdgeTypeWeights(cites=1, compares=1, uses=1, extends=1, hierarchy=1, block=0.7, describes=1, refers=1)
-    settings = schema.ProjectSettings(schema_version=3, name="t", title="T", language="en", search_allowed=False, edge_type_weights=weights)
-    subs = tuple(schema.TopicCluster(key=key, label=key, short=key, parent="c1") for key in ("c1a", "c1b", "c1c"))
-    clusters = (schema.TopicCluster(key="c1", label="c1", short="c1"), *subs)
-    taxonomy = store.Taxonomy((), clusters, (), (schema.BuildingBlock(id="Ka", name="a", description="d"),), (), (), ())
-    graph = graph_data.project_graph(store.Project(settings, taxonomy, {item.key: item for item in works}, {}))
-    named = {node.id: (node.subtheme_key, node.also_subtheme_key) for node in graph.nodes}
-    assert named["block:Ka"] == ("c1a", second)
-    assert named["2020_A_Work"] == ("c1a", "c1c")  # authored: no threshold, although no work supports c1c
 
 
 def test_an_excluded_work_leaves_the_projection_with_every_relation_that_touches_it() -> None:

@@ -37,6 +37,8 @@ Name them all once, briefly, with your recommendation for each project:
 | **Reading** | which papers are read in full for statements with checked quotes; this uses most of their Claude plan | all · only the core papers, the others sorted by their abstract · none | all for the main project, the core papers for large collections they only want to order |
 | **Missing PDFs** | what happens with papers that are not freely available | as set up for the workspace · leave them out | as set up |
 | **Outputs** | what is built; a `.bib` always comes with it | knowledge graph · workbook · slides | all three |
+| **Detail slides** (only when the outputs name slides) | which works get a detail slide besides their row in the overview tables | the agent chooses · every work of the first tier · your own list · none (overview tables only) | the agent chooses (the rule is in `SKILL.md`, «Detail slides») |
+| **Look** | whether the knowledge graph and the slides are dark or light; the workbook has no such choice | dark · light, for each of the two | dark |
 
 ## 4. How to settle them
 Ask in a dialog, for one project without the second option:
@@ -49,6 +51,6 @@ They can change the way in the middle, for example after two projects say «the 
 
 ## 5. Confirm and begin
 Show the table with what now holds for each project and their order, say once how much of their plan it will use, roughly, and that it can take several sessions, and let them confirm with one word. Then:
-1. Create all projects with `init` and enter `literature`, `search_allowed` and `outputs` in each at once, so that a later session sees from the project folders what is still to do. What the project file has no field for (who confirms the sorting, which papers are read, what happens with missing PDFs) goes in a few lines into `records/discussion/start.md` of each project.
+1. Create all projects with `init` and enter `literature`, `search_allowed`, `outputs` and `light_outputs` in each at once, so that a later session sees from the project folders what is still to do. What the project file has no field for (who confirms the sorting, which papers are read, what happens with missing PDFs) goes in a few lines into `records/discussion/start.md` of each project.
 2. When they want to confirm the sorting of some projects, run `collect` for these first (where there is literature to collect) and propose all their sortings right away, so that the questions come while the user is there. Until the answer comes, work on the projects left to you.
 3. From here the rules of `SKILL.md` hold: one project at a time to its finished outputs, no waiting, and the papers to fetch by hand once at the very end. What the user left to you or answered with «as recommended» you decide without asking again.

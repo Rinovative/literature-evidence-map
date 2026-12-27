@@ -5,7 +5,7 @@ Responsibilities:
     which only that conflict exists
   - Check the edge-length statistics (equal and unequal edges, undefined for coincident nodes), the
     silhouette of separated clusters, the bounding-box aspect and the share of sub-theme members inside
-    the outline of a sub-theme they do not name (their second sub-theme's outline is none)
+    the outline of another sub-theme
 
 Design principles:
   - Layouts are constructed directly as `MapLayout` with exact coordinates, so the expected values are
@@ -116,7 +116,6 @@ def test_a_member_inside_another_sub_themes_region_counts_toward_the_intrusion_s
                 node | {"id": "b", "subtheme": "s2"},
                 node | {"id": "c", "subtheme": "s2"},
                 node | {"id": "d"},
-                node | {"id": "e", "subtheme": "s2", "also_subtheme": "s1"},
             ],
             "edges": [],
             "subthemes": {"s1": {"label": "S1", "cluster": "c"}, "s2": {"label": "S2", "cluster": "c"}},
@@ -125,10 +124,10 @@ def test_a_member_inside_another_sub_themes_region_counts_toward_the_intrusion_s
     square = ((-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0))  # counter-clockwise outlines
     band = ((-20.0, -30.0), (220.0, -30.0), (220.0, 30.0), (-20.0, 30.0))
     regions = {"s1": layout.result.MapSubregion(square, "S1", "c", (0.0, -62.0)), "s2": layout.result.MapSubregion(band, "S2", "c", (100.0, -42.0))}
-    # a lies in s2's outline, d has no sub-theme, e lies in s1's outline, its second sub-theme: no intrusion
-    positions = {"a": (0.0, 0.0), "b": (100.0, 0.0), "c": (200.0, 0.0), "d": (40.0, 0.0), "e": (30.0, 0.0)}
+    # a lies in s2's outline, b and c in their own, d has no sub-theme and is no member
+    positions = {"a": (0.0, 0.0), "b": (100.0, 0.0), "c": (200.0, 0.0), "d": (40.0, 0.0)}
     placed = layout.result.MapLayout(positions=positions, regions={}, paths={}, sha256="", subregions=regions)
-    assert layout.metrics.measure_layout(graph, placed).subtheme_intrusion == pytest.approx(1 / 4, abs=0.001)
+    assert layout.metrics.measure_layout(graph, placed).subtheme_intrusion == pytest.approx(1 / 3, abs=0.001)
 
 
 @pytest.mark.filterwarnings("error")  # the undefined statistics must not come out of a numpy 0 / 0

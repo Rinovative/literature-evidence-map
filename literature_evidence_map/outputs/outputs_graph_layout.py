@@ -191,8 +191,7 @@ class OverviewGeometry:
 
     `bounds` encloses the hit discs, label boxes, region outlines and caption boxes (None for an empty projection);
     `regions` holds one region per cluster that holds nodes and `bands` one band per unordered cluster pair, both in
-    canonical cluster order (module design principles); `subregions` one region per sub-theme with nodes, by key;
-    `unshared` names the clusters laid out with every node in its first sub-theme only (`layout_twostage` notes).
+    canonical cluster order (module design principles); `subregions` one region per sub-theme, by key.
     """
 
     label_metrics: Mapping[str, TextMetrics]
@@ -203,7 +202,6 @@ class OverviewGeometry:
     paths: Mapping[str, layout.bundling.Path]
     bands: tuple[Band, ...]
     subregions: tuple[Subregion, ...] = ()
-    unshared: tuple[str | None, ...] = ()
 
     @property
     def sha256(self) -> str:
@@ -408,9 +406,6 @@ def get_layout_graph(graph: graph_data.GraphData) -> layout.graph.LayoutGraph:
         if node.subtheme_key is not None:
             nodes[-1]["subtheme"] = node.subtheme_key
             subthemes[node.subtheme_key] = {"label": node.subtheme or "", "cluster": layout_key(node.cluster)}
-        if node.also_subtheme_key is not None:
-            nodes[-1]["also_subtheme"] = node.also_subtheme_key
-            subthemes[node.also_subtheme_key] = {"label": node.also_subtheme or "", "cluster": layout_key(node.cluster)}
     used = sorted({layout_key(node.cluster) for node in graph.nodes} & set(labels))
     document: dict[str, Any] = {
         "clusters": {key: {"label": labels[key]} for key in used},
@@ -492,8 +487,7 @@ def compute_overview(graph: graph_data.GraphData) -> OverviewGeometry:
         for key, item in mapped.subregions.items()
     )
     bands = _bands(lgraph, mapped.regions, published)
-    unshared = tuple(published[key] for key in mapped.unshared)
-    return OverviewGeometry(LABEL_METRICS, metrics, bounds, nodes, tuple(regions), dict(mapped.paths), bands, subregions, unshared)
+    return OverviewGeometry(LABEL_METRICS, metrics, bounds, nodes, tuple(regions), dict(mapped.paths), bands, subregions)
 
 
 def to_json(geometry: OverviewGeometry) -> str:

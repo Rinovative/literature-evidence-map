@@ -13,6 +13,13 @@ Responsibilities:
     its header or set like prose), a quote running on into the other column, an OCR page and a rotated page (caption
     verified, no geometry) and too few pixels at exactly the limit; and that a refused member of a pair leaves its
     partner as it resolves alone
+  - Check a stated region: it gives the whole figure with a white border on a page the search refuses, with an edge
+    slightly inside the ink (moved outward), one in the caption's letters (moved inward) and one whose neighbours only
+    become free once it moved; its border stays white beside close other ink and holds no ink where that ink stands a
+    point away between the pixels; an edge deep in the ink is clipped, a white region none; an OCR page and a caption
+    that stands twice work, a caption not on the page and a rotated page stay refused
+  - Check the listed captions: the label definition, a short line joined with the next, a word split at the line end
+    left out, each pair once, and that each is found again
 
 Design principles:
   - The PDFs are built in the test from Helvetica text runs placed with `Tm`, vector paths and one raster image made
@@ -33,6 +40,7 @@ from PIL import Image, features
 
 from literature_evidence_map.evidence import evidence_figures as figures
 from literature_evidence_map.evidence import evidence_ocr as ocr
+from literature_evidence_map.evidence import evidence_quotes as quotes
 from literature_evidence_map.evidence import evidence_text as text
 
 type _Run = tuple[str, float, float, float, str]  # font (F1 Helvetica, F2 Helvetica-Bold), size, x, y, text
@@ -356,6 +364,112 @@ def test_an_ocr_page_and_a_rotated_page_verify_the_caption_but_give_no_crop(fold
     for crop in (recognised, rotated):
         assert (crop.refusal, crop.box) == ("no_geometry", None)
         assert crop.caption is not None
+
+
+TWO_SIDES = next(page for name, page, _, _ in REFUSAL_PAGES if name == "two-sides")  # figures at y 520..640 and 300..460, x 200..400
+TWO_SIDES_CAPTION = "Figure 6: A caption between two figures"
+
+
+def _region(left: float, bottom: float, right: float, top: float) -> figures.Region:
+    """Return the shares of the 612 x 792 pt page a box in PDF points has."""
+    return (left / 612, 1 - top / 792, right / 612, 1 - bottom / 792)
+
+
+def _border(crop: figures.FigureCrop) -> set[object]:
+    """Return the colours of the outermost pixels of a crop."""
+    assert crop.image is not None
+    with Image.open(io.BytesIO(crop.image)) as image:
+        width, height = image.size
+        points = [(x, y) for x in range(width) for y in (0, height - 1)] + [(x, y) for y in range(height) for x in (0, width - 1)]
+        return {image.getpixel(point) for point in points}
+
+
+@pytest.mark.parametrize(
+    "region",
+    [_region(150, 500, 450, 660), _region(205, 525, 390, 632), _region(190, 485.5, 410, 660)],
+    ids=["around", "inside-the-ink", "through-the-caption"],
+)
+def test_a_stated_region_gives_the_whole_figure_on_a_page_the_search_refuses(folder: Path, region: figures.Region) -> None:
+    pdf = _write(folder, "stated.pdf", [TWO_SIDES])
+    (crop,) = _resolve(pdf, figures.FigureRequest(1, TWO_SIDES_CAPTION, region))
+    assert (crop.refusal, crop.box) == (None, pytest.approx((198, 518, 402, 642), abs=1.0))
+    assert _border(crop) == {(255, 255, 255)}
+
+
+def test_the_white_around_a_stated_figure_ends_before_other_ink_close_to_it(folder: Path) -> None:
+    near = f"{_rect(401.8, 300, 500, 700)} {_rect(200, 641.8, 400, 700)} {_rect(200, 300, 400, 518.2)}"  # nearer than the padding
+    page: _Page = ([("F1", 9, 60, 200, CAPTION)], f"{_rect(200, 520, 400, 640)} {near}")
+    pdf = _write(folder, "near.pdf", [page], "/MediaBox [0 0 595.28 841.89]")  # a page of no whole number of pixels
+    region = (200 / 595.28, 1 - 640 / 841.89, 400 / 595.28, 1 - 520 / 841.89)
+    (crop,) = _resolve(pdf, figures.FigureRequest(1, QUOTE, region))
+    assert crop.refusal is None
+    assert _border(crop) == {(255, 255, 255)}
+
+
+def test_other_ink_a_point_from_a_stated_figure_never_shows_at_the_rim(folder: Path) -> None:
+    x0, y0, x1, y1 = 200.7, 520.7, 400.7, 640.7  # the figure in a frame of four bars, on a page of no whole number of pixels
+    left, bottom, right, top = x0 - 40, y0 - 40, x1 + 40, y1 + 40
+    bars = f"{_rect(left, bottom, x0 - 1.1, top)} {_rect(x1 + 1.1, bottom, right, top)}"
+    bars += f" {_rect(left, bottom, right, y0 - 1.1)} {_rect(left, y1 + 1.1, right, top)}"
+    page: _Page = ([("F1", 9, 60, 200, CAPTION)], f"{_rect(x0, y0, x1, y1)} {bars}")
+    pdf = _write(folder, "rim.pdf", [page], "/MediaBox [0 0 595.28 841.89]")
+    (crop,) = _resolve(pdf, figures.FigureRequest(1, QUOTE, (x0 / 595.28, 1 - y1 / 841.89, x1 / 595.28, 1 - y0 / 841.89)))
+    assert (crop.refusal, crop.box) == (None, pytest.approx((x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5), abs=1.0))
+    assert min(min(colour) for colour in _border(crop)) >= figures._INK
+
+
+def test_an_edge_is_judged_again_once_another_one_moved(folder: Path) -> None:
+    rule = _rect(100, 510, 500, 511)  # the lower edge stands in it, so at first it blocks the left and the right edge
+    pdf = _write(folder, "rule.pdf", [([*_body(60, 720, 4), ("F1", 9, 60, 480, CAPTION)], f"{_rect(200, 520, 400, 640)} {rule}")])
+    (crop,) = _resolve(pdf, figures.FigureRequest(1, QUOTE, _region(190, 510.9, 410, 660)))
+    assert (crop.refusal, crop.box) == (None, pytest.approx((198, 518, 402, 642), abs=1.0))
+
+
+@pytest.mark.parametrize(
+    ("region", "refusal"), [(_region(300, 500, 450, 660), "clipped"), (_region(420, 500, 600, 660), "no_region")], ids=["deep-in-the-ink", "white"]
+)
+def test_a_stated_region_without_a_whole_figure_is_refused(folder: Path, region: figures.Region, refusal: figures.Refusal) -> None:
+    (crop,) = _resolve(_write(folder, "stated-refused.pdf", [TWO_SIDES]), figures.FigureRequest(1, TWO_SIDES_CAPTION, region))
+    assert (crop.refusal, crop.box, crop.image) == (refusal, None, None)
+
+
+def test_a_stated_region_works_on_an_ocr_page_a_turned_page_and_with_a_repeated_caption_but_needs_the_caption(folder: Path) -> None:
+    region = _region(150, 470, 450, 660)
+    pdf = _write(folder, "stated-ocr.pdf", [RASTER_PAGE])
+    request = figures.FigureRequest(1, RASTER_CAPTION, region)
+    texts = dataclasses.replace(text.read_page_texts(pdf), extractor=ocr.EXTRACTOR)
+    (recognised,) = figures.resolve_figures(pdf, texts, [request], display=_DISPLAY)
+    assert (recognised.refusal, recognised.box) == (None, pytest.approx((198, 478, 402, 642), abs=1.0))
+
+    repeated: _Page = ([("F1", 9, 60, y, CAPTION) for y in (460, 300)], _RASTER)
+    (first,) = _resolve(_write(folder, "stated-twice.pdf", [repeated]), figures.FigureRequest(1, QUOTE, region))
+    assert (first.refusal, first.caption and first.caption.start) == (None, 0)
+
+    (missing,) = _resolve(pdf, figures.FigureRequest(1, "Figure 2: A caption this page does not hold", region))
+    assert missing.refusal == "caption_not_on_page"
+    shown = (470 / 792, 150 / 612, 660 / 792, 450 / 612)  # the region on the page as it is displayed, turned clockwise
+    pdf = _write(folder, "stated-turned.pdf", [RASTER_PAGE], f"{_MEDIA} /Rotate 90")
+    (turned,) = _resolve(pdf, figures.FigureRequest(1, RASTER_CAPTION, shown))
+    assert (turned.refusal, turned.box) == (None, pytest.approx((478, 612 - 402, 642, 612 - 198), abs=1.0))
+
+
+def test_the_listed_captions_start_a_line_with_a_label_and_are_found_again() -> None:
+    pages = (
+        "The flow is steady, as Figure 1: would show.\nFigure 2 shows the wall shear stress.\nFigure 3: Velocity profile in the whole channel.",
+        "Fig. 4.\r\nMeasured pressure along the wall.\r\nBody text.\r\nAbb. 5: Measured temperature along the lower chan-\r\nnel wall.",
+        "Figure 6\nFigure 3: Velocity profile in the whole channel.\nFigure 3: Velocity profile in the whole channel.",
+        "Fig. 7: Map.\nKey\nof the measured channel section.",
+    )
+    listed = figures.list_captions(pages)
+    assert listed == (
+        (1, "Figure 3: Velocity profile in the whole channel."),
+        (2, "Fig. 4. Measured pressure along the wall."),
+        (2, "Abb. 5: Measured temperature along the lower"),
+        (3, "Figure 6 Figure 3: Velocity profile in the whole channel."),
+        (3, "Figure 3: Velocity profile in the whole channel."),
+        (4, "Fig. 7: Map. Key of the measured channel section."),
+    )
+    assert all(quotes.locate_quote(quote, pages[page - 1], document=pages) for page, quote in listed)
 
 
 def test_a_display_that_enlarges_the_rendered_crop_too_far_is_refused(folder: Path) -> None:

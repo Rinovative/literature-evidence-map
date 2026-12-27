@@ -1,16 +1,17 @@
-"""The `bib-refresh` command's update of the publication data of every work of a project from Crossref and OpenAlex.
+"""The `bib-refresh` command's update of the publication data and split author names of every work of a project.
 
 Responsibilities:
   - Look up every work of a project by its stored DOI or, without one, its OpenAlex id (`sources_publication.lookup`)
     and replace its `metadata.publication` where the lookup gives other data, each record written atomically
+  - Give a work without split author names those Crossref confirms (`sources_publication.author_names`)
   - Return one outcome line per work key in key order (module Notes)
 
 Design principles:
   - One writer per project: the refresh holds the project lock (`common.locks.hold_project`) on a project on a local
     file system and writes through the project's slot (`common.paths.SLOT`), like `store` and `import`
-  - A record changes only in its publication data and only where the lookup found data that differs; a work without
-    DOI or OpenAlex id, a miss and a failed lookup keep their record as it is, so a retry with the same cache folder
-    changes nothing it already wrote
+  - A record changes only in its publication data, where the lookup found data that differs, and in its split author
+    names, where it has none; its authors, label and key stay. A work without DOI or OpenAlex id, a miss and a failed
+    lookup keep their record as it is, so a retry with the same cache folder changes nothing it already wrote
 
 This module does NOT:
   - Search by title, change any other field, or judge the data against the PDF
@@ -18,7 +19,7 @@ This module does NOT:
 Notes:
   Outcome lines (`<key>: <outcome>`):
     `added` (the work had none), `replaced`, `unchanged`, `no DOI or OpenAlex id`, `not found`, and
-    `lookup failed: <reason>`.
+    `lookup failed: <reason>`, all of the publication data; `, author names added` follows where the split was filled.
 
 """
 
@@ -70,13 +71,17 @@ def refresh(folder: Path, cache: Path, *, env: Mapping[str, str] = os.environ, t
                 continue
             try:
                 found = publication.lookup(client, metadata.doi, metadata.openalex_id)
+                names = [] if metadata.author_names else publication.author_names(client, metadata.doi, metadata.authors)
             except http.SourceError as error:
                 lines.append(f"{key}: lookup failed: {error}")
                 continue
+            changes: dict[str, object] = {"author_names": names} if names else {}
             if found is None or found == metadata.publication:
-                lines.append(f"{key}: {'not found' if found is None else 'unchanged'}")
-                continue
-            record = work.model_copy(update={"metadata": metadata.model_copy(update={"publication": found})})
-            store.write_record(folder / common.paths.WORKS / f"{key}.yaml", record, temporary=folder / common.paths.SLOT)
-            lines.append(f"{key}: {'added' if metadata.publication is None else 'replaced'}")
+                outcome = "not found" if found is None else "unchanged"
+            else:
+                changes["publication"], outcome = found, "added" if metadata.publication is None else "replaced"
+            if changes:
+                record = work.model_copy(update={"metadata": metadata.model_copy(update=changes)})
+                store.write_record(folder / common.paths.WORKS / f"{key}.yaml", record, temporary=folder / common.paths.SLOT)
+            lines.append(f"{key}: {outcome}{', author names added' if names else ''}")
     return tuple(lines)

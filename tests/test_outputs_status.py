@@ -10,14 +10,15 @@ Responsibilities:
   - Check that a work's stored slide texts and a resource's item count among the evidence items, each by its status
   - Check that an excluded work leaves every count, key list and hint and that `status` prints the number of excluded
     works, that an excluded resource leaves the counts, and that an excluded OpenAlex id without candidate refuses
-  - Check that the core works without slide texts are counted and listed only when the outputs name `pptx`
+  - Check that the works with a detail slide are counted only when the outputs name `pptx`
   - Check each hint on an in-memory project: works without a building block (only with blocks), blocks without a work,
     method groups whose blocks no work uses, guiding questions without an implementation, clusters and sub-themes
-    without a work, keywords no work carries, methods in use without a family (only with families), blocks and leaf clusters of more than
-    30 works (30 is none; a root is no leaf), clusters with works but none of the first tier (only with tiers), a tier
-    that repeats the area (from 20 works, at 90 percent, with two areas and two tiers), works without a link (core works
-    first, either direction, `uses_block` none), a project without code or weights links (from 20 works) and claims
-    naming a number no quote holds
+    without a work, keywords no work carries, methods, areas, families, matrix codes and aspects no work uses (a family
+    through a method, a joined code, a code without letter or digit never), methods in use without a family (only with
+    families), blocks and leaf clusters of more than 30 works (30 is none; a root is no leaf), clusters with works but
+    none of the first tier (only with tiers), a tier that repeats the area (from 20 works, at 90 percent, with two
+    areas and two tiers), works without a link (core works first, either direction, `uses_block` none), a project
+    without code or weights links (from 20 works) and claims naming a number no quote holds
   - Check that a project without gaps prints no hint line and that `status` shows at most ten names per list, then
     `and N more (all in the check report)`, a refused classification with its problems
 
@@ -85,11 +86,12 @@ def _add_candidates_and_inbox(folder: Path) -> None:
 
 
 def _fill_gaps(folder: Path) -> None:
-    """Give the two-work project what its hints name: Alpha carries the keyword and cites Beta."""
+    """Give the two-work project what its hints name: Alpha carries the keyword and the family tag and cites Beta."""
     cites = {"id": "r1", "role": "cites", "target": BETA, "detail": "d", "citing": UNVERIFIED}
 
     def fill(work: dict[str, Any]) -> None:
         work["display"]["keywords"] = ["grid"]
+        work["classification"]["method_tags"] = ["F1"]
         work["relations"] = [cites]
 
     _edit_work(folder, ALPHA, fill)
@@ -104,20 +106,20 @@ def test_a_valid_project_reports_exact_counts(tmp_path: Path, capsys: pytest.Cap
     assert dict(state.evidence) == {"verified": 1, "unverified": 1, "missing": 2}  # I1; I3; Alpha's claim and I2
     assert state.not_found == (BETA,)
     assert list(state.refused_classifications) == [BETA]
-    assert state.without_slide_texts is None  # the outputs name no pptx
+    assert state.detail_slides is None  # the outputs name no pptx
     hints = [(hint.name, hint.count, hint.names) for hint in state.hints]
-    assert hints == [("keywords_without_work", 1, ("grid",)), ("works_without_link", 2, (ALPHA, BETA))]
+    assert hints == [("keywords_without_work", 1, ("grid",)), ("entries_without_work", 1, ("family: F1",)), ("works_without_link", 2, (ALPHA, BETA))]
     assert (state.candidates, dict(state.waiting)) == ((2, 1), {"inbox": 1, "records/fetched": 0})
     assert status.project_status(folder, project=store.load_project(folder)) == state  # a caller's own load gives the same state
     assert cli.main(["status", "--project", str(folder)]) == 0
     out = capsys.readouterr().out
     assert "works: 2 (1 with PDF, 1 without); resources: 0\n" in out
     assert "candidates: 2 (1 held by a work)" in out
-    assert "core works without slide texts" not in out
+    assert "detail slide" not in out
     assert "PDFs not yet imported: inbox/ 1, records/fetched/ 0\nworks per tier: Core 2\nworks per cluster: Cluster 1 2\n" in out
     assert "\nworks per guiding question: Question one 1; Question two 2\n" in out  # Alpha for both, by two implementations for the first
     assert "relations per role" not in out  # the project has none
-    assert f"hint\tkeywords_without_work\t1\tgrid\nhint\tworks_without_link\t2\t{ALPHA}, {BETA}\n" in out
+    assert f"hint\tkeywords_without_work\t1\tgrid\nhint\tentries_without_work\t1\tfamily: F1\nhint\tworks_without_link\t2\t{ALPHA}, {BETA}\n" in out
 
 
 def test_the_works_per_cluster_follow_the_main_cluster_and_the_relations_their_role(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -169,15 +171,17 @@ def test_a_project_without_gaps_prints_no_hint_line(tmp_path: Path, capsys: pyte
     assert status.project_status(folder).hints == ()
 
 
-def test_the_core_works_without_slide_texts_count_only_when_the_outputs_name_pptx(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_works_with_a_detail_slide_count_only_when_the_outputs_name_pptx(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = _write_project(tmp_path / "project")
+    _edit_work(folder, BETA, lambda work: work.update(slide={"problem": {"text": "Problem.", "locator": VERIFIED}}))
+    assert status.project_status(folder).detail_slides is None
     settings = store.load_project(folder).settings
     store.write_record(folder / "records" / "project.yaml", settings.model_copy(update={"outputs": ["xlsx", "pptx"]}))
-    assert status.project_status(folder).without_slide_texts == (ALPHA, BETA)
+    assert status.project_status(folder).detail_slides == 1  # Alpha, a core work without slide texts, is no gap
     assert cli.main(["status", "--project", str(folder)]) == 0
     out = capsys.readouterr().out
-    assert "core works without slide texts: 2\n" in out
-    assert f"core work without slide texts\t{ALPHA}\ncore work without slide texts\t{BETA}\n" in out
+    assert "works with a detail slide: 1\n" in out
+    assert "without slide texts" not in out
 
 
 def test_the_stored_slide_texts_are_evidence_items(tmp_path: Path) -> None:
@@ -217,8 +221,12 @@ def test_an_excluded_work_leaves_the_counts_and_the_hints(tmp_path: Path, capsys
     state = status.project_status(folder)
     assert (state.works, state.with_pdf, state.excluded) == (1, 1, 1)
     assert dict(state.evidence) == {"verified": 1, "unverified": 0, "missing": 2}  # Beta's I3 gone
-    assert (state.not_found, list(state.refused_classifications), state.without_slide_texts) == ((), [ALPHA], (ALPHA,))
-    assert [(hint.name, hint.names) for hint in state.hints] == [("keywords_without_work", ("grid",)), ("works_without_link", (ALPHA,))]
+    assert (state.not_found, list(state.refused_classifications), state.detail_slides) == ((), [ALPHA], 0)
+    assert [(hint.name, hint.names) for hint in state.hints] == [
+        ("keywords_without_work", ("grid",)),
+        ("entries_without_work", ("family: F1", "aspect: P2")),  # Beta, the only user of P2, is excluded
+        ("works_without_link", (ALPHA,)),
+    ]
     assert cli.main(["status", "--project", str(folder)]) == 0
     assert "excluded works: 1\n" in capsys.readouterr().out
 
@@ -303,6 +311,38 @@ def test_a_method_in_use_without_a_family_is_named_only_for_a_project_with_famil
     families = (schema.CodeLabel(code="g", label="Grids"),)
     assert _hints(_project(works, methods=methods, method_families=families))["methods_without_family"] == (1, ("Direct",))  # Spare has no work
     assert "methods_without_family" not in _hints(_project(works, methods=methods))
+
+
+def test_list_entries_no_work_uses_are_named_with_their_list() -> None:
+    methods = tuple(
+        schema.MethodEntry(name=name, description="d", family=family, retired=retired)
+        for name, family, retired in (("Direct", "d", False), ("Grid", "g", False), ("Spare", "s", False), ("Old", None, True))
+    )
+    areas = tuple(schema.VocabularyEntry(name=name, description="d", retired=name == "Past") for name in ("Fluids", "Solids", "Past"))
+    families = tuple(schema.CodeLabel(code=code, label=code) for code in ("d", "g", "s", "t"))
+    aspects = (schema.CodeLabel(code="cost", label="Cost"), schema.CodeLabel(code="speed", label="Speed"))
+    codes = [{"code": code, "meaning": "m"} for code in ("a", "b", "c", "-")]
+    matrix = {"key": "m", "label": "M", "columns": [{"key": "c1", "label": "C1"}], "codes": codes}
+    other = {"key": "n", "label": "N", "columns": [{"key": "c2", "label": "C2"}], "codes": codes[:1]}  # the same code, used only in the first
+    implementation = {**_assigned("A1")[0], "aspects": ["cost"]}
+    works = [
+        _work(
+            "2020_A",
+            classification={"core": False, "method": "Direct", "area": "Fluids", "method_tags": ["t"]},
+            matrix={"cells": {"c1": "a+b"}},  # a joined code counts for each of its codes
+            implementations=[implementation],
+        ),
+        _work("2020_B", classification={"core": False, "method": "Grid"}),  # family g only through its method
+    ]
+    lists = {"methods": methods, "areas": areas, "method_families": families, "aspects": aspects}
+    found = _hints(_project(works, {"matrices": [matrix, other]}, **lists))["entries_without_work"]
+    assert found == (6, ("method: Spare", "area: Solids", "family: s", "code: c (M)", "code: a (N)", "aspect: speed"))  # no retired entry, no "-"
+
+
+def test_no_list_entry_is_named_when_every_one_is_used() -> None:
+    methods = (schema.MethodEntry(name="Direct", description="d", family="d"),)
+    works = [_work("2020_A", classification={"core": False, "method": "Direct"})]
+    assert "entries_without_work" not in _hints(_project(works, methods=methods, method_families=(schema.CodeLabel(code="d", label="D"),)))
 
 
 def test_a_block_or_leaf_cluster_of_more_than_the_limit_is_named_with_its_number() -> None:
@@ -420,7 +460,7 @@ def test_status_shows_ten_names_per_list_and_points_to_the_check_report(monkeypa
         evidence=evidence,
         not_found=keys,
         refused_classifications=dict.fromkeys(keys[:11], ("bad area",)),
-        without_slide_texts=keys[:10],
+        detail_slides=10,
         candidates=None,
         waiting={},
         other_files={},
@@ -442,6 +482,6 @@ def test_status_shows_ten_names_per_list_and_points_to_the_check_report(monkeypa
         f"classification refused\t{keys[9]}\tbad area",
         f"classification refused\tand 1 more {more}",
     ]
-    assert len([line for line in lines if line.startswith("core work without slide texts\t")]) == 10  # ten are no more
+    assert "works with a detail slide: 10" in lines
     assert f"hint\tworks_without_link\t12\t{', '.join(keys[:10])}, and 2 more {more}" in lines
     assert "hint\tno_code_or_weights_links\t12" in lines

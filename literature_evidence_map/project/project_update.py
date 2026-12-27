@@ -28,11 +28,10 @@ Responsibilities:
     of them; the assignment is stored anyway
   - Merge the given fields of a work (classification, display, claims, matrix, links, slide) and of a resource into the
     stored ones, replace or extend their lists (implementations, relations, work links), allocating the ids of items
-    without one (`project_ids`), change the given fields of stored relations by their id (`update_relations`), and drop the
-    stored checks and alternatives of the fields that changed
+    without one (`project_ids`), and change the given fields of stored relations by their id (`update_relations`)
   - Name a new resource by `project_ids.resource_key`, a key already taken refused
   - Return one line per work and resource that names what the call removed: list items, fields and entries cleared by
-    null, checks and alternatives
+    null
   - Append exclusions of candidates, works and resources with their reasons to `records/exclusions.yaml`; an id excluded
     before keeps its reason
   - Write the records and each given PDF under the project lock through the project's write slot, a PDF from its bytes
@@ -49,9 +48,7 @@ Design principles:
     (targets, ids, locators, a given PDF), every other value reaches `schema.Work` or `schema.Resource` as given
   - No agent call and no retry: a quote's status is what the quote check gives; a failed request fails the call, but
     for the optional publication data of a new or identified work
-  - Never adds a check, `audit` entry or review file, and a locator status comes only from the quote check: a stored
-    check or alternative stays exactly when the field it names kept its value (for a check of a matrix cell its quotes
-    too), since it bound the old value
+  - A locator status comes only from the quote check
   - A given field replaces the stored one, a field not given stays (a new work starts from the schema's defaults), and
     null clears an optional field, a claim, a matrix entry or a link list; `slide: null` removes the slide, any other
     section is never null; a changed matrix code loses the quotes of the former one unless new ones are given
@@ -78,12 +75,12 @@ Notes:
   with `title` and `year` and without `identified_from`, and reported as unidentified.
   Identification: `identify` is refused for a work whose `identified_from` names a provider, for an id no provider resolves and for one
   another work of the project or the call holds. A field the provider omits keeps its stored value, but a DOI or OpenAlex
-  id beside a new, different other one and the publication date of another year go, each named in the work's line; the
-  pinned inputs of the open identification (`identification`, `looked_up`, `identity`) go unnamed. The stored title stays
-  where the first pages of the work's PDF hold it, unless `identify` gives one; a display title equal to the old title follows.
+  id beside a new, different other one, the publication date of another year and the split names of other authors go, each
+  named in the work's line. The stored title stays where the first pages of the work's PDF hold it, unless `identify`
+  gives one; a display title equal to the old title follows.
   Matrix entries merge by column in `cells`, `labels` and `quotes` (stored as `locators`). A changed or cleared
-  cell loses its stored quotes unless `quotes` gives a new one, and a changed `method_short` the quote of the former name.
-  A resources entry holds the fields of `schema.Resource` but `legacy_id`, `alternatives`, `checks` and `audit`. Its
+  cell loses its stored quotes unless `quotes` gives a new one.
+  A resources entry holds the fields of `schema.Resource` but `legacy_id`. Its
   `described_by` is `{work, reason, quote?, page?, place?}`, a work link `{id?, work, role, reason, quote?, page?, place?,
   origin_url?}`; `product` is replaced whole, its `setup` a statement from a catalogue, whose quote no PDF can confirm. A
   new resource (`new: {name}`) needs `kind` and `description` besides its name.
@@ -125,11 +122,9 @@ _EXCLUDED = "excluded by the operating agent (store)"  # the reason of an exclus
 _AGENT = schema.SourceRef(artifact="agent", ref="store")  # the source of a locator of a work without PDF
 _QUOTED = {"claims", "implementations", "add_implementations", "relations", "add_relations", "update_relations", "matrix", "slide"}  # with quotes
 _SLIDE_TEXTS = ("problem", "core", "results", "scope")  # the statements of a slide; its footnote and figures reach the record as given
-_CELL = "matrix.cells."  # the path of a matrix cell, whose check also binds its quotes
 _QUOTE_FIELDS = {"quote", "page", "place"}  # what a locator replaces in a relation or resource link
 _CONTENT = ("role", "target", "detail")  # what no two relations of a work share
 _BIBLIOGRAPHY = {"title", "year", "authors"}  # what `identify` takes instead of an id
-_OPEN = ("identification", "looked_up", "identity")  # what the metadata hold on an open identification
 _FOUND = ("verified", "verified_normalized")  # the statuses of a quote found in the page texts
 _SHOWN = 80  # the characters of an unconfirmed quote its line shows
 
@@ -274,9 +269,6 @@ class _Work(_In):
         if len({change.id for change in self.update_relations}) < len(self.update_relations):
             msg = "update_relations names a relation twice"
             raise ValueError(msg)
-        if "method_short_locator" in self.classification:
-            msg = "classification.method_short_locator is never given: a locator status comes only from the quote check"
-            raise ValueError(msg)
         return self
 
 
@@ -316,8 +308,8 @@ class _Resource(_In):
     @model_validator(mode="after")
     def _check_entry(self) -> Self:
         _refuse_entry(self, ("work_links",))
-        if own := sorted({"legacy_id", "alternatives", "checks", "audit"} & set(self.model_extra or {})):
-            msg = f"{', '.join(own)}: never given for a resource"
+        if "legacy_id" in (self.model_extra or {}):
+            msg = "legacy_id: never given for a resource"
             raise ValueError(msg)
         return self
 
@@ -491,9 +483,6 @@ def _change_relations(entry: _Entry, quotes: _Quotes) -> list[str]:
             problems.append(f"{where}: {change.id!r} is no relation of the work")
             continue
         fields = change.model_dump(mode="json", exclude=_QUOTE_FIELDS | {"id"}, exclude_unset=True)
-        if fields.get("target", item["target"]) != item["target"] and item.get("cited") is not None:
-            item["cited"] = None  # a place in the former target
-            entry.gone.append(f"cleared relations[{change.id}].cited")
         item.update(fields)
         if change.quote is not None:
             item["citing"] = _locator(change, entry.texts, quotes, where)
@@ -525,12 +514,9 @@ def _repeated(given: _Work, data: Mapping[str, Any]) -> list[str]:
 def _apply_sections(entry: _Entry, quotes: _Quotes) -> list[str]:
     """Merge the given sections into the entry's record data (module Design principles) and return the reasons against changed and added items."""
     given, data, texts, gone = entry.given, entry.data, entry.texts, entry.gone
-    classification = dict(given.classification)
-    if "method_short" in classification and classification["method_short"] != data["classification"].get("method_short"):
-        classification["method_short_locator"] = None  # the quote of the former name
     claims: dict[str, Any] = {slot: _statement(claim, texts, quotes, f"claims.{slot}") for slot, claim in given.claims.items()}
     for name, model, fields in (
-        ("classification", schema.Classification, classification),
+        ("classification", schema.Classification, given.classification),
         ("display", schema.Display, given.display),
         ("claims", schema.Claims, claims),
         ("links", schema.WorkLinks, given.links),
@@ -571,34 +557,6 @@ def _apply_matrix(entry: _Entry, quotes: _Quotes) -> None:
         matrix[name] = _merged(None, stored.get(name, {}), columns, f"matrix.{name}.", entry.gone)
     matrix["cells"] |= cleared  # held as null, so the check of the columns also refuses an unknown one
     entry.data["matrix"] = matrix
-
-
-def _unchanged(stored: BaseModel, record: BaseModel, path: str, *, evidence_too: bool) -> bool:
-    """Return whether the field of a stored check or alternative has the same value on the new record, for a checked matrix cell its quotes too."""
-    try:
-        same = schema.resolve_field(record, path) == schema.resolve_field(stored, path)
-    except LookupError:  # an item or entry the call removed
-        return False
-    if evidence_too and path.startswith(_CELL) and isinstance(stored, schema.Work) and isinstance(record, schema.Work):
-        column, old, new = path.removeprefix(_CELL), stored.matrix, record.matrix
-        return same and (old.locators.get(column), old.supporting.get(column)) == (new.locators.get(column), new.supporting.get(column))
-    return same
-
-
-def _settled[R: (schema.Work, schema.Resource)](model: type[R], data: Mapping[str, Any], stored: R | None, gone: list[str]) -> R:
-    """Return the record of the data with those stored checks and alternatives whose field kept its value, naming the others in `gone`."""
-    record = model.model_validate({**data, "checks": [], "alternatives": []})
-    if stored is None:
-        return record
-    kept: dict[str, list[Any]] = {}
-    for name in ("checks", "alternatives"):
-        kept[name] = []
-        for item in getattr(stored, name):
-            if _unchanged(stored, record, item.field, evidence_too=name == "checks"):
-                kept[name].append(item)
-            else:
-                gone.append(f"dropped the {name.removesuffix('s')} of {item.field}")
-    return record.model_copy(update=kept)
 
 
 def _linked_texts(given: _Linked, works: Mapping[str, schema.Work], read: Mapping[str, _Texts], folder: Path, cache: Path) -> _Texts | None:
@@ -663,7 +621,7 @@ def _plan_resources(
                     fields["product"] = {**(product.model_extra or {}), "setup": _statement(product.setup, None, quotes, "product.setup")}
             data = _merged(schema.Resource, data, fields, "", gone)
             _apply_list(given, data, "work_links", linked, gone)
-            resources[data["key"]] = _settled(schema.Resource, data, stored, gone)
+            resources[data["key"]] = schema.Resource.model_validate(data)
             lines.append(_line(f"{'stored' if given.new is None else 'new'} resource {data['key']}", gone))
         except ValueError as error:
             problems.extend(_reasons(error))
@@ -781,9 +739,11 @@ def _outcome(outcome: str, metadata: Mapping[str, Any]) -> str:
 
 def _over_stored(stored: Mapping[str, Any], metadata: Mapping[str, Any]) -> dict[str, Any]:
     """Return a stored work's metadata with those of its identification in place of the stored ones (module Notes: identification)."""
-    kept = {**stored, **dict.fromkeys(_OPEN)}
+    kept = dict(stored)
     if metadata["year"] != stored["year"]:
         kept["publication_date"] = None
+    if metadata["authors"] != stored["authors"]:
+        kept["author_names"] = []
     held = {"doi": schema.normalize_doi(stored["doi"]) if stored["doi"] else None, "openalex_id": stored["openalex_id"]}
     if any(value and metadata[name] not in (None, value) for name, value in held.items()):
         kept |= dict.fromkeys(held)
@@ -820,7 +780,7 @@ def _identify(entry: _Entry, given: _Identify, client: http.JsonClient, held: di
     except ValueError as error:
         return [f"identify: {error}"]
     held |= dict.fromkeys(own, f"the work of {entry.where}")  # reserved as accepted
-    entry.gone += [f"cleared metadata.{name}" for name, value in stored.items() if value and not metadata[name] and name not in _OPEN]
+    entry.gone += [f"cleared metadata.{name}" for name, value in stored.items() if value and not metadata[name]]
     entry.data["metadata"], entry.line = metadata, _outcome(entry.line, metadata)
     return problems
 
@@ -951,7 +911,7 @@ def _plan_works(
             problem = "" if entry.pdf is None or entry.texts is None else importer.title_problem(entry.data["metadata"]["title"], entry.texts[1])
             warnings += [f"{key}: its PDF's {problem}; filed anyway, look at it again"] if problem else []
             errors += [f"{entry.where}: {problem}" for problem in _apply_sections(entry, quotes)]
-            work = _settled(schema.Work, entry.data, stored, entry.gone)
+            work = schema.Work.model_validate(entry.data)
         except (ValueError, OSError, RuntimeError) as error:  # PDFium's error is a RuntimeError
             errors += [f"{entry.where}: {reason}" for reason in _reasons(error)]
             continue

@@ -3,13 +3,13 @@ Data model and store of a literature project (REFERENCE.md sections 2 and 4).
 
 Provides:
 - architecture: the optional extension `records/architecture.json` with its lane diagram and figures (`Architecture`, `load`)
-- bib_refresh: `refresh`, the `bib-refresh` command's update of every work's publication data from Crossref and OpenAlex
-  under the project lock
+- bib_refresh: `refresh`, the `bib-refresh` command's update of every work's publication data and missing split author
+  names from Crossref and OpenAlex under the project lock
 - candidates: the candidate ledger `records/candidates/` (`load`, `record`): the works a search found, with their
   provenance, and `holders`, the index of the works that hold them
 - checks: `quote_required`, `primary_locators` and `supporting_locators`, the quote rule of an item of a work or resource
 - init: `init_project`, the one template of a new project folder (settings, empty taxonomy, working folders)
-- ids: `taken_ids` and `next_id`, the allocator of implementation, relation, application-evidence and resource-work-link ids
+- ids: `next_id` and `assign_ids`, the allocator of implementation, relation and resource-work-link ids
 - keys: work keys and PDF names by the rule of REFERENCE.md section 2 and `Reservations`, the case-insensitive rule of the
   names they avoid; `folder_name`, the ASCII folder name of a label
 - pdfs: `pdf_files`, the one lookup of the filed PDFs below `pdfs/` by name, `file_pdfs`, their move into the

@@ -12,7 +12,7 @@ Responsibilities:
     statement under its own slot (an implementation's transfer)
   - Check the hint section after the open items: every name of each hint (beyond the ten `status` shows), in English and
     German, texts for each hint name of `status`, `none` for a project without gaps; and that the refused
-    classifications are listed with their problems and the core works without slide texts are counted and listed only when the outputs name `pptx`
+    classifications are listed with their problems and the works with a detail slide are counted only when the outputs name `pptx`
   - Check that the report lists a work whose record changed since the hashes it is given and none otherwise, that an
     earlier build without works is an empty baseline, and that without an earlier build every work is stated as new
 
@@ -77,10 +77,10 @@ def test_the_report_shows_the_counts_of_candidates_and_waiting_pdfs(tmp_path: Pa
 def test_the_report_follows_the_project_language(tmp_path: Path) -> None:
     text = _render(_write_project(tmp_path / "project", language="de"), FIRST)
     assert text.startswith(f"# Prüfbericht des Builds {FIRST}\n")
-    assert "- Werke: 2 (1 mit PDF, 1 ohne PDF); ausgeschlossene Werke: 0\n" in text
+    assert "- Arbeiten: 2 (1 mit PDF, 1 ohne PDF); ausgeschlossene Arbeiten: 0\n" in text
     assert "- Kandidaten: keine Kandidatenliste\n" in text
     assert f"- ungeprüft (1): {BETA} (1)" in text
-    assert "Kein früherer Build festgehalten: alle Werke gelten als neu.\n" in text
+    assert "Kein früherer Build festgehalten: alle Arbeiten gelten als neu.\n" in text
 
 
 def _add_works(folder: Path, count: int) -> list[str]:
@@ -100,11 +100,12 @@ def test_the_report_lists_every_name_of_each_hint_after_the_open_items(tmp_path:
     assert section == [
         f"- works without a building block (12): {', '.join(keys)}",
         "- keywords no work carries (1): grid",
+        "- list entries no work uses (1): family: F1",
         f"- works without a link to another work (14): {ALPHA}, {BETA}, {', '.join(keys)}",
     ]
     german = _write_project(tmp_path / "de", language="de")
     _add_works(german, 12)
-    assert f"## Hinweise\n- Werke ohne Baustein (12): {', '.join(keys)}\n" in _render(german, FIRST)
+    assert f"## Hinweise\n- Arbeiten ohne Baustein (12): {', '.join(keys)}\n" in _render(german, FIRST)
 
 
 def test_every_hint_of_status_has_its_texts() -> None:
@@ -117,16 +118,16 @@ def test_a_project_without_gaps_has_no_hint_in_the_report(tmp_path: Path) -> Non
     assert "## Hints\n- none\n" in _render(folder, FIRST)
 
 
-def test_the_refused_classifications_are_listed_and_the_slide_texts_only_with_pptx(tmp_path: Path) -> None:
+def test_the_refused_classifications_are_listed_and_the_detail_slides_counted_only_with_pptx(tmp_path: Path) -> None:
     folder = _write_project(tmp_path / "project")
     text = _render(folder, FIRST)
     assert f"- classification refused (2): {ALPHA} (" in text
-    assert "slide texts" not in text
+    assert "detail slide" not in text
     settings = store.load_project(folder).settings
     store.write_record(folder / "records" / "project.yaml", settings.model_copy(update={"outputs": ["xlsx", "pptx"]}))
     text = _render(folder, FIRST)
-    assert "classification refused: 2; core works without slide texts: 2\n" in text
-    assert f"- core works without slide texts (2): {ALPHA}, {BETA}\n" in text
+    assert "classification refused: 2; works with a detail slide: 0\n" in text
+    assert "without slide texts" not in text
 
 
 def test_a_slide_text_is_an_open_item_and_can_be_drawn(tmp_path: Path) -> None:

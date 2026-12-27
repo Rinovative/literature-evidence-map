@@ -5,6 +5,7 @@ Responsibilities:
     provider answer the caller already holds for the same DOI
   - Give the metadata of a newly identified work its publication data, or none with a warning when the lookup fails
     (`enrich`), for `store` and `import`, and with them the year of its conference (`conference_dated`)
+  - Split a work's authors into family and given part by Crossref's family names (`author_names`)
 
 Design principles:
   - Crossref is the authority for an exact DOI; OpenAlex fills only fields Crossref leaves empty, and only for the same
@@ -32,13 +33,21 @@ Notes:
     (`container_kind` `proceedings`, or a type of `_CONFERENCE_TYPES`) and the container title holds exactly one year of
     the 20th or 21st century (four digits, the same one repeated counts once) that lies before the stored year, it is
     the work's year, and a publication date of a later year is dropped.
+  Author names:
+    Crossref only says where a stored display name is cut, so family and given part keep the spelling of `authors`. All
+    are split or none: Crossref has the same number of authors, and each family name is the last whole words of the
+    name at its place, compared by letters and digits without case and accents. A name without a family (an
+    organisation), another person, and a name of several words that is all family (no given part to confirm the cut)
+    leave the work without split names.
 
 """
 
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
+
+from pydantic import ValidationError
 
 from literature_evidence_map.project import project_schema as schema
 
@@ -160,15 +169,50 @@ def conference_dated(metadata: Mapping[str, Any]) -> dict[str, Any]:
     return {**metadata, "year": held, "publication_date": None if date and date[:4] > str(held) else date}
 
 
+def _letters(text: str) -> str:
+    """Return the letters and digits of a name without case and accents."""
+    return "".join(filter(str.isalnum, unicodedata.normalize("NFKD", typography.clean_name(text)).casefold()))
+
+
+def _split(author: str, family: str) -> schema.AuthorName | None:
+    """Return a stored display name cut before the words that are this family name (module Notes), None where they do not end it."""
+    words, wanted = author.split(), _letters(family)
+    cut = next((cut for cut in reversed(range(len(words))) if wanted and _letters("".join(words[cut:])) == wanted), None)
+    if cut is None or (cut == 0 and len(words) > 1):
+        return None
+    try:
+        return schema.AuthorName(family=" ".join(words[cut:]), given=" ".join(words[:cut]) or None)
+    except ValidationError:  # a family with a comma or bracket
+        return None
+
+
+def author_names(client: http.JsonClient, doi: str | None, authors: Sequence[str]) -> list[schema.AuthorName]:
+    """Return a work's stored authors split by the family names Crossref has under its DOI, empty unless each one fits (module Notes).
+
+    Raises
+    ------
+    http.SourceError
+        If the request fails or Crossref answers for another DOI; the answer `lookup` read comes from the cache.
+
+    """
+    registered = crossref.work_by_doi(client, doi) if doi and authors else None
+    if registered is None or len(registered.families) != len(authors):
+        return []
+    names = [name for author, family in zip(authors, registered.families, strict=True) if (name := _split(author, family))]
+    return names if len(names) == len(authors) else []
+
+
 def enrich(client: http.JsonClient, found: openalex.SourceWork, metadata: Mapping[str, Any]) -> tuple[dict[str, Any], str]:
-    """Return the metadata (record JSON) of a newly identified work with its publication data and conference year, and a warning.
+    """Return the metadata (record JSON) of a newly identified work with its publication data, author names and conference year, and a warning.
 
     The lookup takes the found work's DOI and OpenAlex id and reuses the found answer; `publication` is None when nothing
-    is found, and after a failure, which gives the warning and never a refusal of the work. The caller forms the key and
-    the citation label from the returned year.
+    is found, and after a failure, which gives the warning and never a refusal of the work. Author names the metadata hold
+    stay. The caller forms the key and the citation label from the returned year.
     """
     try:
         publication = lookup(client, found.doi, found.id, found)
+        names = [] if metadata.get("author_names") else author_names(client, found.doi, metadata.get("authors", []))
     except http.SourceError as error:
         return {**metadata, "publication": None}, f"no publication data, the lookup failed: {error}"
-    return conference_dated({**metadata, "publication": None if publication is None else publication.model_dump(mode="json")}), ""
+    split = {"author_names": [name.model_dump(mode="json") for name in names]} if names else {}
+    return conference_dated({**metadata, **split, "publication": None if publication is None else publication.model_dump(mode="json")}), ""

@@ -62,9 +62,11 @@ Design principles:
     whose letters alone lower its page's share by `SEPARATOR_DROP`, in a PDF whose text layer is garbled, is treated as
     the defect, which its structure cannot be told apart from
   - A text layer, repaired or not, is garbled when more than `GARBLED_SHARE` of the whitespace-separated tokens over all
-    its pages are longer than `GARBLED_TOKEN` characters (spaces extracted as a letter, control characters); calibrated
-    on the 408 cached text layers of the first two projects, whose six garbled ones have shares of 0.33 to 0.63 and
-    every other at most 0.015; an OCR entry is never judged garbled, so a recovered entry is never recovered again
+    its pages are longer than `GARBLED_TOKEN` characters (spaces extracted as a letter, control characters), not
+    counting the letters of scripts written without word spaces, or when more than `UNMAPPED_SHARE` of its characters
+    other than whitespace are glyphs its fonts map to no letter (private use area, U+FFFD); calibrated on 784 cached
+    text layers, whose garbled ones have shares of long tokens of 0.33 to 0.63 and every other at most 0.062, and at most
+    0.025 of unmapped glyphs; an OCR entry is never judged garbled, so a recovered entry is never recovered again
   - The per-PDF lock is a file created exclusively (`O_CREAT | O_EXCL`, honoured over NFSv4, unlike `flock`) by the
     process that recovers, holding its host, pid and start time, and removed by that process on every exit path; an
     existing one refuses and is never removed by the refused caller
@@ -115,9 +117,15 @@ _RECOVERED = re.compile("|".join(re.sub(r"(rapidocr|onnxruntime|pypdfium2)/[^ /]
 _CACHE_KEYS = frozenset({"sha256", "extractor", "pages_sha256", "pages"})
 GARBLED_TOKEN = 25  # characters a token of a garbled text layer exceeds
 GARBLED_SHARE = 0.2  # share of such tokens above which a text layer is garbled
+UNMAPPED_SHARE = 0.3  # share of glyphs without a letter above which a text layer is garbled
 SEPARATOR_MINIMUM = 20  # characters other than whitespace a separator font prints on a page, all one ASCII lowercase letter
 SEPARATOR_DROP = 0.1  # least drop of its page's share of long tokens when a separator font's letters alone become spaces
 _HYPHEN_MARK = "\x02"  # PDFium's code of a hyphen that splits a word, which its text range gives as U+FFFE
+# Letters and punctuation of scripts without word spaces: Thai and Lao, Burmese, Khmer, kana, Chinese characters
+_UNSPACED = re.compile(
+    "[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3000-\u30ff\u31f0-\u31ff\u3400-\u9fff\uf900-\ufaff\uff66-\uff9d\U00020000-\U0003ffff]"
+)
+_UNMAPPED = re.compile("[\ue000-\uf8ff\ufffd]")  # private use area and replacement character
 _LAST_BMP = 0xFFFF  # the text range loses every character above the Basic Multilingual Plane
 
 type Recovery = Literal["repaired", "recovered", "has_text", "nothing_recognised"]
@@ -290,14 +298,17 @@ def _has_text(pages: Sequence[str]) -> bool:
 
 
 def _long_share(pages: Sequence[str]) -> float:
-    """Return the share of the whitespace-separated tokens of the pages that exceed `GARBLED_TOKEN` characters, 0 without tokens."""
+    """Return the share of the whitespace-separated tokens with more than `GARBLED_TOKEN` characters of scripts with word spaces, 0 without tokens."""
     tokens = [token for page in pages for token in page.split()]
-    return sum(len(token) > GARBLED_TOKEN for token in tokens) / len(tokens) if tokens else 0.0
+    return sum(len(_UNSPACED.sub("", token)) > GARBLED_TOKEN for token in tokens) / len(tokens) if tokens else 0.0
 
 
 def _garbled(pages: Sequence[str]) -> bool:
-    """Return whether more than `GARBLED_SHARE` of the whitespace-separated tokens of the pages exceed `GARBLED_TOKEN` characters."""
-    return _long_share(pages) > GARBLED_SHARE
+    """Return whether the pages are garbled: too many long tokens or too many glyphs without a letter (module Design principles)."""
+    if _long_share(pages) > GARBLED_SHARE:
+        return True
+    text = "".join("".join(page.split()) for page in pages)
+    return len(_UNMAPPED.findall(text)) > UNMAPPED_SHARE * len(text)
 
 
 def _validated(cache_file: Path, sha256: str) -> PageTexts | None:

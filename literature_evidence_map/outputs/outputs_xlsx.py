@@ -1,25 +1,22 @@
-"""Workbook output of a literature project: overview, implementations and three views of the method tree (REFERENCE.md section 6).
+"""Workbook output of a literature project: works, matrices, methods, relations and implementations, a sheet for each (REFERENCE.md section 6).
 
 Responsibilities:
-  - Project the records of the shown works (`outputs_checks.shown_project`, no excluded work) onto up to six sheets:
-    overview (a row per work), implementations (a row per implementation), method tree and approach comparison (a row
-    per building-block assignment, the comparison with the name of its guiding question), research questions and the
-    project's aspects (a row per implementation with aspects, titled by `aspects_label`); every sheet but the overview
-    that has no rows is left out, and a project without aspect codes gets no aspect columns
-  - Give the overview the key, then the project's `presentation.xlsx_columns` in their order (citation, year, tier only
-    for a project with tiers, cluster as its section's text (`project_sorting.Section.text`), method, area,
-    contribution and the mechanism, the first sentence of the description as on the slides, `outputs_slides.mechanism`),
-    then title, DOI, PDF (linked to its percent-encoded path below `pdfs/`, the name alone without a filed file), code,
-    weights, implementations and unchecked statements
-  - Style the sheets light (Excel's look) or dark (`_DARK`: a dark fill with light text on the legend row, the header
-    and every row cell, links and markings in colours that read on it)
-  - Mark every statement whose item is not `verified` (`outputs_checks.item_status`): italic grey text; the next
-    column shows the status word of `outputs_checks.STATUS_LABELS`; a legend row at the top of each sheet explains it
-  - Mark the overview title of every work whose bibliography was not found in OpenAlex or Crossref
-    (`outputs_checks.bibliography_found`) the same way, followed by the label of `outputs_checks.BIBLIOGRAPHY_LABELS`
+  - Project the records of the shown works (`outputs_checks.shown_project`, no excluded work) onto the sheets, in this
+    order: works (a row per work with the project's `presentation.xlsx_columns` first), one sheet per matrix of the
+    project (the works that show something in it), by method (family, method, works), builds on (a work and the works
+    that extend, adopt from or use it), implementations (a row per building-block assignment) and the legend (what each
+    sheet holds with its number of rows, the codes of the matrices, the marking rule)
+  - Leave out a sheet without rows (never the works and the legend) and a column without a value in its sheet
+  - Give the works, the matrix and the implementations sheet an autofilter, and the two outline sheets Excel's row
+    grouping: a group row above its rows, everything below the first level collapsed
+  - Fill a matrix cell with a pale tone of its code's `light` colour under black text, joined codes with that of their
+    first coloured one; no other cell has a fill
+  - Mark every statement, matrix cell and relation whose item is not `verified` (`outputs_checks.item_status`) in italic
+    grey, a tinted cell in italics alone, and the title of every work whose bibliography was not found in OpenAlex or
+    Crossref (`outputs_checks.bibliography_found`) the same way, followed by its label
   - Serialise the workbook in memory and return its bytes with the rows per sheet, the number of marked cells, the
-    counts of the `unverified` and `missing` items behind the workbook's statements and the works not found; a process
-    temporary folder (openpyxl's scratch) inside a project refuses first
+    counts of the `unverified` and `missing` statement items and the works not found; a process temporary folder
+    (openpyxl's scratch) inside a project refuses first
 
 Design principles:
   - The workbook's bytes are a pure function of the project: document times and zip member times are fixed
@@ -27,40 +24,44 @@ Design principles:
     a string, also one that starts with `=` or reads `#N/A`)
   - Texts and link targets lose the characters XML 1.0 cannot hold (control characters other than tab and line breaks,
     surrogates, U+FFFE and U+FFFF); a text longer than an Excel cell holds (32,767 UTF-16 code units) refuses the build
-    instead of being cut, and the error names the sheet, the cell and the work or implementation of its row
-  - Headers, sheet names, status words and group labels come from one table per project language; the aspects' name
-    (`aspects_label`, else «Aspekte» or «Aspects») fills the `{name}` of their texts
-  - The overview's rows follow the sorting's one order, the deck's (`project_sorting.works_by_section`: the sections in
-    order, then the works without cluster; inside a group by tier order, citation label and key); the other sheets'
-    rows follow the file order of works, implementations and taxonomy; so the same project gives the same sheets
+    instead of being cut, and the error names the sheet, the cell and what its row shows
+  - Headers, sheet names and words come from one table per project language; the aspects' name (`aspects_label`, else
+    «Aspekte» or «Aspects») fills the `{name}` of their headers, and a matrix sheet is named by the matrix's label under
+    Excel's rules for sheet names
+  - The works and matrix sheets follow the sorting's one order, the deck's (`project_sorting.works_by_section`); the
+    outline sheets put the larger group first, the implementations follow the taxonomy
+  - The look is the same in every project and theme, with Excel's automatic text colour, so copied rows carry no colours
+    but the matrix tints
 
 This module does NOT:
-  - Show alternatives, issues or relations, verify quotes, load the project, take its lock or write a file
+  - Show quotes, verify quotes, load the project, take its lock or write a file
     (`outputs_build` does)
 
 Notes:
-  The marker by the item path whose status decides: `how` and `transfer` by `implementations[<legacy_id>]`; the
-  overview counts the claims (`claims.<name>`), the scope (`matrix.scope`) and every `how` and `transfer` whose item is
-  not `verified`; the build summary counts each of these items once (an implementation's `how` and `transfer` as one),
-  not the other evidence items of the graph projection (matrix cells, relations, application evidence, the items of
-  resources) that `status` and the page count.
+  The item path whose status decides: `how` and `transfer` by `implementations[<legacy_id>]`, a claim by
+  `claims.<name>`, the scope by `matrix.scope`, a matrix cell by `matrix.cells.<column>`, a relation by
+  `relations[<id>]`. The works sheet counts the claims, the scope and every `how` and `transfer` whose item is not
+  `verified`; the build summary counts each of these items once (an implementation's `how` and `transfer` as one), not
+  the matrix cells and relations, nor the other evidence items of the graph projection that `status` and the page count.
 
 """
 
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
+from itertools import count, pairwise
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.properties import Outline
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.writer.excel import ExcelWriter
 
@@ -78,69 +79,85 @@ if TYPE_CHECKING:
 _FIXED_TIME = datetime(2000, 1, 1)  # noqa: DTZ001 - a fixed document time, not a clock reading
 _MAX_TEXT = 32_767  # UTF-16 code units in an Excel cell; openpyxl would cut a longer text without notice
 _NOT_XML = re.compile(r"[^\t\n\r\x20-\U0000D7FF\U0000E000-\U0000FFFD\U00010000-\U0010FFFF]")  # a character outside XML 1.0
-_FIRST_ROW = 3  # the legend takes row 1 and the header row 2
-_DEFAULT_WIDTH = 20.0
-_SHEETS = ("overview", "implementations", "tree", "comparison", "questions", "aspects")
-_ASPECT_COLUMNS = ("aspects", "transfer_aspects")  # left out when the project has no aspect codes
-_ASPECTS = ("Aspekte", "Aspects")  # the project's name for its aspects when it sets no `aspects_label`
-_OVERVIEW_TAIL = ("title", "doi", "pdf", "code", "weights", "implementations", "unchecked")  # after the key and the chosen columns
-_COLUMNS: Mapping[str, tuple[str, ...]] = MappingProxyType(  # the sheets but the overview (`_View.overview_columns`)
+_MAX_NAME, _NOT_NAME = 31, re.compile(r"[\[\]:*?/\\\s]+")  # Excel's rules for a sheet name; line breaks and tabs become a space too
+_ROLES = ("extends", "adopts", "uses")  # the relations of the «builds on» sheet, the strongest first
+_CODE = "code."  # prefix of a matrix column's key: a project's column key may equal one of the fixed keys
+_IDENTITY = ("label", "year", "tier", "method")  # the columns before a matrix's own, which stay in view
+_WORK_COLUMNS = ("result", "limit", "title", "doi", "pdf", "code", "weights", "implementations", "unchecked", "key")  # after the chosen columns
+_METHOD_COLUMNS = ("label", "year", "tier", "method_short", "mechanism", "result", "key")
+_RELATION_COLUMNS = ("role", "label", "year", "tier", "detail", "page", "key")
+_IMPLEMENTATION_COLUMNS = (
+    *("question", "group", "block", "label", "year", "name", "how", "transfer", "aspects", "transfer_aspects"),
+    *("place", "page", "status", "impl_id", "key"),
+)
+_LEGEND_COLUMNS = ("sheet", "symbol", "about", "rows", "omitted")
+_WIDTHS: Mapping[str, tuple[float, bool]] = MappingProxyType(  # width and whether the column's texts wrap
     {
-        "implementations": (
-            "key",
-            "label",
-            "impl_id",
-            "name",
-            "blocks",
-            "how",
-            "how_status",
-            "transfer",
-            "transfer_status",
-            "aspects",
-            "place",
-            "page",
-        ),
-        "tree": ("question", "group", "block", "work", "implementation", "how", "how_status"),
-        "comparison": (
-            "block",
-            "work",
-            "implementation",
-            "question",
-            "how",
-            "how_status",
-            "transfer",
-            "transfer_status",
-            "aspects",
-            "transfer_aspects",
-        ),
-        "questions": ("question", "question_text", "work", "implementation", "block", "how", "how_status"),
-        "aspects": ("tag", "work", "implementation", "place", "how", "how_status"),
+        "label": (26, False),
+        "year": (8, False),
+        "cluster": (34, False),
+        "method": (30, False),
+        "area": (26, False),
+        "mechanism": (60, True),
+        "result": (60, True),
+        "limit": (50, True),
+        "title": (50, True),
+        "doi": (28, False),
+        "pdf": (8, False),
+        "code": (10, False),
+        "weights": (11, False),
+        "implementations": (15, False),
+        "unchecked": (24, False),
+        "key": (34, False),
+        "scope": (60, False),
+        "detail": (60, True),
+        "page": (8, False),
+        "question": (34, True),
+        "group": (28, True),
+        "block": (28, True),
+        "name": (28, True),
+        "how": (60, True),
+        "transfer": (50, True),
+        "aspects": (24, True),
+        "transfer_aspects": (24, True),
+        "place": (24, True),
+        "sheet": (32, False),
+        "symbol": (10, False),
+        "about": (90, True),
+        "rows": (9, False),
+        "omitted": (24, False),
     },
 )
-_WIDTHS: Mapping[str, float] = MappingProxyType(
-    {
-        "key": 34,
-        "title": 50,
-        "question": 34,
-        "question_text": 34,
-        "how": 60,
-        "transfer": 60,
-        "blocks": 34,
-        "aspects": 30,
-        "tag": 30,
-        "pdf": 30,
-        "mechanism": 60,
-    },
-)
-# Texts as (German, English) pairs: sheet names and column headers; `{name}` is the project's name for its aspects.
+_DEFAULT_WIDTH, _CODE_WIDTH = (20.0, False), (13.0, True)  # a matrix column is narrow, so its header wraps
+# Texts as (German, English) pairs: sheet names, what a sheet holds, column headers (`{name}`: the aspects' name) and words.
 _SHEET_NAMES: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
-        "overview": ("Übersicht", "Overview"),
+        "works": ("Arbeiten", "Works"),
+        "methods": ("Nach Methode", "By method"),
+        "relations": ("Baut auf", "Builds on"),
         "implementations": ("Umsetzungen", "Implementations"),
-        "tree": ("Methodenbaum", "Method tree"),
-        "comparison": ("Ansatzvergleich", "Approach comparison"),
-        "questions": ("Forschungsfragen", "Research questions"),
-        "aspects": ("{name}", "{name}"),
+        "legend": ("Legende", "Legend"),
+    },
+)
+_ABOUT: Mapping[str, tuple[str, str]] = MappingProxyType(
+    {
+        "works": ("Eine Zeile je Arbeit.", "One row per work."),
+        "matrix": (
+            "Die Kürzel der Matrix, eine Zeile je Arbeit; Arbeiten ohne aussagekräftiges Kürzel sind weggelassen.",
+            "The codes of the matrix, one row per work; works without a telling code are left out.",
+        ),
+        "methods": (
+            "Arbeiten nach Methodenfamilie und Methode, unter jeder ihrer Familien; das Plus am Rand öffnet eine Gruppe.",
+            "Works by method family and method, under each of their families; the plus at the margin opens a group.",
+        ),
+        "relations": (
+            "Arbeiten, auf denen andere des Projekts aufbauen, und darunter diese; das Plus am Rand öffnet eine Gruppe.",
+            "Works others of the project build on, and below each the works that do; the plus at the margin opens a group.",
+        ),
+        "implementations": (
+            "Eine Zeile je Baustein und Leitfrage, denen eine Umsetzung zugeordnet ist.",
+            "One row per building block and guiding question an implementation is assigned to.",
+        ),
     },
 )
 _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
@@ -152,115 +169,113 @@ _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "tier": ("Stufe", "Tier"),
         "cluster": ("Cluster", "Cluster"),
         "method": ("Methode", "Method"),
+        "method_short": ("Kurzname", "Short name"),
         "area": ("Bereich", "Area"),
         "contribution": ("Beitragsart", "Contribution"),
         "mechanism": ("Mechanismus", "Mechanism"),
+        "result": ("Ergebnis", "Result"),
+        "limit": ("Geltungsbereich", "Limit"),
         "doi": ("DOI", "DOI"),
         "pdf": ("PDF", "PDF"),
         "code": ("Code", "Code"),
         "weights": ("Gewichte", "Weights"),
         "implementations": ("Umsetzungen", "Implementations"),
         "unchecked": ("Ungeprüfte Aussagen", "Unchecked statements"),
-        "impl_id": ("Umsetzungs-ID", "Implementation id"),
-        "name": ("Name", "Name"),
-        "blocks": ("Bausteine", "Building blocks"),
+        "scope": ("Geltung", "Scope"),
+        "role": ("Beziehung", "Relation"),
+        "detail": ("Was übernommen wird", "What is taken up"),
+        "page": ("Seite", "Page"),
+        "question": ("Frage", "Question"),
+        "group": ("Gruppe", "Group"),
+        "block": ("Baustein", "Block"),
+        "name": ("Umsetzung", "Implementation"),
         "how": ("Wie", "How"),
-        "how_status": ("Status Wie", "How status"),
         "transfer": ("Transfer", "Transfer"),
-        "transfer_status": ("Status Transfer", "Transfer status"),
         "aspects": ("{name}", "{name}"),
         "transfer_aspects": ("{name} im Transfer", "{name} in transfer"),
         "place": ("Ort", "Place"),
-        "page": ("Seite", "Page"),
-        "question": ("Frage", "Question"),
-        "question_text": ("Fragetext", "Question text"),
-        "group": ("Gruppe", "Group"),
-        "block": ("Baustein", "Block"),
-        "work": ("Werk", "Work"),
-        "implementation": ("Umsetzung", "Implementation"),
-        "tag": ("{name}-Tag", "{name} tag"),
+        "status": ("Status", "Status"),
+        "impl_id": ("Umsetzungs-ID", "Implementation id"),
+        "sheet": ("Blatt", "Sheet"),
+        "symbol": ("Kürzel", "Code"),  # of a matrix, apart from a work's source code
+        "about": ("Inhalt", "Contents"),
+        "rows": ("Zeilen", "Rows"),
+        "omitted": ("Weggelassene Arbeiten", "Works left out"),
     },
 )
-_LEGEND = (
-    "Kursiv grau: Aussage, deren Zitat nicht wörtlich im PDF-Text bestätigt ist (ungeprüft) oder fehlt; ihr Status steht "
-    f"in der Spalte daneben. Ein kursiv grauer Titel: Bibliographie {checks.BIBLIOGRAPHY_LABELS['de']}.",
-    "Italic grey: statement whose quote is not confirmed verbatim in the PDF text (unverified) or is missing; its status is "
-    f"in the column next to it. An italic grey title: bibliography {checks.BIBLIOGRAPHY_LABELS['en']}.",
+_WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(
+    {
+        "aspects": ("Aspekte", "Aspects"),  # the project's name for its aspects when it sets no `aspects_label`
+        "work": ("Arbeit", "work"),
+        "works": ("Arbeiten", "works"),
+        "no_family": ("(ohne Familie)", "(no family)"),
+        "no_method": ("(ohne Methode)", "(no method)"),
+        "other": ("(andere)", "(other)"),  # question of an implementation without assignment whose text names no guiding question
+        "extends": ("erweitert", "extends"),  # the relation words of the page
+        "adopts": ("übernimmt aus", "adopts from"),
+        "uses": ("verwendet", "uses"),
+        "marking": (
+            "Kursiv grau: im PDF-Text nicht bestätigt (in einer eingefärbten Zelle nur kursiv). "
+            f"Ein kursiv grauer Titel: Bibliografie {checks.BIBLIOGRAPHY_LABELS['de']}.",
+            "Italic grey: not confirmed in the PDF text (in a tinted cell italics alone). "
+            f"An italic grey title: bibliography {checks.BIBLIOGRAPHY_LABELS['en']}.",
+        ),
+        "evidence": (
+            "Zitat und Seite jeder Aussage stehen auf der Seite des Wissensgraphen.",
+            "The quote and page of every statement stand on the knowledge graph page.",
+        ),
+    },
 )
-_OTHER = ("(andere)", "(other)")  # group of the implementations without a guiding question, by text or assignment
-_NONE = ("(keine)", "(none)")  # question of the method groups that serve no guiding question
-_NO_GROUP = ("(keine Gruppe)", "(no group)")  # group of the assignments whose block is in no method group
+_FACE = "Calibri"  # Excel's default font, named with its size because a font without them would fall back to another
+_HEADER = Font(name=_FACE, size=11, bold=True)
+_MARK = Font(name=_FACE, size=11, italic=True, color="808080")
+_LINK = Font(name=_FACE, size=11, color="0563C1", underline="single")
+_SHARE = 0.3  # of a code's colour in the fill of its cells, the rest is white
 
 
 @dataclass(frozen=True, slots=True)
-class _Words:
-    """The texts of one project language."""
+class _Styled:
+    """A cell text with a link target, the marking of an unconfirmed item or the fill of its matrix code (`#rrggbb`)."""
 
-    sheets: Mapping[str, str]
+    text: str
+    link: str | None = None
+    marked: bool = False
+    tint: str | None = None
+
+
+type _Cell = str | int | None | _Styled
+
+
+@dataclass(frozen=True, slots=True)
+class _Row:
+    """A row: what it shows, as an error names it, its cells by column key and its outline level; a row above a deeper one heads a group."""
+
+    origin: str
+    cells: Mapping[str, _Cell]
+    level: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _Sheet:
+    """A sheet: its name, what it holds, its columns with their headers and its rows.
+
+    `frozen` counts the columns that stay in view beside the header; `omitted` and `codes` are the works left out of a
+    matrix sheet and the codes of its matrix, for the legend.
+    """
+
+    title: str
+    about: str
     headers: Mapping[str, str]
-    statuses: Mapping[checks.Status, str]
-    not_found: str
-    legend: str
-    other: str
-    none: str
-    no_group: str
-
-
-def _words(language: str, aspects: str | None) -> _Words:
-    index, code = (0, "de") if language == "de" else (1, "en")
-    name = aspects or _ASPECTS[index]
-    return _Words(
-        {key: pair[index].format(name=name) for key, pair in _SHEET_NAMES.items()},
-        {key: pair[index].format(name=name) for key, pair in _HEADERS.items()},
-        checks.STATUS_LABELS[code],
-        checks.BIBLIOGRAPHY_LABELS[code],
-        _LEGEND[index],
-        _OTHER[index],
-        _NONE[index],
-        _NO_GROUP[index],
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class _Look:
-    """The cell styles of a theme: plain text (None: Excel's default), marked text, header, link and the fill of every table cell."""
-
-    plain: Font | None
-    mark: Font
-    header: Font
-    link: Font
-    fill: PatternFill | None
-
-
-_LIGHT = _Look(None, Font(italic=True, color="808080"), Font(bold=True), Font(color="0563C1", underline="single"), None)
-_DARK = _Look(
-    Font(color="F2F2F2"),
-    Font(italic=True, color="A6A6A6"),
-    Font(bold=True, color="FFFFFF"),
-    Font(color="6CB4FF", underline="single"),
-    PatternFill("solid", fgColor="262626"),
-)
-
-
-@dataclass(frozen=True, slots=True)
-class _Link:
-    text: str
-    target: str
-
-
-@dataclass(frozen=True, slots=True)
-class _Marked:
-    text: str
-
-
-type _Cell = str | int | None | _Link | _Marked
-type _Row = tuple[str, list[_Cell]]  # the work or implementation the row shows, as an error names it, and the cells
-type _Assignments = list[tuple[schema.Work, schema.Implementation, schema.Assignment]]
+    rows: list[_Row]
+    frozen: int = 0
+    filtered: bool = False
+    omitted: int | None = None
+    codes: Collection[schema.MatrixCode] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class XlsxSummary:
-    """Result of a build: rows per sheet name, marked cells (statements and titles), status counts and the works not found.
+    """Result of a build: rows below the header per sheet name, marked cells, status counts and the works not found.
 
     `unverified` and `missing` count the items behind the workbook's statements, each once (module notes), not every
     evidence item of the project; `not_found` holds the keys of the works whose bibliography was not found in OpenAlex
@@ -274,292 +289,315 @@ class XlsxSummary:
     not_found: tuple[str, ...]
 
 
-def _origin(work: schema.Work, implementation: schema.Implementation | None = None) -> str:
-    """Return the work, and the implementation, of a row as an error names them."""
-    return f"work {work.key}" + (f", implementation {implementation.legacy_id}" if implementation else "")
-
-
-def _urls(links: list[schema.Link]) -> _Link | None:
-    """Return every URL of the links, joined with "; " and linked to the first, or None without links."""
-    return _Link("; ".join(link.url for link in links), links[0].url) if links else None
-
-
-class _View:
-    """The row projections of one project."""
-
-    def __init__(self, project: store.Project, pdf_paths: Mapping[str, str]) -> None:
-        self.project, self.pdf_paths = project, pdf_paths
-        self.words = _words(project.settings.language, project.settings.aspects_label)
-        taxonomy = project.taxonomy
-        self._blocks = {block.id: block.name for block in taxonomy.building_blocks}
-        self._aspects = {entry.code: entry.label for entry in taxonomy.aspects}
-        self.coded = bool(self._aspects)  # whether the project has aspect codes: else no implementation holds an aspect (the store refuses it)
-        self._clusters = {section.key: section.text for section in sorting.sections(taxonomy)}
-        self._tiers = {tier.key: tier.label for tier in project.settings.tiers}
-
-    def pdf(self, pdf: schema.PdfFile | None) -> _Cell:
-        """Return the PDF cell: its name linked to `../pdfs/<path below pdfs/>` (percent-encoded, `/` kept), the name alone without a filed file."""
-        if pdf is None:
-            return None
-        path = self.pdf_paths.get(pdf.name)
-        return pdf.name if path is None else _Link(pdf.name, f"../{common.paths.PDFS.as_posix()}/{quote(path, safe='/')}")
-
-    def implementations(self) -> Iterator[tuple[schema.Work, schema.Implementation]]:
-        """Yield every implementation with its work, in file order."""
-        for work in self.project.works.values():
-            for implementation in work.implementations:
-                yield work, implementation
-
-    def assignments(self) -> dict[str, _Assignments]:
-        """Return the assignments by building-block id, in file order."""
-        by_block: dict[str, _Assignments] = {}
-        for work, implementation in self.implementations():
-            for assignment in implementation.assignments:
-                by_block.setdefault(assignment.block, []).append((work, implementation, assignment))
-        return by_block
-
-    def title(self, work: schema.Work) -> _Cell:
-        """Return the overview title: plain when its bibliography was found, else marked and followed by the label."""
-        title = work.metadata.title
-        return title if checks.bibliography_found(work) else _Marked(f"{title} [{self.words.not_found}]")
-
-    def statement(self, statement: schema.Statement | None, work: schema.Work, implementation: schema.Implementation) -> list[_Cell]:
-        """Return the statement cell of an implementation, marked unless the implementation is `verified`, and its status word."""
-        if statement is None:
-            return [None, None]
-        status = checks.item_status(work, f"implementations[{implementation.legacy_id}]")
-        return [statement.text if status == "verified" else _Marked(statement.text), self.words.statuses[status]]
-
-    @staticmethod
-    def shown(work: schema.Work) -> list[tuple[str, schema.Statement]]:
-        """Return the statement items the overview counts (module notes): scope, claims, every `how` and `transfer`."""
-        claims = ((f"claims.{name}", getattr(work.claims, name)) for name in type(work.claims).model_fields)
-        shown = [("matrix.scope", work.matrix.scope), *claims]
-        for implementation in work.implementations:
-            shown += [(f"implementations[{implementation.legacy_id}]", item) for item in (implementation.how, implementation.transfer)]
-        return [(path, item) for path, item in shown if item is not None]
-
-    def blocks(self, implementation: schema.Implementation) -> str:
-        blocks = dict.fromkeys(item.block for item in implementation.assignments)  # a block assigned for two questions shows once
-        return "; ".join(self._blocks.get(block, block) for block in blocks)
-
-    def aspects(self, codes: list[str]) -> str:
-        return "; ".join(self._aspects.get(code, code) for code in codes)
-
-    def aspect_cells(self, *lists: list[str]) -> list[_Cell]:
-        """Return the cell of each code list, none for a project without aspect codes (its sheets have no aspect columns)."""
-        return [self.aspects(codes) for codes in lists] if self.coded else []
-
-    def columns(self, sheet: str) -> tuple[str, ...]:
-        """Return the columns of a sheet, the overview's from the project's choice, without the aspect columns when the project has no codes."""
-        if sheet == "overview":
-            return self.overview_columns()
-        return tuple(column for column in _COLUMNS[sheet] if self.coded or column not in _ASPECT_COLUMNS)
-
-    def overview_columns(self) -> tuple[str, ...]:
-        """Return the overview columns: the key, the project's `xlsx_columns` (the tier only with tiers), then `_OVERVIEW_TAIL`."""
-        settings = self.project.settings
-        chosen = ("label" if name == "citation" else name for name in settings.presentation.xlsx_columns if name != "tier" or settings.tiers)
-        return ("key", *chosen, *_OVERVIEW_TAIL)
-
-    def overview(self) -> list[_Row]:
-        columns, contributions = self.overview_columns(), schema.CONTRIBUTION_LABELS[self.project.settings.language]
-        rows: list[_Row] = []
-        ordered = [work for _, works in sorting.works_by_section(self.project) for work in works]  # the deck's order
-        for work in ordered:
-            key, metadata, classification, links = work.key, work.metadata, work.classification, work.links
-            doi, contribution = metadata.doi, classification.contribution
-            values: dict[str, _Cell] = {
-                "key": key,
-                "label": metadata.citation_label,
-                "title": self.title(work),
-                "year": metadata.year,
-                "tier": self._tiers.get(classification.tier, classification.tier) if classification.tier else None,
-                "cluster": self._clusters.get(classification.cluster, classification.cluster) if classification.cluster else None,
-                "method": classification.method,
-                "area": classification.area,
-                "contribution": contributions[contribution] if contribution else None,
-                "mechanism": slides.mechanism(work) or None,
-                "doi": _Link(doi, doi if doi.startswith("http") else f"https://doi.org/{doi}") if doi else None,
-                "pdf": self.pdf(metadata.pdf),
-                "code": _urls(links.code),
-                "weights": _urls(links.weights),
-                "implementations": len(work.implementations),
-                "unchecked": sum(1 for path, _ in self.shown(work) if checks.item_status(work, path) != "verified"),
-            }
-            rows.append((_origin(work), [values[column] for column in columns]))
-        return rows
-
-    def implementation_rows(self) -> list[_Row]:
-        return [
-            (
-                _origin(work, implementation),
-                [
-                    work.key,
-                    work.metadata.citation_label,
-                    implementation.legacy_id,
-                    implementation.name,
-                    self.blocks(implementation),
-                    *self.statement(implementation.how, work, implementation),
-                    *self.statement(implementation.transfer, work, implementation),
-                    *self.aspect_cells(implementation.aspects),
-                    implementation.how.locator.place,
-                    implementation.how.locator.page,
-                ],
-            )
-            for work, implementation in self.implementations()
-        ]
-
-    def tree(self) -> list[_Row]:
-        """Return a row per assignment under each guiding question and method group that holds its block, in taxonomy order."""
-        taxonomy, by_block = self.project.taxonomy, self.assignments()
-        questions = [(question.name, question.id) for question in taxonomy.guiding_questions] + [(self.words.none, None)]
-        placed = [
-            (question, group.name, block)
-            for question, question_id in questions
-            for group in taxonomy.method_groups
-            if (question_id in group.guides if question_id else not group.guides)
-            for block in taxonomy.building_blocks
-            if block.id in group.members  # the members only select blocks: their order and repetitions do not count
-        ]
-        grouped = {block for group in taxonomy.method_groups for block in group.members}
-        placed += [(self.words.none, self.words.no_group, block) for block in taxonomy.building_blocks if block.id not in grouped]
-        return [
-            (
-                _origin(work, implementation),
-                [
-                    question,
-                    group,
-                    block.name,
-                    work.metadata.citation_label,
-                    implementation.name,
-                    *self.statement(implementation.how, work, implementation),
-                ],
-            )
-            for question, group, block in placed
-            for work, implementation, _ in by_block.get(block.id, [])
-        ]
-
-    def comparison(self) -> list[_Row]:
-        by_block, questions = self.assignments(), {question.id: question.name for question in self.project.taxonomy.guiding_questions}
-        return [
-            (
-                _origin(work, implementation),
-                [
-                    block.name,
-                    work.metadata.citation_label,
-                    implementation.name,
-                    questions[assignment.question],
-                    *self.statement(implementation.how, work, implementation),
-                    *self.statement(implementation.transfer, work, implementation),
-                    *self.aspect_cells(implementation.aspects, implementation.transfer_aspects),
-                ],
-            )
-            for block in self.project.taxonomy.building_blocks
-            for work, implementation, assignment in by_block.get(block.id, [])
-        ]
-
-    def questions(self) -> list[_Row]:
-        """Return a row per implementation under its guiding question, then those without one that hold a question text.
-
-        Its guiding question is the one whose name its `question` equals, else (the question was reworded) that of its
-        first assignment. A text that is not the name of its group shows in the next column. Guiding questions that share
-        a name give one group, at the place of the first of them.
-        """
-        names = {question.id: question.name for question in self.project.taxonomy.guiding_questions}
-        known = dict.fromkeys(names.values())
-        rows: list[_Row] = []
-        for name in [*known, None]:
-            for work, implementation in self.implementations():
-                text, assigned = implementation.question, implementation.assignments[:1]
-                group = text if text in known else next((names[entry.question] for entry in assigned), None)
-                if group == name and (group is not None or text.strip()):
-                    rows.append(
-                        (
-                            _origin(work, implementation),
-                            [
-                                name or self.words.other,
-                                text if text != name and text.strip() else None,
-                                work.metadata.citation_label,
-                                implementation.name,
-                                self.blocks(implementation),
-                                *self.statement(implementation.how, work, implementation),
-                            ],
-                        ),
-                    )
-        return rows
-
-    def aspect_rows(self) -> list[_Row]:
-        return [
-            (
-                _origin(work, implementation),
-                [
-                    self.aspects(implementation.aspects),
-                    work.metadata.citation_label,
-                    implementation.name,
-                    implementation.how.locator.place,
-                    *self.statement(implementation.how, work, implementation),
-                ],
-            )
-            for work, implementation in self.implementations()
-            if implementation.aspects
-        ]
-
-
 def _text(value: str) -> str:
-    """Return the text without the characters XML 1.0 cannot hold; every cell text and link target passes here."""
+    """Return the text without the characters XML 1.0 cannot hold; every cell text, link target and sheet name passes here."""
     return _NOT_XML.sub("", value)
 
 
-def _paint(cell: "Cell", look: _Look, font: Font | None) -> None:
-    """Set the cell's font (None keeps the default) and the look's fill, if it has one."""
-    if font is not None:
-        cell.font = font
-    if look.fill is not None:
-        cell.fill = look.fill
+def _sheet_name(label: str, taken: set[str]) -> str:
+    """Return the label as a sheet name by Excel's rules and add it to the names `taken` (case-folded).
+
+    Forbidden characters become a space, apostrophes at the ends go, a name taken already gets a number, and the text
+    before the number is shortened to `_MAX_NAME` UTF-16 code units in all, back to its last whole word where it has
+    several; a label that leaves nothing gives «Matrix».
+    """
+    base = _NOT_NAME.sub(" ", _text(label)).strip(" '") or "Matrix"
+    for number in count(1):
+        suffix = f" ({number})" if number > 1 else ""
+        shortened = base.encode("utf-16-le")[: 2 * (_MAX_NAME - len(suffix))].decode("utf-16-le", "ignore")
+        if shortened != base and not base[len(shortened)].isspace():
+            shortened = shortened.rpartition(" ")[0] or shortened
+        name = shortened.rstrip(" '") + suffix
+        if name.casefold() not in taken:
+            break
+    taken.add(name.casefold())
+    return name
 
 
-def _fill(sheet: Worksheet, columns: tuple[str, ...], rows: list[_Row], words: _Words, look: _Look) -> int:
-    """Write the legend, header and rows in the look, style links and marked cells, and return the number of marked cells.
+def _linked(word: str, links: list[schema.Link]) -> _Styled | None:
+    """Return the word linked to the first of the links, or None without links."""
+    return _Styled(word, links[0].url) if links else None
+
+
+def _marked(work: schema.Work, path: str, text: str) -> _Cell:
+    """Return the text of the work's item at the path, marked unless the item is `verified`."""
+    return text if checks.item_status(work, path) == "verified" else _Styled(text, marked=True)
+
+
+def _statements(work: schema.Work) -> list[tuple[str, schema.Statement]]:
+    """Return the statement items the works sheet counts (module notes): scope, claims, every `how` and `transfer`."""
+    claims = ((f"claims.{name}", getattr(work.claims, name)) for name in type(work.claims).model_fields)
+    found = [("matrix.scope", work.matrix.scope), *claims]
+    for implementation in work.implementations:
+        found += [(f"implementations[{implementation.legacy_id}]", item) for item in (implementation.how, implementation.transfer)]
+    return [(path, item) for path, item in found if item is not None]
+
+
+class _View:
+    """The sheets of one project."""
+
+    def __init__(self, project: store.Project, pdf_paths: Mapping[str, str]) -> None:
+        self.project, self.pdf_paths = project, pdf_paths
+        settings, index = project.settings, 0 if project.settings.language == "de" else 1
+
+        def chosen(table: Mapping[str, tuple[str, str]]) -> dict[str, str]:
+            return {key: pair[index] for key, pair in table.items()}
+
+        self.names, self.about, self.words = chosen(_SHEET_NAMES), chosen(_ABOUT), chosen(_WORDS)
+        self.headers = {key: text.format(name=settings.aspects_label or self.words["aspects"]) for key, text in chosen(_HEADERS).items()}
+        self.tiers = {tier.key: (rank, tier.label) for rank, tier in enumerate(settings.tiers)}
+        self.works = [work for _, works in sorting.works_by_section(project) for work in works]  # the deck's order
+
+    def sheets(self) -> list[_Sheet]:
+        """Return the sheets in their order, without those that have no rows, and the legend last."""
+        taken = {name.casefold() for name in self.names.values()}
+        matrices = [self.matrix(matrix, taken) for matrix in self.project.settings.matrices]
+        built = [sheet for sheet in (*matrices, self.methods(), self.relations(), self.implementations()) if sheet is not None and sheet.rows]
+        built.insert(0, self.overview())
+        return [*built, self.legend(built)]
+
+    def used(self, columns: Iterable[str], rows: list[_Row]) -> dict[str, str]:
+        """Return the headers of the columns that hold a value in a row, of all columns of a sheet without rows."""
+        return {column: self.headers[column] for column in columns if not rows or any(row.cells.get(column) not in (None, "") for row in rows)}
+
+    def identity(self, work: schema.Work) -> dict[str, _Cell]:
+        """Return the cells every sheet shows of a work: citation, year, tier, method and key."""
+        metadata, tier = work.metadata, work.classification.tier
+        shown = self.tiers[tier][1] if tier in self.tiers else tier
+        return {"label": metadata.citation_label, "year": metadata.year, "tier": shown, "method": work.classification.method, "key": work.key}
+
+    def claim(self, work: schema.Work, name: str) -> _Cell:
+        statement = getattr(work.claims, name)
+        return None if statement is None else _marked(work, f"claims.{name}", statement.text)
+
+    def heading(self, name: str, works: int, column: str, level: int = 0) -> _Row:
+        """Return the row of an outline group: its name and number of works."""
+        return _Row(f"group {name}", {column: f"{name} \N{MIDDLE DOT} {works} {self.words['work' if works == 1 else 'works']}"}, level)
+
+    def pdf(self, pdf: schema.PdfFile | None) -> _Cell:
+        """Return the word linked to `../pdfs/<path below pdfs/>` (percent-encoded, `/` kept), the word alone without a filed file."""
+        if pdf is None:
+            return None
+        path = self.pdf_paths.get(pdf.name)
+        return self.headers["pdf"] if path is None else _Styled(self.headers["pdf"], f"../{common.paths.PDFS.as_posix()}/{quote(path, safe='/')}")
+
+    def overview(self) -> _Sheet:
+        """Return the works sheet: a row per work, the project's `xlsx_columns` first."""
+        settings = self.project.settings
+        clusters = {section.key: section.text for section in sorting.sections(self.project.taxonomy)}
+        contributions, not_found = schema.CONTRIBUTION_LABELS[settings.language], checks.BIBLIOGRAPHY_LABELS[settings.language]
+        rows = []
+        for work in self.works:
+            metadata, classification, links = work.metadata, work.classification, work.links
+            doi, title = metadata.doi, metadata.title
+            cells: dict[str, _Cell] = {
+                **self.identity(work),
+                "cluster": clusters[classification.cluster] if classification.cluster else None,
+                "area": classification.area,
+                "contribution": contributions[classification.contribution] if classification.contribution else None,
+                "mechanism": slides.mechanism(work),
+                "result": self.claim(work, "result"),
+                "limit": self.claim(work, "limit"),
+                "title": title if checks.bibliography_found(work) else _Styled(f"{title} [{not_found}]", marked=True),
+                "doi": _Styled(doi, doi if doi.startswith("http") else f"https://doi.org/{doi}") if doi else None,
+                "pdf": self.pdf(metadata.pdf),
+                "code": _linked(self.headers["code"], links.code),
+                "weights": _linked(self.headers["weights"], links.weights),
+                "implementations": len(work.implementations),
+                "unchecked": sum(checks.item_status(work, path) != "verified" for path, _ in _statements(work)),
+            }
+            rows.append(_Row(f"work {work.key}", cells))
+        columns = ("label" if name == "citation" else name for name in settings.presentation.xlsx_columns)
+        return _Sheet(self.names["works"], self.about["works"], self.used((*columns, *_WORK_COLUMNS), rows), rows, frozen=1, filtered=True)
+
+    def matrix(self, matrix: schema.MatrixSpec, taken: set[str]) -> _Sheet | None:
+        """Return the sheet of a matrix with the works that hold a code with a letter or digit in it, None without one."""
+        tints = {entry.code: entry.colour.light for entry in matrix.codes if entry.colour is not None}
+        rows = []
+        for work in self.works:
+            held = {column.key: code for column in matrix.columns if (code := work.matrix.cells.get(column.key))}
+            if not any(character.isalnum() for code in held.values() for character in code):
+                continue
+            cells = self.identity(work)
+            if work.matrix.scope is not None:
+                cells["scope"] = _marked(work, "matrix.scope", work.matrix.scope.text)
+            for key, code in held.items():
+                unconfirmed = checks.item_status(work, f"matrix.cells.{key}") != "verified"
+                tint = next((tints[part] for part in code.split("+") if part in tints), None)
+                cells[f"{_CODE}{key}"] = _Styled(code, marked=unconfirmed, tint=tint)
+            rows.append(_Row(f"work {work.key}", cells))
+        if not rows:
+            return None
+        before, after = self.used(_IDENTITY, rows), self.used(("scope", "key"), rows)
+        own = {name: column.label for column in matrix.columns if any((name := f"{_CODE}{column.key}") in row.cells for row in rows)}
+        title, omitted = _sheet_name(matrix.label, taken), len(self.works) - len(rows)
+        return _Sheet(title, self.about["matrix"], before | own | after, rows, len(before), filtered=True, omitted=omitted, codes=matrix.codes)
+
+    def methods(self) -> _Sheet | None:
+        """Return the outline of the works by family (`project_sorting.work_families`) and method, None when no work has either."""
+        words, labels = self.words, {item.code: item.label for item in self.project.taxonomy.method_families}
+        families = {work.key: sorting.work_families(self.project.taxonomy, work) for work in self.works}
+        tagged = any(families.values())
+        if not tagged and not any(work.classification.method for work in self.works):
+            return None
+        grouped: dict[tuple[str, str], dict[str, list[schema.Work]]] = {}  # by the family's label and heading, then by method
+        for work in sorted(self.works, key=self.rank):
+            named = [(labels[code], f"{code} \N{MIDDLE DOT} {labels[code]}") for code in families[work.key]]
+            for family in named or [(words["no_family"], words["no_family"])]:
+                grouped.setdefault(family, {}).setdefault(work.classification.method or words["no_method"], []).append(work)
+        rows, level = [], int(tagged)
+        for total, (_, heading), methods in sorted((-sum(map(len, methods.values())), family, methods) for family, methods in grouped.items()):
+            if tagged:
+                rows.append(self.heading(heading, -total, "label"))
+            for method, works in sorted(methods.items(), key=lambda item: (-len(item[1]), item[0])):
+                rows.append(self.heading(method, len(works), "label", level))
+                for work in works:
+                    own = {"method_short": work.classification.method_short, "mechanism": slides.mechanism(work)}
+                    rows.append(_Row(f"work {work.key}", {**self.identity(work), **own, "result": self.claim(work, "result")}, level + 1))
+        return _Sheet(self.names["methods"], self.about["methods"], self.used(_METHOD_COLUMNS, rows), rows)
+
+    def rank(self, work: schema.Work) -> tuple[int, str, str]:
+        """Return the place of a work by tier order, citation and key, a work without a tier last."""
+        tier = work.classification.tier
+        return self.tiers[tier][0] if tier in self.tiers else len(self.tiers), work.metadata.citation_label, work.key
+
+    def relations(self) -> _Sheet:
+        """Return the outline of the works others build on; a work counts once per target, in its strongest role (`_ROLES`)."""
+        works = self.project.works
+        users: dict[str, list[tuple[int, str, str, schema.Relation]]] = {}
+        for work in works.values():
+            strongest: dict[str, schema.Relation] = {}
+            for relation in sorted((item for item in work.relations if item.role in _ROLES), key=lambda item: _ROLES.index(item.role)):
+                if relation.target in works and relation.target != work.key:
+                    strongest.setdefault(relation.target, relation)
+            for target, relation in strongest.items():
+                users.setdefault(target, []).append((_ROLES.index(relation.role), work.metadata.citation_label, work.key, relation))
+        rows = []
+        for target, found in sorted(users.items(), key=lambda item: (-len(item[1]), works[item[0]].metadata.citation_label, item[0])):
+            named = (works[target].metadata.citation_label, works[target].classification.method_short)
+            rows.append(self.heading(" \N{MIDDLE DOT} ".join(filter(None, named)), len(found), "role"))
+            for _, _, key, relation in sorted(found, key=lambda item: item[:3]):
+                own = {"role": self.words[relation.role], "detail": _marked(works[key], f"relations[{relation.id}]", relation.detail)}
+                rows.append(_Row(f"work {key}", self.identity(works[key]) | own | {"page": relation.citing.page}, 1))
+        return _Sheet(self.names["relations"], self.about["relations"], self.used(_RELATION_COLUMNS, rows), rows)
+
+    def implementations(self) -> _Sheet:
+        """Return a row per assignment, ordered by question, group and block of the taxonomy, then year, citation and key.
+
+        An implementation without assignment has one row without group and block, its question the guiding question whose
+        name its text equals, else «(other)»; what the taxonomy does not place comes last.
+        """
+        taxonomy, statuses = self.project.taxonomy, checks.STATUS_LABELS[self.project.settings.language]
+        questions, groups, aspects = taxonomy.guiding_questions, taxonomy.method_groups, {item.code: item.label for item in taxonomy.aspects}
+        blocks = {block.id: place for place, block in enumerate(taxonomy.building_blocks)}
+        placed: list[tuple[tuple[int, list[int], int, bool, int, str, str], _Row]] = []
+        for work in self.works:
+            for item in work.implementations:
+                path, locator = f"implementations[{item.legacy_id}]", item.how.locator
+                shared: dict[str, _Cell] = {
+                    **self.identity(work),
+                    "name": item.name,
+                    "how": _marked(work, path, item.how.text),
+                    "transfer": None if item.transfer is None else _marked(work, path, item.transfer.text),
+                    "aspects": "; ".join(aspects[code] for code in item.aspects),
+                    "transfer_aspects": "; ".join(aspects[code] for code in item.transfer_aspects),
+                    "place": locator.place,
+                    "page": locator.page,
+                    "status": statuses[checks.item_status(work, path)],
+                    "impl_id": item.legacy_id,
+                }
+                for assigned in item.assignments or (None,):
+                    asked = (entry.id == assigned.question if assigned else entry.name == item.question for entry in questions)
+                    question = next((place for place, found in enumerate(asked) if found), len(questions))
+                    block = blocks[assigned.block] if assigned else len(blocks)
+                    held = [place for place, group in enumerate(groups) if assigned and assigned.block in group.members]
+                    cells = shared | {
+                        "question": questions[question].name if question < len(questions) else self.words["other"],
+                        "group": "; ".join(groups[place].name for place in held),
+                        "block": taxonomy.building_blocks[block].name if assigned else None,
+                    }
+                    year = work.metadata.year
+                    order = (question, held or [len(groups)], block, year is None, year or 0, work.metadata.citation_label, work.key)
+                    placed.append((order, _Row(f"work {work.key}, implementation {item.legacy_id}", cells)))
+        rows = [row for _, row in sorted(placed, key=lambda item: item[0])]
+        name = "implementations"
+        return _Sheet(self.names[name], self.about[name], self.used(_IMPLEMENTATION_COLUMNS, rows), rows, filtered=True)
+
+    def legend(self, built: list[_Sheet]) -> _Sheet:
+        """Return the legend: a line per sheet, the codes of the matrices with meaning and tint, the marking and where the quotes stand."""
+        rows = [
+            _Row(f"sheet {sheet.title}", {"sheet": sheet.title, "about": sheet.about, "rows": len(sheet.rows), "omitted": sheet.omitted})
+            for sheet in built
+        ]
+        for sheet in built:
+            for entry in sheet.codes:
+                code = _Styled(entry.code, tint=entry.colour.light if entry.colour else None)
+                rows.append(_Row(f"code {entry.code} of {sheet.title}", {"sheet": sheet.title, "symbol": code, "about": entry.meaning}))
+        rows += [_Row(name, {"about": self.words[name]}) for name in ("marking", "evidence")]
+        headers = self.used(_LEGEND_COLUMNS, rows)
+        return _Sheet(self.names["legend"], "", headers, rows)
+
+
+def _pale(colour: str) -> str:
+    """Return the colour `#rrggbb` mixed with white (`_SHARE` of it) as `RRGGBB`, a fill black text reads on."""
+    return "".join(f"{round(255 - (255 - int(colour[start : start + 2], 16)) * _SHARE):02X}" for start in (1, 3, 5))
+
+
+def _write(cell: "Cell", value: _Cell, origin: str, sheet: str) -> None:
+    """Write a value with its link, marking or fill, every text as a string; an empty text leaves the cell empty.
 
     Raises
     ------
     ValueError
-        If a text is longer than an Excel cell holds; the message names the sheet, the cell and the row's work or implementation.
+        If the text is longer than an Excel cell holds; the message names the sheet, the cell and what its row shows.
 
     """
-    _paint(cast("Cell", sheet.cell(1, 1, _text(words.legend))), look, look.mark)
-    for index, column in enumerate(columns, start=1):
-        header = cast("Cell", sheet.cell(2, index, words.headers[column]))
-        header.data_type = "s"  # a header holding the project's name for its aspects stays a string, as the cells below
-        _paint(header, look, look.header)
-        sheet.column_dimensions[get_column_letter(index)].width = _WIDTHS.get(column, _DEFAULT_WIDTH)
-        if look.fill is not None and index > 1:  # the legend row filled across the table, under the legend's overflow
-            _paint(cast("Cell", sheet.cell(1, index)), look, None)
-    marked = 0
-    for number, (origin, row) in enumerate(rows, start=_FIRST_ROW):
-        for index, value in enumerate(row, start=1):
-            cell = cast("Cell", sheet.cell(number, index))  # a fresh sheet has no merged cells
-            shown = value.text if isinstance(value, _Link | _Marked) else value
-            if isinstance(shown, str) and (size := len(_text(shown).encode("utf-16-le")) // 2) > _MAX_TEXT:
-                msg = f"sheet {sheet.title!r}, cell {cell.coordinate} ({origin}): {size} UTF-16 code units exceed the {_MAX_TEXT} of an Excel cell"
-                raise ValueError(msg)
-            font = look.plain
-            match value:
-                case None:
-                    pass
-                case _Link(text, target):
-                    cell.value, cell.hyperlink, font = _text(text), _text(target), look.link
-                case _Marked(text):
-                    cell.value, font = _text(text), look.mark
-                    marked += 1
-                case _:
-                    cell.value = _text(value) if isinstance(value, str) else value
-            _paint(cell, look, font)
-            if isinstance(cell.value, str):  # a text that starts with "=" or reads "#N/A" stays a string, no formula or error value
-                cell.data_type = "s"
-    sheet.freeze_panes = f"A{_FIRST_ROW}"
-    return marked
+    styled = value if isinstance(value, _Styled) else None
+    shown = value.text if isinstance(value, _Styled) else value
+    if isinstance(shown, str):
+        shown = _text(shown) or None
+        if shown and (size := len(shown.encode("utf-16-le")) // 2) > _MAX_TEXT:
+            msg = f"sheet {sheet!r}, cell {cell.coordinate} ({origin}): {size} UTF-16 code units exceed the {_MAX_TEXT} of an Excel cell"
+            raise ValueError(msg)
+    cell.value = shown
+    if isinstance(shown, str):  # a text that starts with "=" or reads "#N/A" stays a string, no formula or error value
+        cell.data_type = "s"
+    if styled and styled.link:
+        cell.hyperlink, cell.font = _text(styled.link), _LINK
+    elif styled and styled.tint:
+        cell.fill = PatternFill("solid", fgColor=_pale(styled.tint))
+        cell.font = Font(name=_FACE, size=11, italic=styled.marked, color="000000")
+    elif styled and styled.marked:
+        cell.font = _MARK
+
+
+def _fill(sheet: Worksheet, content: _Sheet) -> None:
+    """Write the header and rows with widths, alignment, frozen panes and the autofilter or the collapsed outline."""
+    rows = content.rows
+    for index, (column, header) in enumerate(content.headers.items(), start=1):
+        coded = column.startswith(_CODE)
+        width, wrapped = _CODE_WIDTH if coded else _WIDTHS.get(column, _DEFAULT_WIDTH)
+        sheet.column_dimensions[get_column_letter(index)].width = width
+        across = "center" if coded else None
+        head = cast("Cell", sheet.cell(1, index))  # a fresh sheet has no merged cells
+        _write(head, header, "header", content.title)
+        head.font, head.alignment = _HEADER, Alignment(horizontal=across, vertical="top", wrap_text=coded)
+        plain = Alignment(horizontal=across, vertical="top", wrap_text=wrapped and not coded)
+        for number, row in enumerate(rows, start=2):
+            cell = cast("Cell", sheet.cell(number, index))
+            _write(cell, row.cells.get(column), row.origin, content.title)
+            indented = index == 1 and row.level > 0
+            cell.alignment = Alignment(horizontal="left", vertical="top", indent=row.level) if indented else plain
+    sheet.freeze_panes = f"{get_column_letter(content.frozen + 1)}2"
+    if content.filtered:
+        sheet.auto_filter.ref = f"A1:{get_column_letter(len(content.headers))}{len(rows) + 1}"
+    if deepest := max((row.level for row in rows), default=0):
+        sheet.sheet_properties.outlinePr = Outline(summaryBelow=False)
+        sheet.sheet_format.outlineLevelRow = deepest  # Excel draws the outline margin by it
+        for number, row in enumerate(rows, start=2):
+            sheet.row_dimensions[number].outlineLevel, sheet.row_dimensions[number].hidden = row.level, row.level > 0
+        for number, (row, following) in enumerate(pairwise(rows), start=2):
+            sheet.row_dimensions[number].collapsed = following.level > row.level
 
 
 def _serialize(workbook: Workbook) -> bytes:
@@ -573,7 +611,7 @@ def _serialize(workbook: Workbook) -> bytes:
     return common.files.fix_zip_times(buffer.getvalue())
 
 
-def build_xlsx(project: store.Project, pdf_paths: Mapping[str, str], *, dark: bool) -> tuple[bytes, XlsxSummary]:
+def build_xlsx(project: store.Project, pdf_paths: Mapping[str, str]) -> tuple[bytes, XlsxSummary]:
     """Build the workbook of a loaded project and return its xlsx bytes with the summary.
 
     Parameters
@@ -583,20 +621,17 @@ def build_xlsx(project: store.Project, pdf_paths: Mapping[str, str], *, dark: bo
     pdf_paths : Mapping[str, str]
         Each filed PDF's path below `pdfs/` by its name (`project_pdfs.pdf_files`); the PDF links
         `../pdfs/<path>`, the path percent-encoded with `/` kept, reach the PDFs from the project's `outputs/`.
-    dark : bool
-        Whether every table cell gets a dark fill with light text, links and markings; else Excel's look.
 
     Returns
     -------
     tuple[bytes, XlsxSummary]
-        The workbook's bytes; data rows per sheet, the number of marked cells, the counts of the `unverified` and
+        The workbook's bytes; rows per sheet, the number of marked cells, the counts of the `unverified` and
         `missing` items behind the workbook's statements (`XlsxSummary`) and the works whose bibliography was not found.
 
     Raises
     ------
     ValueError
-        If a text is longer than an Excel cell holds (the message names the sheet, the cell and the work or
-        implementation of its row).
+        If a text is longer than an Excel cell holds (the message names the sheet, the cell and what its row shows).
     common.locks.LockError
         If the process's temporary folder, where openpyxl stages each sheet, lies inside a project folder (checked
         first, before any sheet is built).
@@ -604,26 +639,17 @@ def build_xlsx(project: store.Project, pdf_paths: Mapping[str, str], *, dark: bo
     """
     common.locks.temporary_folder()
     project = checks.shown_project(project)
-    view = _View(project, pdf_paths)
-    words = view.words
-    sheets = {
-        "overview": view.overview(),
-        "implementations": view.implementation_rows(),
-        "tree": view.tree(),
-        "comparison": view.comparison(),
-        "questions": view.questions(),
-        "aspects": view.aspect_rows(),
-    }
-    built = [name for name in _SHEETS if name == "overview" or sheets[name]]  # the overview always stays, so a workbook has a sheet
+    sheets = _View(project, pdf_paths).sheets()
     workbook = Workbook()
     if workbook.active is not None:
         workbook.remove(workbook.active)
     workbook.properties.created = workbook.properties.modified = _FIXED_TIME
-    marked = 0
-    for name in built:
-        marked += _fill(workbook.create_sheet(words.sheets[name]), view.columns(name), sheets[name], words, _DARK if dark else _LIGHT)
-    rows = MappingProxyType({words.sheets[name]: len(sheets[name]) for name in built})
+    for sheet in sheets:
+        _fill(workbook.create_sheet(sheet.title), sheet)
+    shown = (row.cells.get(column) for sheet in sheets for row in sheet.rows for column in sheet.headers)
+    marked = sum(isinstance(cell, _Styled) and cell.marked for cell in shown)
     works = project.works.values()
-    statuses = Counter(checks.item_status(work, path) for work in works for path in dict.fromkeys(path for path, _ in view.shown(work)))
+    statuses = Counter(checks.item_status(work, path) for work in works for path in dict.fromkeys(path for path, _ in _statements(work)))
     not_found = tuple(work.key for work in works if not checks.bibliography_found(work))
+    rows = MappingProxyType({sheet.title: len(sheet.rows) for sheet in sheets})
     return _serialize(workbook), XlsxSummary(rows, marked, statuses["unverified"], statuses["missing"], not_found)

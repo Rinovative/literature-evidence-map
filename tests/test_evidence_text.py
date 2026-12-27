@@ -10,7 +10,8 @@ Responsibilities:
     folder inside a project folder (also through a symbolic link), refused by load and recovery before any file is read
     or written
   - Check the usable-text rule at its boundaries: a text layer with just over `GARBLED_SHARE` long tokens is garbled,
-    one at the share is not, a blank one is unusable and an OCR entry is never garbled
+    one at the share is not, a long line of a script without word spaces is not, one with just over `UNMAPPED_SHARE`
+    of glyphs without a letter is; a blank one is unusable and an OCR entry is never garbled
   - Check the separator-font repair: the exact repaired page of separators that each come right after a hidden NUL and
     of a character above the Basic Multilingual Plane before one, only the letters of the separator font changed, a
     page without one equal to its text range, and near misses refused (two letters, 19 letters, an uppercase letter,
@@ -401,6 +402,12 @@ def test_a_text_layer_is_usable_unless_blank_or_garbled_and_an_ocr_entry_never_g
     assert text.usable_pages(_layer(at)) == at
     assert text.usable_pages(_layer((" ", "\n"))) == ()
     assert text.usable_pages(_layer(above, ocr.EXTRACTOR)) == above
+    unspaced = ("\u7c92\u5b50\u306e\u904b\u52d5" * 8,)  # one long line of a script without word spaces
+    assert text.usable_pages(_layer(unspaced)) == unspaced
+    assert text.usable_pages(_layer(("\u7c92\u5b50" + long,))) == ()  # joined words behind such letters still count
+    unmapped, rest = "\ue001" * 15 + " " + "\ufffd" * 15, " ".join(["a" * 23] * 3)  # 30 glyphs without a letter, 69 letters
+    assert text.usable_pages(_layer((unmapped, rest))) == ()
+    assert text.usable_pages(_layer((unmapped, rest + "a"))) == (unmapped, rest + "a")  # at the share
 
 
 def test_a_garbled_text_layer_is_recovered_and_its_ocr_entry_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

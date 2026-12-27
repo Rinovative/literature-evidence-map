@@ -11,14 +11,15 @@ Responsibilities:
   - List those evidence items once (`evidence_items`), which the check report also draws its open lists and quotes from
   - Name the works whose bibliography was not found (`outputs_checks.bibliography_found`), whose stored classification
     the project would refuse (`project_store.classification_problems`) and, only when the project's outputs name `pptx`,
-    the core works without slide texts (`outputs_slides.has_texts`, the deck's own test)
+    the works with a detail slide (`outputs_slides.has_texts`, the deck's own test), a choice that is no gap
   - Name what the project lacks (`project_hints`, one `Hint` per gap, in a fixed order): works without a building block,
     blocks without a work, method groups none of whose blocks (those of their subgroups included) a work uses, guiding
     questions no implementation is assigned to, clusters and sub-themes without a work, keywords no work carries,
-    methods in use without a family, blocks and leaf clusters of more than `LARGE_GROUP` works, topic clusters with works
-    but none of the first tier, a tier that repeats the area, works without a link to another work, a project without any
-    code or weights link, and statements that name a number none of their quotes holds (`evidence.numbers`); a hint
-    is absent when it has nothing to name
+    methods, areas, method families, matrix codes and aspects that no work uses, methods in use without a family,
+    blocks and leaf clusters of more than `LARGE_GROUP` works, topic clusters with works but none of the first tier, a
+    tier that repeats the area, works without a link to another work, a project without any code or weights link, and
+    statements that name a number none of their quotes holds (`evidence.numbers`); a hint is absent when it has
+    nothing to name
   - Count the candidates and those a work holds (`project_candidates.holders`), and the PDFs in `inbox/` and `records/fetched/`
     whose bytes no work's record holds (by sha256), the PDFs an import would still take; both read every work, an
     excluded one included, since it stays in the project; and the other files there, which an import skips
@@ -61,6 +62,7 @@ HintName = Literal[
     "questions_without_implementation",
     "clusters_without_work",
     "keywords_without_work",
+    "entries_without_work",
     "methods_without_family",
     "blocks_over_limit",
     "clusters_over_limit",
@@ -92,7 +94,7 @@ class Hint:
 class ProjectStatus:
     """Counts of a valid project; the key tuples are in project order, `candidates` None without a ledger.
 
-    `without_slide_texts` is None when the project's outputs do not name `pptx`, which is the only output that needs them.
+    `detail_slides` counts the works with a detail slide, None when the project's outputs do not name `pptx`.
     `other_files` names only the import folders with files that are no PDF. Each `per_...` is empty when the project has no
     such list: works per tier, per cluster and sub-theme (the main cluster; a cluster includes its sub-themes) and per
     guiding question (0 included), relations per role that occurs.
@@ -105,7 +107,7 @@ class ProjectStatus:
     evidence: Mapping[str, int]
     not_found: tuple[str, ...]
     refused_classifications: Mapping[str, tuple[str, ...]]
-    without_slide_texts: tuple[str, ...] | None
+    detail_slides: int | None
     candidates: tuple[int, int] | None
     waiting: Mapping[str, int]
     other_files: Mapping[str, int]
@@ -179,6 +181,35 @@ def _unused_groups(groups: Sequence[schema.MethodGroup], used: Collection[str]) 
         return any(block in used for block in group.members) or any(holds(by_id[child]) for child in group.children)
 
     return [group.name for group in groups if not holds(group)]
+
+
+def _unused_entries(project: store.Project, works: Sequence[schema.Work]) -> list[str]:
+    """Return `<list>: <entry>` for each method, area, method family, matrix code and aspect (in this order) that no work uses.
+
+    A family is used through a work's `method_tags` or the family of its method, a code through a cell of its own
+    matrix, whose label is named with it (joined codes count for each), an aspect through an implementation's `aspects`
+    or `transfer_aspects`. A retired method or area and a code without letter or digit (one for "open" or "not
+    applicable") are never named.
+    """
+    taxonomy, methods = project.taxonomy, {name for work in works if (name := work.classification.method)}
+    family_of = {entry.name: entry.family for entry in taxonomy.methods}
+    families = {tag for work in works for tag in work.classification.method_tags} | {family_of.get(name) for name in methods}
+    codes = {(column, code) for work in works for column, cell in work.matrix.cells.items() for code in (cell or "").split("+")}
+    aspects = {name for work in works for item in work.implementations for name in (*item.aspects, *item.transfer_aspects)}
+    unused = [
+        f"{code.code} ({matrix.label})"
+        for matrix in project.settings.matrices
+        for code in matrix.codes
+        if any(char.isalnum() for char in code.code) and not any((column.key, code.code) in codes for column in matrix.columns)
+    ]
+    lists: tuple[tuple[str, list[str], Collection[str | None]], ...] = (
+        ("method", [entry.name for entry in taxonomy.methods if not entry.retired], methods),
+        ("area", [entry.name for entry in taxonomy.areas if not entry.retired], {work.classification.area for work in works}),
+        ("family", [entry.code for entry in taxonomy.method_families], families),
+        ("code", unused, ()),
+        ("aspect", [entry.code for entry in taxonomy.aspects], aspects),
+    )
+    return [f"{kind}: {name}" for kind, listed, used in lists for name in dict.fromkeys(listed) if name not in used]
 
 
 def _cluster_hints(project: store.Project, works: Sequence[schema.Work]) -> tuple[list[str], list[str], list[str]]:
@@ -271,6 +302,7 @@ def project_hints(project: store.Project) -> tuple[Hint, ...]:
         named("questions_without_implementation", [name for name, count in _per_question(taxonomy, works) if not count]),
         named("clusters_without_work", empty_clusters),
         named("keywords_without_work", list(dict.fromkeys(term for group in taxonomy.keywords for term in group.terms if term not in carried))),
+        named("entries_without_work", _unused_entries(shown, works)),
         named(
             "methods_without_family",
             [entry.name for entry in taxonomy.methods if entry.name in methods and not entry.family] if taxonomy.method_families else [],
@@ -328,9 +360,7 @@ def project_status(folder: Path, *, project: store.Project | None = None) -> Pro
         evidence=MappingProxyType({status: evidence[status] for status in get_args(checks.Status)}),
         not_found=tuple(work.key for work in works if not checks.bibliography_found(work)),
         refused_classifications=MappingProxyType(refused),
-        without_slide_texts=tuple(work.key for work in works if work.classification.core and not slides.has_texts(work))
-        if "pptx" in project.settings.outputs
-        else None,
+        detail_slides=sum(slides.has_texts(work) for work in works) if "pptx" in project.settings.outputs else None,
         candidates=ledger,
         waiting=MappingProxyType(waiting),
         other_files=MappingProxyType(other_files),

@@ -373,7 +373,7 @@ function resourceTags(r){
 }
 const entities=D.papers.concat(D.resources.map(r=>({
  id:r.id,title:r.description,shortMethod:r.resource,method:r.resource,
- tags:resourceTags(r),core:false,year:Number(r.year)||0,pdf:null,web:r.links[0]?.url||'',
+ tags:resourceTags(r),core:false,year:Number(r.year)||0,pdf:null,
  cite:[resourceTypes[r.kind].single,r.provider,r.year].filter(Boolean).join(' · ')
 })));
 const resourceEdges=[];
@@ -413,6 +413,7 @@ function resourceIcon(k){
 
 const papers=Object.fromEntries(entities.map(p=>[p.id,p])),ideas=Object.fromEntries(D.ideas.map(i=>[i.id,i]));
 const methodNames=D.methodNames;
+const methodChoice=tag=>{const name=methodNames[tag].split(' (')[0];return (' '+name+' ').toLowerCase().includes(' '+tag.toLowerCase()+' ')?name:tag+' · '+name}; // a code with its name, the name alone where the code is a word of it
 const paperTags=id=>papers[id]?papers[id].tags:[];
 // Keep the three most recent bibliographic years separate. Adjacent older
 // cohorts are grouped, retaining a single consistent light-to-dark sequence.
@@ -508,7 +509,7 @@ for(const [id,rows] of Object.entries(D.comparisons)){
  }byItem.set(id,keys);
 }
 const own=new Map(D.papers.map(p=>[p.id,D.ideas.filter(i=>i.paperId===p.id).map(i=>i.id)]));
-const rawEdges=D.edges.map((e,j)=>({id:'L'+j,a:e.to,b:e.f,t:literatureType(e.t),evidenceRole:e.t,pg:e.pg,d:e.d,item:e.item,citing:e.to,cited:e.f,citingAnchor:e.citingAnchor,sourceAnchor:e.sourceAnchor}));
+const rawEdges=D.edges.map((e,j)=>({id:'L'+j,a:e.to,b:e.f,t:literatureType(e.t),evidenceRole:e.t,pg:e.pg,d:e.d,item:e.item,citing:e.to,cited:e.f,citingAnchor:e.citingAnchor}));
 const pairKey=(a,b)=>a+'-'+b;
 const literaturePairs=new Map(rawEdges.map(e=>[pairKey(e.a,e.b),{base:e,transfers:[]}]));
 for(const [index,other] of D.additionalPaperRoles.entries()){
@@ -531,7 +532,7 @@ function visiblePaperRelation(pair,selectedTypes=S.types){
 const inherit=D.inheritance.map((e,j)=>{
  const f=ideas[e.fromIdea],t=ideas[e.toIdea];
  const citing=e.citing||t.paperId,cited=e.cited||f.paperId;
- const result={id:'H'+j,a:citing,b:cited,t:'extends',evidenceRole:'inherit',citing,cited,pg:e.page,d:e.detail,item:e.item,fromIdea:f?.id,toIdea:t?.id,fromLabel:e.fromLabel||f?.name,toLabel:e.toLabel||t?.name,citingAnchor:{pg:e.page,label:e.citingLabel||''},sourceAnchor:{pg:e.sourcePage||null,label:e.sourceLabel||''}};
+ const result={id:'H'+j,a:citing,b:cited,t:'extends',evidenceRole:'inherit',citing,cited,pg:e.page,d:e.detail,item:e.item,fromIdea:f?.id,toIdea:t?.id,fromLabel:e.fromLabel||f?.name,toLabel:e.toLabel||t?.name,citingAnchor:{pg:e.page,label:e.citingLabel||''}};
  const key=pairKey(result.a,result.b);
  if(!literaturePairs.has(key))literaturePairs.set(key,{base:null,transfers:[]});
  literaturePairs.get(key).transfers.push(result);
@@ -596,9 +597,9 @@ function componentParents(id){
  return '<details class="methodComparison"><summary>Einordnung an konkreten Beispielen</summary>'+examples.map(e=>{
   const unique=new Map();
   for(const key of e.evidence){
-   const i=ideas[key],p=papers[i.paperId];
-   const url=p.pdf?p.pdf+(i.paperPage?'#page='+i.paperPage:''):p.web;
-   if(url)unique.set(url,ref(url,p.cite+(p.pdf&&i.paperPage?' · PDF · Seite '+i.paperPage:'')));
+   const i=ideas[key],p=papers[i.paperId];if(!p.pdf)continue;
+   const url=p.pdf+(i.paperPage?'#page='+i.paperPage:'');
+   unique.set(url,ref(url,p.cite+(i.paperPage?' · PDF · Seite '+i.paperPage:'')));
   }
   return '<p>'+esc(e.d)+' '+[...unique.values()].join(' · ')+'</p>';
  }).join('')+'</details>';
@@ -778,7 +779,7 @@ function initPaperFacets(){
  $('#keywordChoices').innerHTML=offered.map(([name,words])=>'<fieldset><legend>'+esc(name)+'</legend>'+termOptions(words)+'</fieldset>').join('');
  // The same holds for the methods and the availability choices; the note speaks of public links only.
  $('#tagDrop').hidden=!methodMenu.options.size;
- $('#tags .tagList').innerHTML=[...methodMenu.options].map(tag=>'<label title="'+esc(methodNames[tag])+'"><input type="checkbox" value="'+esc(tag)+'"><span>'+esc(tag)+' (<span class="tagCount"></span>)</span></label>').join('');
+ $('#tags .tagList').innerHTML=[...methodMenu.options].map(tag=>'<label title="'+esc(methodNames[tag])+'"><input type="checkbox" value="'+esc(tag)+'"><span>'+esc(methodChoice(tag))+' (<span class="tagCount"></span>)</span></label>').join('');
  for(const input of $('#availabilityChoices').querySelectorAll('input'))if(!availabilityMenu.options.has(input.value))input.closest('label').remove();
  $('#availabilityDrop').hidden=!availabilityMenu.options.size;
  $('#availabilityDrop .facetNote').hidden=!$('#availabilityChoices').querySelector('input:not([value=noPdf])');
@@ -1263,19 +1264,16 @@ function btn(label,cmd,id,cls=''){return '<button class="'+cls+'" data-cmd="'+cm
 function nodeButton(id){if(resourceById[id])return btn(longName(id),'resource',id,'byAuthor');return btn(longName(id),papers[id]?'paper':topics.has(id)?'topic':'approach',id,'byAuthor')}
 function paperLocation(p,anchor,role,way){
  const hasFile=Boolean(p.pdf),page=hasFile&&anchor&&Number.isInteger(anchor.pg)&&anchor.pg>0?anchor.pg:null;
- const url=hasFile?p.pdf+(page?'#page='+page:''):p.web;
- const where=page?'PDF · Seite '+page:(hasFile?'PDF':'Publikationsseite');
+ const link=hasFile?ref(p.pdf+(page?'#page='+page:''),p.cite+' · '+(page?'PDF · Seite '+page:'PDF')):'';
  const description=anchor&&anchor.label||(!hasFile?'Volltext über den Verlag':(way==='from'?'Keine gesicherte Textstelle im Haupttext':'Keine spezifische Originalstelle zugeordnet'));
- return '<div class="paperLocation" data-side="'+way+'"><span class="locRole">'+esc(role)+'</span>'+ref(url,p.cite+' · '+where)+'<span class="locLabel">'+esc(description)+'</span></div>';
+ return '<div class="paperLocation" data-side="'+way+'"><span class="locRole">'+esc(role)+'</span>'+link+'<span class="locLabel">'+esc(description)+'</span></div>';
 }
 function dualSources(e){
- return '<div class="dualSources">'+paperLocation(papers[e.a],e.citingAnchor,'Bezugnehmende Arbeit','from')+paperLocation(papers[e.b],e.sourceAnchor,e.evidenceRole==='inherit'?'Vorlage des Bausteins':'Bezugsarbeit','to')+'</div>';
+ return '<div class="dualSources">'+paperLocation(papers[e.a],e.citingAnchor,'Bezugnehmende Arbeit','from')+paperLocation(papers[e.b],null,e.evidenceRole==='inherit'?'Vorlage des Bausteins':'Bezugsarbeit','to')+'</div>';
 }
 function originalNote(i){
- const p=papers[i.paperId],m=/PDF-S\.\s*(\d+)/i.exec(i.paperSpot||''),pg=m?Number(m[1]):Number(i.paperPage)||null;
- if(i.target.kind==='pdf'&&pg)return ref(i.target.url.split('#')[0]+'#page='+pg,'PDF · Seite '+pg);
- const resource=ref(i.target.url,i.target.label||'Originalquelle');
- return pg&&p.pdf?resource+' '+ref(p.pdf+'#page='+pg,'Begleitpaper · PDF · Seite '+pg):resource;
+ const m=/PDF-S\.\s*(\d+)/i.exec(i.paperSpot||''),pg=m?Number(m[1]):Number(i.paperPage)||null;
+ return i.target.kind==='pdf'&&pg?ref(i.target.url+'#page='+pg,'PDF · Seite '+pg):ref(i.target.url,i.target.label);
 }
 function variantRow(i,active){
  const p=papers[i.paperId];
@@ -1313,9 +1311,9 @@ function resourceInfo(r){
 function resourceEvidence(e){
  const p=papers[e.workId],r=resourceById[e.resourceId];
  const rows=e.references.map(note=>{
-  const pg=Number(note.pg),anchor=p.pdf&&Number.isInteger(pg)&&pg>0?p.pdf+'#page='+pg:p.pdf||p.web;
-  const caption=p.pdf?(pg>0?'Publikation · PDF · Seite '+pg:'Publikation · PDF'):'Publikationsseite';
-  const url=/^https?:\/\//i.test(note.origin||'')&&note.origin!==p.web&&!r.links.some(l=>l.url===note.origin)?note.origin:'';
+  const pg=Number(note.pg),anchor=p.pdf&&Number.isInteger(pg)&&pg>0?p.pdf+'#page='+pg:p.pdf;
+  const caption=pg>0?'Publikation · PDF · Seite '+pg:'Publikation · PDF';
+  const url=/^https?:\/\//i.test(note.origin||'')&&!r.links.some(l=>l.url===note.origin)?note.origin:'';
   return '<div class="resourceEvidenceText">'+(note.detail?'<p>'+esc(note.detail)+'</p>':'')+checkProof(note)+
    '<div class="paperAccess">'+ref(anchor,caption)+(url?' '+ref(url,'Quellenbeleg'):'')+'</div></div>';
  }).join('');
@@ -1326,7 +1324,7 @@ function paperInfo(p){
  if(resourceById[p.id])return resourceInfo(resourceById[p.id]);
  const info=D.paperLabels[p.id],access=D.availability[p.id];
  const resources=[...new Set(resourceEdges.filter(e=>e.workId===p.id).map(e=>resourceById[e.resourceId]))];
- const own=[{label:'PDF',url:p.pdf},{label:'Publikationsseite',url:p.web},...['code','weights'].flatMap(kind=>access[kind].map(l=>({kind,...l})))];
+ const own=[{label:'PDF',url:p.pdf},...['code','weights'].flatMap(kind=>access[kind].map(l=>({kind,...l})))];
  const [primary,...shelf]=cardLinks([own,...resources.map(r=>r.links),GRAPH.webAccess[p.id]||[]]),extra=shelf.pop();
  return '<section class="infobox"><h2>'+esc(info.title)+'</h2><p class="paperCitation">'+esc(p.cite)+' · '+esc(p.title)+dateLabel(p)+'</p>'+
   (primary?'<div class="links primaryAccess" aria-label="Zugänge zur Arbeit">'+primary+'</div>':'')+
@@ -1360,8 +1358,7 @@ function dateLabel(p){
 function componentUseRow(edge,showAuthor=false){
  const p=papers[edge.a],who=showAuthor?btn(p.cite,'paper',p.id,'byAuthor'):'';
  return edge.sources.map(use=>{
-  const url=p.pdf&&use.pg?p.pdf+'#page='+use.pg:p.pdf||p.web;
-  const caption=p.pdf?(use.pg?'PDF · Seite '+use.pg:'PDF'):'Publikationsseite';
+  const url=p.pdf&&use.pg?p.pdf+'#page='+use.pg:p.pdf,caption=use.pg?'PDF · Seite '+use.pg:'PDF';
   return '<div class="useRow"><div>'+who+'<span class="useRole">Methodisch verwendet</span></div><div>'+esc(use.how)+'<div class="muted">'+esc(use.label)+'</div>'+checkProof(use)+'</div><div>'+ref(url,caption)+'</div></div>';
  }).join('');
 }
@@ -1404,9 +1401,9 @@ function workPassage(paper,entry){
  // of the passage and can differ from the older, general paperPage anchor.
  const locator=v&&v.target.kind==='pdf'?/^PDF-S\.\s*(\d+)([–-]\d+)?(?:\s*·\s*)?/.exec(citation):null;
  const note=locator?citation.slice(locator[0].length):citation;
- const url=u&&(paper.pdf&&u.pg?paper.pdf+'#page='+u.pg:paper.pdf||paper.web);
- const links=locator?ref(v.target.url.split('#')[0]+'#page='+locator[1],'PDF · Seite '+locator[1]+(locator[2]||'')):
-  v?originalNote(v):ref(url,paper.pdf?(u.pg?'PDF · Seite '+u.pg:'PDF'):'Publikationsseite');
+ const url=u&&(paper.pdf&&u.pg?paper.pdf+'#page='+u.pg:paper.pdf);
+ const links=locator?ref(v.target.url+'#page='+locator[1],'PDF · Seite '+locator[1]+(locator[2]||'')):
+  v?originalNote(v):ref(url,u.pg?'PDF · Seite '+u.pg:'PDF');
  return '<div class="workPassage"'+(v?' data-work-variant="'+esc(v.id)+'"':' data-work-usage')+'>'+
   (title?'<div class="workPassageName">'+esc(title)+'</div>':'')+'<div>'+esc(body)+'</div>'+
   '<div class="workCitation">'+(note?'<span>'+esc(note)+'</span>':'')+links+'</div>'+checkProof(v||u)+'</div>';
@@ -1789,14 +1786,22 @@ const groupSwatch=c=>'<span class="clusterDot" style="--swatch:'+c.color+'" aria
 // The placement rule of the projection: a work keeps its recorded cluster, every other node follows its linked works.
 const clusterEvidence=id=>clusterOf(id)===U.unassignedKey?'Der Knoten hat keine erfasste Zuordnung.':
  originalWorks[id]?'Im Eintrag erfasster Themencluster':'Schwerpunkt der verknüpften Arbeiten';
+// A node stands in one place; its further sub-themes and themes are rows [cluster, sub-theme or null, label, works or null]:
+// a work's as recorded, every other node's with the number of its linked works there.
+const furtherPlaces=id=>clusterAtlas.also[id]||[];
 function syncClusterContext(){
  const box=$('#clusterContext'),id=S.sel;
  if(!id||!clusterAtlas.of[id]){box.hidden=true;return}
- const c=clusterInfo(id),tags=clusterAtlas.also[id]||[];
+ const c=clusterInfo(id),further=furtherPlaces(id);
  box.hidden=false;
- const secondary=tags.length?' · Weitere Themen: '+tags.map(k=>clusterAtlas.groups[k]?.short||'').filter(Boolean).map(esc).join(', '):'';
  const sub=clusterAtlas.sub[id]?' › '+esc(clusterAtlas.sub[id]):'';
- box.innerHTML=groupSwatch(c)+'<strong>'+esc(c.label)+'</strong>'+sub+' · '+esc(clusterEvidence(id))+secondary;
+ const places=further.map(([key,subtheme,label,works])=>{
+  const g=clusterAtlas.groups[key],theme=subtheme&&g&&g!==c?g.short+' › ':'';
+  return '<span class="furtherPlace">'+(g?groupSwatch(g):'')+esc(theme+label)+(works?' ('+works+')':'')+'</span>';
+ });
+ const head=originalWorks[id]?'Auch in:':'Auch in (Zahl der verknüpften Arbeiten):';
+ box.innerHTML=groupSwatch(c)+'<strong>'+esc(c.label)+'</strong>'+sub+' · '+esc(clusterEvidence(id))+
+  (places.length?'<div class="furtherPlaces">'+esc(head)+' '+places.join(' ')+'</div>':'');
 }
 function activeRegions(){
  if(mapLayoutMode==='radial'&&!(S.localMode&&S.localCompact))return [];
@@ -1827,16 +1832,17 @@ function settleCompactCaptions(holder){
  holder.compactCaptionNodes=nodeRoot.firstElementChild;
  const inset=4,gap=3,frame=svg.getBoundingClientRect();
  const titles=Array.from(holder.querySelectorAll('g[data-region]>text'));
- for(const title of titles)title.removeAttribute('transform');
+ for(const title of titles){title.removeAttribute('transform');title.style.display=''}
  const obstacles=Array.from(nodeRoot.querySelectorAll('.nshape,.nlabel,.labelhit,.selectionRing'),e=>e.getBoundingClientRect());
  const badge=$('#readout').getBoundingClientRect();
  if(badge.width&&badge.height)obstacles.push(badge);
+ obstacles.push($('.mapCorner').getBoundingClientRect());
  const clamp=(x,min,max)=>Math.max(min,Math.min(x,max));
  for(const title of titles){
   const box=title.getBoundingClientRect(),w=box.width,h=box.height;
   if(!w||!h)continue;
   const left=frame.left+inset,right=frame.right-inset-w,top=frame.top+inset,bottom=frame.bottom-inset-h;
-  if(left>right||top>bottom)continue;
+  if(left>right||top>bottom){title.style.display='none';continue} // larger than the map
   const shape=title.parentElement.querySelector('path,ellipse').getBoundingClientRect();
   if(shape.right<frame.left||shape.left>frame.right||shape.bottom<frame.top||shape.top>frame.bottom)continue;
   const ox=clamp(box.left,left,right),oy=clamp(box.top,top,bottom);
@@ -1868,7 +1874,8 @@ function settleCompactCaptions(holder){
     consider(right);
    }
   }
-  const x=best?best[0]:ox,y=best?best[1]:oy,m=title.getScreenCTM();
+  if(!best){title.style.display='none';continue} // no free place: no name over another one
+  const [x,y]=best,m=title.getScreenCTM();
   if(m&&m.a&&m.d)title.setAttribute('transform','translate('+((x-box.left)/m.a)+' '+((y-box.top)/m.d)+')');
   obstacles.push({left:x,top:y,right:x+w,bottom:y+h,width:w,height:h});
  }
@@ -2519,7 +2526,8 @@ function highlight(){
  }
  const note=direct?sentence(direct):chosen?longName(chosen):'';
  const go=Boolean((S.sel||S.edge)&&(!S.hover||S.hover===S.sel)&&(!S.hoverEdge||S.hoverEdge===S.edge));
- $('#readout').innerHTML=esc(note)+(chosen&&chosen===facetOutsideId&&!direct?' · ausserhalb der Filter':'')+(chosen&&!direct?nodeDegreeMarkup(chosen):'')+(go?' <button class="jumpDetail" data-show-detail>Details</button>':'');showLegendEmphasis();if(S.localMode&&S.localCompact)drawClusterRegions();
+ $('#readout').innerHTML=esc(note)+(chosen&&chosen===facetOutsideId&&!direct?' · ausserhalb der Filter':'')+(chosen&&!direct?nodeDegreeMarkup(chosen):'')+(go?' <button class="jumpDetail" data-show-detail>Details</button>':'');showLegendEmphasis();
+ if(mapLayoutMode==='clusters'||(S.localMode&&S.localCompact))drawClusterRegions(); // the regions lit for the selection
 }
 function paintNetwork(){
  if($('#panel').classList.contains('archActive')){legendOnly();renderArchitecture();return}
@@ -3816,7 +3824,7 @@ function renderArchStageSummary(preset,matching){
  root.dataset.base=preset.id;
  const title=document.getElementById('archStageDetailsTitle'),content=document.getElementById('archStageDetailsBody');
  const baseName=all?'Gesamtansicht':preset.id+' · '+preset.label;
- title.textContent=matching?baseName:'Eigene Auswahl · Basis '+baseName;
+ title.textContent=matching?baseName:'Eigene Auswahl · Basis '+baseName;title.hidden=false;
  let overview=document.getElementById('builtDiagram');
  if(!overview){
   overview=document.createElement('div');overview.id='builtDiagram';root.insertBefore(overview,title);
@@ -3838,7 +3846,7 @@ function renderArchStageSummary(preset,matching){
   return;
  }
  if(matching){
-  content.innerHTML=archStageConfig.manual_only.map(id=>archDetailRow(id)).join('');
+  content.innerHTML=archStageConfig.manual_only.map(id=>archDetailRow(id)).join('');title.hidden=!content.innerHTML; // no heading over nothing
   return;
  }
  const refsByFlow=new Map();
@@ -4215,13 +4223,18 @@ function fixedArchWires(template){
   return '<path class="flowLine '+(edge.main?'':'extra')+'"'+stageFlowAttr('section'+edge.a,'section'+edge.b)+' data-source-module="'+esc(edge.source)+'" data-target-module="'+esc(edge.target)+'" aria-label="'+esc(edge.title)+'" d="'+fixedArchWirePath(edge,template)+'" marker-end="url(#'+(edge.main?'flowMain':'flowExtra')+')"><title>'+esc(edge.title)+'</title></path>';
  }).join('')+seen.join('');
 }
+function archTitleStyle(title,width){ // a smaller size for a section title that would leave its frame
+ const font=archMeasure.font;archMeasure.font='650 16px "Segoe UI",Arial,sans-serif';
+ const size=16*width/archMeasure.measureText(title).width;archMeasure.font=font;
+ return size<16?' style="font-size:'+size.toFixed(1)+'px"':'';
+}
 function architectureDiagram(){
  const template=archDoc.masters[stageDiagramPortrait()?'portrait':'desktop'];
  const marker=archMarker('flowMain','var(--graph-flow-main)')+archMarker('flowExtra','var(--graph-flow-extra)');
  archFrame.splice(0,4,...template.frame);
  stageDiagramParts=template.sections.map(fixedArchSection);
  const wires=fixedArchWires(template);
- const groups=stageDiagramParts.filter(Boolean).map(g=>'<g transform="translate('+g.x+' '+g.y+')" data-section="'+g.i+'" class="systemGroup '+(g.optional?'extra':'')+'"><g data-block="section'+g.i+'" role="button" tabindex="0" aria-label="'+esc(g.title+' · Literatur anzeigen')+'" aria-controls="archBoard"><rect class="systemBox" pointer-events="none" width="'+g.w+'" height="'+g.h+'" rx="9"/><text class="systemTitle" x="12" y="22">'+esc(g.title)+'</text></g>'+stageInnerArrows(g)+g.items.map(diagramBlock).join('')+g.variants.map(fixedArchChoice).join('')+'</g>').join('');
+ const groups=stageDiagramParts.filter(Boolean).map(g=>'<g transform="translate('+g.x+' '+g.y+')" data-section="'+g.i+'" class="systemGroup '+(g.optional?'extra':'')+'"><g data-block="section'+g.i+'" role="button" tabindex="0" aria-label="'+esc(g.title+' · Literatur anzeigen')+'" aria-controls="archBoard"><rect class="systemBox" pointer-events="none" width="'+g.w+'" height="'+g.h+'" rx="9"/><text class="systemTitle" x="12" y="22"'+archTitleStyle(g.title,g.w-42)+'>'+esc(g.title)+'</text></g>'+stageInnerArrows(g)+g.items.map(diagramBlock).join('')+g.variants.map(fixedArchChoice).join('')+'</g>').join('');
  const empty=groups?'':'<text class="flowLabel" x="'+archFrame[2]/2+'" y="'+archFrame[3]/2+'">Keine Architekturbausteine eingeblendet.</text>';
  return '<svg class="archCanvas" data-surface="map" data-bounds="'+archFrame.join(' ')+'" viewBox="'+archFrame.join(' ')+'" tabindex="0" role="group" aria-label="Zusammenarbeit der Architekturbausteine"><defs>'+marker+'</defs>'+wires+groups+empty+'</svg>';
 }
@@ -4878,10 +4891,16 @@ highlight=function(){
 };
 
 // 3: on a map 740 px wide or wider, an overview caption stands at the centre of its caption box of the geometry (map
-// units) in the size clusterNameSize; the fitted overview frame holds every caption at that size.
-function r2GeometryCaption(c,scale){
+// units) in the size clusterNameSize; the fitted overview frame holds every caption at that size. One under the bar of a
+// selection moves up to just above it. The box it takes joins placed.
+function r2GeometryCaption(c,scale,placed,bar){
  const q=c.caption;if(!q||!q.lines.length)return '';
- const [x0,y0,x1,y1]=q.box,size=clusterNameSize(scale),dy=size*1.12,x=(x0+x1)/2,y=(y0+y1)/2-(q.lines.length-1)*dy/2;
+ const [x0,y0,x1,y1]=q.box,size=clusterNameSize(scale),dy=size*1.12,x=(x0+x1)/2;
+ themeTextCanvas.font='650 '+size+'px "Segoe UI",Arial,sans-serif';
+ const w=Math.max(...q.lines.map(l=>themeTextCanvas.measureText(l).width)),h=dy*q.lines.length,box={x:x-w/2,y:(y0+y1-h)/2,w,h};
+ if(bar&&intersection(box,bar)>0)box.y=bar.y-h-3/scale;
+ placed.push(box);
+ const y=box.y+dy/2;
  return '<text class="geometryCaption" text-anchor="middle" dominant-baseline="central" font-size="'+size+'" font-weight="650" fill="'+c.color+'" stroke="var(--graph-cluster-halo,#fff)" stroke-width="'+size*.25+'" stroke-linejoin="round" paint-order="stroke">'+
   q.lines.map((l,i)=>'<tspan x="'+x+'" y="'+(y+i*dy)+'">'+esc(l)+'</tspan>').join('')+'</text>';
 }
@@ -4909,12 +4928,12 @@ function r2Pick(cands,w,h,gap,view,inFrame,obstacles,placed,badge,extra){
 }
 // Below a map width of 740 px (the radial view's wide test) the names are placed in the browser:
 // around their regions, clear of each other, of nodes and of the other regions, wrapped narrower. Called per region in
-// order, the returned function places each name after the ones before it.
+// order, the returned function places each name after the ones before it and adds its box to placed.
 const r2Narrow=()=>viewport().w<740;
-function r2PlacedCaptions(regions,scale,view){
+function r2PlacedCaptions(regions,scale,view,placed){
  const size=clusterNameSize(scale),dy=size*1.12,gap=4/scale,obstacles=r2Obstacles(),n=regions.length||1;
  const corner=$('.mapCorner').getBoundingClientRect(),[low,high]=[world(corner.left,corner.top),world(corner.right,corner.bottom)];
- const placed=[{x:low.x,y:low.y,w:high.x-low.x,h:high.y-low.y}]; // the map's buttons, which no name goes under
+ placed.push({x:low.x,y:low.y,w:high.x-low.x,h:high.y-low.y}); // the map's buttons, which no name goes under
  const gx=regions.reduce((s,c)=>s+c.x,0)/n,gy=regions.reduce((s,c)=>s+c.y,0)/n;
  const adist=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
  return c=>{
@@ -4940,30 +4959,63 @@ function r2PlacedCaptions(regions,scale,view){
   return r2CaptionText(c,lines,r2Pick(cands,w,h,gap,view,inFrame,obstacles,placed,null,foreign),size,dy);
  };
 }
-// Sub-theme regions: dashed outlines inside their cluster's outline with their caption at a fixed screen size, drawn on
-// the topic-cluster map only once the camera has zoomed in beyond the fitted overview (S.zoom 1). The outlines belong
-// to #clusterBands; the captions to #subregionCaptions over edges and nodes, their last line just above the anchor.
+// Sub-theme regions: dashed outlines inside their cluster's outline with their name at a fixed screen size, drawn on
+// the topic-cluster map once the camera has zoomed in beyond the fitted overview (S.zoom 1). The further places of the
+// selected node are lit at every zoom, a theme by its own outline. The outlines belong to #clusterBands; the names to
+// #subregionCaptions over edges and nodes.
 const SUBREGION_ZOOM=1.6,SUBREGION_CAPTION_PX=11;
-function r2Subregions(regions,scale){
- if(mapLayoutMode!=='clusters'||!(S.zoom>SUBREGION_ZOOM))return ['',''];
- const shown=new Set(regions.map(c=>c.key)),size=SUBREGION_CAPTION_PX/scale,dy=size*1.12,items=Object.values(clusterAtlas.subregions||{}).filter(s=>shown.has(s.cluster));
- return [items.map(s=>'<g data-subregion="'+esc(s.key)+'" aria-label="'+esc(s.label)+'"><path d="'+outlinePath(s.outline)+'" fill="'+s.color+'" stroke="'+s.color+'"/></g>').join(''),
-  items.map(s=>{
-   const [x,y]=s.anchor,last=y-size*.3;
-   return '<text data-subregion-caption="'+esc(s.key)+'" text-anchor="middle" font-size="'+size+'" fill="'+s.color+'" stroke-width="'+size*.5+'">'+
-    s.caption.map((l,i)=>'<tspan x="'+x+'" y="'+(last-(s.caption.length-1-i)*dy)+'">'+esc(l)+'</tspan>').join('')+'</text>';
-  }).join('')];
+function r2Subregions(regions,scale,lit,placed,view){
+ const all=S.zoom>SUBREGION_ZOOM,shown=new Set(regions.map(c=>c.key));
+ const items=Object.values(clusterAtlas.subregions||{}).filter(s=>shown.has(s.cluster)&&(all||lit.has(s.key)));
+ return [items.map(s=>'<g data-subregion="'+esc(s.key)+'"'+(lit.has(s.key)?' data-lit':'')+' aria-label="'+esc(s.label)+'"><path d="'+outlinePath(s.outline)+'" fill="'+s.color+'" stroke="'+s.color+'"/></g>').join(''),
+  r2SubregionNames(items,scale,lit,placed,view)];
+}
+// The names never cover each other or a cluster's name (placed): lit ones first, then by size of the region, each takes
+// the first free slot around its outline, its anchor above the top first, else its first line alone, else none
+// until the zoom gives it room. No slot has its centre in another drawn region, and one that is not above its own region
+// is nearest to it. On a narrow map (view given) the name of a region in view lies inside the map.
+function r2SubregionNames(items,scale,lit,placed,view){
+ const size=SUBREGION_CAPTION_PX/scale,dy=size*1.12,gap=3/scale;
+ themeTextCanvas.font='600 '+size+'px "Segoe UI",Arial,sans-serif';
+ const order=items.map(s=>({s,f:outlineBox(s.outline)})).sort((a,b)=>lit.has(b.s.key)-lit.has(a.s.key)||b.f.rx*b.f.ry-a.f.rx*a.f.ry||(a.s.key<b.s.key?-1:1));
+ return order.map(({s,f})=>{
+  const [ax,ay]=s.anchor,seen=view&&intersection({x:f.x0,y:f.y0,w:2*f.rx,h:2*f.ry},{x:view.x,y:view.y,w:view.width,h:view.height})>0;
+  for(const lines of s.caption.length>1?[s.caption,[s.caption[0].replace(/…$/,'')+'…']]:[s.caption]){
+   const w=Math.max(...lines.map(l=>themeTextCanvas.measureText(l).width)),h=dy*lines.length,below=f.y1+gap,side=f.y-h/2;
+   const inMap=x=>seen?cap(x,view.x+gap+w/2,view.x+view.width-gap-w/2):x;
+   const along=(y,above)=>[0,-.5,.5,-1,1].map(k=>[inMap(k||!above?f.x+k*f.rx:ax),y,above]);
+   const slots=[...along(ay-h,true),...(f.ry>1.5*h?[[inMap(ax),f.y0+gap,true]]:[]), // inside only a region it does not hide
+    ...along(below),...[[f.x0-w/2-gap,side],[f.x1+w/2+gap,side]].filter(([x])=>x===inMap(x)),...(lit.has(s.key)?[[inMap(ax),ay-2*h],[inMap(f.x),below+h]]:[])];
+   for(const [x,y,above] of slots){
+    if(seen&&(x-w/2<view.x||x+w/2>view.x+view.width||y<view.y||y+h>view.y+view.height))continue;
+    const own=above?0:outlineDistance(s.outline,x,y+h/2);
+    const box={x:x-w/2,y,w,h},safe={x:box.x-gap,y:y-gap/2,w:w+2*gap,h:h+gap};
+    if(placed.some(b=>intersection(safe,b)>0)||order.some(o=>o.s!==s&&outlineDistance(o.s.outline,x,y+h/2)<=own))continue;
+    placed.push(box);
+    return '<text data-subregion-caption="'+esc(s.key)+'"'+(lit.has(s.key)?' data-lit':'')+' text-anchor="middle" font-size="'+size+'" fill="'+s.color+'" stroke-width="'+size*.5+'">'+
+     lines.map((l,i)=>'<tspan x="'+x+'" y="'+(y+size*.82+i*dy)+'">'+esc(l)+'</tspan>').join('')+'</text>';
+   }
+  }
+  return '';
+ }).join('');
 }
 const subregionCaptions=html=>{const box=$('#subregionCaptions');if(html||box.firstChild)box.innerHTML=html}; // the radial and compact drawings of #clusterBands empty them
+function r2BarBox(scale,view){ // the readout bar over the map as a box in map units, null when it is empty
+ const rb=$('#readout').getBoundingClientRect(),fr=svg.getBoundingClientRect();
+ return rb.width&&rb.height&&fr.width?{x:view.x+(rb.left-fr.left)/scale,y:view.y+(rb.top-fr.top)/scale,w:rb.width/scale,h:rb.height/scale}:null;
+}
 function r2DrawOverview(holder,regions){
- const scale=physicalScale(),view=svg.viewBox.baseVal,narrow=r2Narrow();
- const frame=narrow?['n',lastGeometry,...[view.x,view.y,view.width,view.height].map(x=>Math.round(x*scale))]:[];
- const key=['o',scale.toPrecision(6),S.zoom>SUBREGION_ZOOM,...frame,...regions.map(c=>c.key)].join('|');
+ const scale=physicalScale(),view=svg.viewBox.baseVal,narrow=r2Narrow(),lit=new Set(furtherPlaces(S.sel).map(([key,subtheme])=>subtheme||key));
+ const bar=!narrow&&(S.sel||S.edge)?r2BarBox(scale,view):null; // the names give way to the bar of a selection where there is room
+ const frame=narrow||bar?['n',lastGeometry,...[view.x,view.y,view.width,view.height,bar?.w,bar?.h].map(x=>Math.round(x*scale))]:[];
+ const key=['o',scale.toPrecision(6),S.zoom>SUBREGION_ZOOM,[...lit].join('/'),...frame,...regions.map(c=>c.key)].join('|');
  if(key===clusterDrawKey)return;
  clusterDrawKey=key;
- const caption=narrow?r2PlacedCaptions(regions,scale,view):c=>r2GeometryCaption(c,scale),[bands,captions]=r2Subregions(regions,scale);
- holder.innerHTML=regions.map(c=>'<g data-region="'+esc(c.key)+'" aria-label="'+esc(c.label)+'"><path d="'+outlinePath(c.outline)+'" fill="'+c.color+'" fill-opacity=".045" stroke="'+c.color+'" stroke-opacity=".62" stroke-width="1.15" vector-effect="non-scaling-stroke"/>'+
-  caption(c)+'</g>').join('')+bands;
+ const placed=bar?[bar]:[],caption=narrow?r2PlacedCaptions(regions,scale,view,placed):c=>r2GeometryCaption(c,scale,placed,bar);
+ const outlines=regions.map(c=>'<g data-region="'+esc(c.key)+'"'+(lit.has(c.key)?' data-lit':'')+' aria-label="'+esc(c.label)+'"><path d="'+outlinePath(c.outline)+'" fill="'+c.color+'" fill-opacity=".045" stroke="'+c.color+'" stroke-opacity=".62" stroke-width="1.15" vector-effect="non-scaling-stroke"/>'+
+  caption(c)+'</g>').join('');
+ const [bands,captions]=r2Subregions(regions,scale,lit,placed,narrow?view:null);
+ holder.innerHTML=outlines+bands;
  subregionCaptions(captions);
 }
 const r2BaseFit=fitBounds;
@@ -5000,8 +5052,7 @@ function r2WedgePath(c){
 }
 function r2DrawCompact(holder,regions){
  const scale=physicalScale(),size=clusterNameSize(scale),dy=size*1.12,view=svg.viewBox.baseVal,gap=4/scale;
- const rb=$('#readout').getBoundingClientRect(),fr=svg.getBoundingClientRect();
- const badge=rb.width&&rb.height&&fr.width?{x:view.x+(rb.left-fr.left)/scale,y:view.y+(rb.top-fr.top)/scale,w:rb.width/scale,h:rb.height/scale}:null;
+ const badge=r2BarBox(scale,view);
  const settle=typeof settleCompactCaptions==='function'?settleCompactCaptions:null;
  const key=['c',badge?[badge.x,badge.y,badge.w,badge.h].map(v=>Math.round(v*scale)).join('/'):'',lastGeometry,Math.round(size*5),
   ...[view.x,view.y,view.width,view.height].map(x=>Math.round(x*scale)),...regions.map(c=>[c.key,c.x,c.y,c.sid].join('/'))].join('|');

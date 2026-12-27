@@ -6,8 +6,8 @@ Responsibilities:
     digits after a no-break or thin space or an apostrophe too), a decimal may lack its zero (`.95`), a sign and a percent
     sign are no part of it, a whole number from 0 to 10 and a number inside a word or identifier (`B12`, `ResNet50`) are
     no number of the text; a plain space may group thousands, so such digits count in both readings
-  - Count a number as held when a quote holds it, or a quoted number rounds to it at the decimals the text states
-    (59 for 58.97, 0.996 for 0.9960)
+  - Count a number as held when a quote holds it, also right before its unit (`450mm`), or a quoted number rounds to it
+    at the decimals the text states (59 for 58.97, 0.996 for 0.9960)
 
 Design principles:
   - A hint for the operating agent, never a refusal: the result decides nothing about a statement
@@ -31,6 +31,7 @@ _SPACE_GROUP = re.compile(rf"(?<=[0-9])[{_SEPARATORS}](?=[0-9]{{3}}(?![0-9]))")
 _PLAIN_GROUPS = re.compile(r"(?<![\w.,])[0-9]{1,3}(?: [0-9]{3})+(?![0-9])")
 # digits with thousands groups and a decimal part, never next to a letter, digit or underscore (a word, an identifier, a longer figure)
 _NUMBER = re.compile(r"(?<!\w)(?<!\w[.,])([0-9]{1,20}(?:[.,][0-9]{3}){0,10}(?:[.,][0-9]{1,20})?|[.,][0-9]{1,20})(?!\w)(?![.,][0-9])")
+_BEFORE_UNIT = re.compile(r"(?<![\w.,])[0-9][0-9.,]*(?=[^\W\d_])")  # a number a quote prints without a space before its unit
 _CONTEXT = Context(prec=80, rounding=ROUND_HALF_UP)  # wide enough for every token the pattern admits
 
 
@@ -74,7 +75,8 @@ def missing_numbers(text: str, quotes: Iterable[str | None]) -> list[str]:
         Empty when the text names no number beyond the whole numbers 0 to 10 or every one stands in a quote.
 
     """
-    tokens = [token for quote in quotes if quote for reading in {quote, _joined(quote)} for token in _tokens(reading)]
+    spaced = [_BEFORE_UNIT.sub(r"\g<0> ", quote) for quote in quotes if quote]
+    tokens = [token for quote in spaced for reading in {quote, _joined(quote)} for token in _tokens(reading)]
     quoted = [value for token in tokens for value, _ in _readings(token)]
 
     def missing(reading: str) -> list[str]:

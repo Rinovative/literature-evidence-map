@@ -12,20 +12,22 @@ Responsibilities:
     relation record, get no edge and are named in the diagnostics
   - Place every work in its recorded primary cluster, a sub-theme's in its cluster (the reserved Unassigned region
     without one), and every other node once by the weighted incidence of works through its declared links, with the
-    taxonomy's order of the topic clusters as tie order; the clusters are the topic clusters without parent, a work's
-    further clusters their roots without its own, and a work of a sub-theme carries that sub-theme's label and key
-    (`subtheme`, `subtheme_key`); every other node in a cluster takes by the same rule, among the works of that cluster
-    that carry a sub-theme, the sub-theme with the largest support (none without such a work); a second sub-theme of
-    the same cluster (`also_subtheme`, `also_subtheme_key`) is, for a work, the first sibling sub-theme among its further
-    clusters and, for every other node, the runner-up by the same ranking when its support is at least `SECOND_SHARE`
-    of the first one's
+    taxonomy's order of the topic clusters as tie order; the clusters are the topic clusters without parent, and a work
+    of a sub-theme carries that sub-theme's label and key (`subtheme`, `subtheme_key`); every other node in a cluster
+    takes by the same rule, among the works of that cluster that carry a sub-theme, the sub-theme with the largest
+    support (none without such a work)
+  - Record every other place of a node (`elsewhere`, `Membership`): for a work each further cluster it names, a
+    sub-theme with its theme and a root as the theme itself, without its own sub-theme and root; for every other node
+    each place (theme and sub-theme, or the theme alone) of the works that link it, through every node it reaches for a
+    node of the hierarchy, with their number, the most works first and ties in the taxonomy's order, without the node's
+    own place and its own theme as a whole
   - Give every shown item its evidence status (`outputs_checks.item_status`: verified, unverified or missing) with its
     primary locators and its further passages (`project_checks.supporting_locators`), every work whether its
     bibliography was found (`outputs_checks.bibliography_found`), and order the works chronologically
   - Carry the record values the page shows beside them: a work's contribution, keywords, links and method tags (its own and
     the family of its method, `schema.MethodEntry`, each once), a resource's
-    provenance and links, an implementation's question and target, a guiding question's task, a relation's cited
-    locator and origin, and the project's vocabulary (method families, keyword groups, tiers, the matrices with columns and codes)
+    provenance and links, an implementation's question, a guiding question's task, a resource link's origin, and the
+    project's vocabulary (method families, keyword groups, tiers, the matrices with columns and codes)
     with the colouring the page starts with (`presentation.graph_colours`)
   - Serialise the projection as canonical JSON (`to_json`)
 
@@ -45,16 +47,15 @@ This module does NOT:
 
 Notes:
   Item paths of the evidence items: `claims.<name>`, `matrix.scope`, `matrix.cells.<column>` (a cell with a code),
-  `implementations[<id>]`, `relations[<id>]`, `application_evidence[<id>]` of a work; `described_by`,
-  `work_links[<id>]`, `product.setup` of a resource. An evidence item's id is `<owner node id>/<path>`.
+  `implementations[<id>]`, `relations[<id>]` of a work; `described_by`, `work_links[<id>]`,
+  `product.setup` of a resource. An evidence item's id is `<owner node id>/<path>`.
   Relation items: `relations[<id>]` and `implementations[<id>].assignments[<block>]` of a work; `described_by` and
   `work_links[<id>]` of a resource; `guides[<question>]`, `members[<block>]`, `children[<group>]` of a method group and
   `hierarchy[<child>]` of a building block. A key that repeats in its list numbers its rows `#<n>` from 1
   (`hierarchy[K2]#1`) in the order of their content (an assignment's task, a hierarchy row's detail and evidence), so
   each row keeps its own id whatever the input order. The support of a taxonomy node is that of every node it reaches
   downwards (question to group, group to block and subgroup, block to child block), each counted once.
-  An evidence item's `label` is the record's own name of the item: an implementation's name, an application
-  evidence's role; other items have none.
+  An evidence item's `label` is the record's own name of the item: an implementation's name; other items have none.
 
 """
 
@@ -69,6 +70,7 @@ from urllib.parse import quote, unquote
 
 from literature_evidence_map.project import project_checks
 from literature_evidence_map.project import project_schema as schema
+from literature_evidence_map.project import project_sorting as sorting
 from literature_evidence_map.project import project_store as store
 
 from . import outputs_checks as checks
@@ -76,7 +78,6 @@ from . import outputs_checks as checks
 Status = checks.Status  # verified, unverified or missing (`outputs_checks.item_status`)
 NodeKind = Literal["work", "resource", "question", "group", "block"]
 RelationKind = Literal["relation", "assignment", "hierarchy", "resource_link"]
-SECOND_SHARE = 2 / 3  # smallest support of a second sub-theme relative to the first one's, boundary included (nodes other than works)
 _SEPARATOR = ":"  # between the kind and the encoded key of a node id; a work key never holds it
 _STRUCTURAL = frozenset({"assignment", "hierarchy"})  # relation kinds whose identical memberships share one edge
 
@@ -134,7 +135,6 @@ class WorkFacts:
     year: int | None
     date: str | None
     doi: str | None
-    url: str | None
     pdf: str | None
     bibliography_found: bool
     tier: str | None
@@ -144,7 +144,6 @@ class WorkFacts:
     method: str | None
     method_short: str | None
     method_tags: tuple[str, ...]
-    also_clusters: tuple[str, ...]
     keywords: tuple[str, ...]
     specific_terms: tuple[str, ...]
     display_keywords: tuple[str, ...]
@@ -169,13 +168,27 @@ class ResourceFacts:
 
 
 @dataclass(frozen=True, slots=True)
+class Membership:
+    """A place of a node besides its own: a theme (a topic cluster without parent) or one of its sub-themes.
+
+    `cluster` is the key of the theme, `subtheme_key` that of the sub-theme (None: the theme itself) and `label` the
+    label of the sub-theme or, for the theme itself, of the theme. `works` is the number of works that link the node
+    there, None for a work, whose further places are recorded.
+    """
+
+    cluster: str
+    subtheme_key: str | None
+    label: str
+    works: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class GraphNode:
     """A node: id, kind, record key, label, description, cluster (None: the Unassigned region) and whether it belongs to the method hierarchy.
 
     `task` is the task of a guiding question; `work` and `resource` hold the facts of a work and of a resource;
-    `subtheme` and `subtheme_key` the label and key of its sub-theme within the cluster (None: none), `also_subtheme`
-    and `also_subtheme_key` those of a second sub-theme of the same cluster (set only beside a sub-theme, never equal
-    to it).
+    `subtheme` and `subtheme_key` the label and key of its sub-theme within the cluster (None: none) and `elsewhere`
+    every other place of the node (module notes).
     """
 
     id: str
@@ -192,25 +205,23 @@ class GraphNode:
     task: str | None = None
     subtheme: str | None = None
     subtheme_key: str | None = None
-    also_subtheme: str | None = None
-    also_subtheme_key: str | None = None
+    elsewhere: tuple[Membership, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class ImplementationFacts:
-    """An implementation of a work: its id (`legacy_id`, the selector of its item path), question and own target link."""
+    """An implementation of a work: its id (`legacy_id`, the selector of its item path) and question."""
 
     id: str
     work: str
     question: str
-    target: LinkView | None
 
 
 @dataclass(frozen=True, slots=True)
 class GraphRelation:
     """A relation record in its stored direction; `id` is `<owner>/<item>`, `evidence` the ids of its evidence items.
 
-    `cited` is the locator in the cited work of a typed relation, `origin` the origin URL of a resource's work link.
+    `origin` is the origin URL of a resource's work link.
     """
 
     id: str
@@ -223,7 +234,6 @@ class GraphRelation:
     type: schema.WeightKey
     text: str
     evidence: tuple[str, ...]
-    cited: LocatorView | None = None
     origin: str | None = None
 
 
@@ -348,7 +358,6 @@ def _work_items(work: schema.Work) -> Iterator[tuple[str, str, str | None]]:
     yield from ((f"matrix.cells.{column}", code, None) for column, code in work.matrix.cells.items() if code is not None)
     yield from ((f"implementations[{item.legacy_id}]", item.how.text, item.name) for item in work.implementations)
     yield from ((f"relations[{item.id}]", item.detail, None) for item in work.relations)
-    yield from ((f"application_evidence[{item.id}]", item.description, item.role) for item in work.application_evidence)
 
 
 def _resource_items(resource: schema.Resource) -> Iterator[tuple[str, str, str | None]]:
@@ -364,13 +373,14 @@ def _links(links: Sequence[schema.Link]) -> tuple[LinkView, ...]:
     return tuple(LinkView(link.label, link.url, link.kind) for link in links)
 
 
-def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], families: Mapping[str, str]) -> GraphNode:
-    """Return the node of a work in the cluster of its recorded primary cluster or sub-theme, with its facts; `families` by method name."""
+def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], families: tuple[str, ...]) -> GraphNode:
+    """Return the node of a work in the cluster of its recorded primary cluster or sub-theme, with its facts and method families."""
     metadata, classification, display, links = work.metadata, work.classification, work.display, work.links
     primary = clusters[classification.cluster] if classification.cluster is not None else None
     cluster = None if primary is None else primary.parent or primary.key
-    also = (clusters[key].parent or key for key in classification.also_clusters)
-    family = families.get(classification.method or "")
+    sub = primary if primary is not None and primary.parent is not None else None
+    own = {cluster, None if sub is None else sub.key}  # the own root and sub-theme are no further place
+    further = (clusters[key] for key in dict.fromkeys(classification.also_clusters) if key not in own)
     facts = WorkFacts(
         title=metadata.title,
         citation_label=metadata.citation_label,
@@ -378,7 +388,6 @@ def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], f
         year=metadata.year,
         date=metadata.publication_date,
         doi=metadata.doi,
-        url=metadata.url,
         pdf=metadata.pdf.name if metadata.pdf is not None else None,
         bibliography_found=checks.bibliography_found(work),
         tier=classification.tier,
@@ -387,8 +396,7 @@ def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], f
         contribution=classification.contribution,
         method=classification.method,
         method_short=classification.method_short,
-        method_tags=tuple(dict.fromkeys([*classification.method_tags, *([family] if family else [])])),
-        also_clusters=tuple(key for key in dict.fromkeys(also) if key != cluster),
+        method_tags=families,
         keywords=tuple(display.keywords),
         specific_terms=tuple(display.specific_terms),
         display_keywords=tuple(display.display_keywords),
@@ -397,10 +405,6 @@ def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], f
         access=_links(links.access),
         links_note=links.note,
     )
-    sub = primary if primary is not None and primary.parent is not None else None
-    # a further sub-theme of the same cluster, in authored order (sub.parent is set, so a match is a sub-theme)
-    siblings = [] if sub is None else [clusters[key] for key in classification.also_clusters if key != sub.key and clusters[key].parent == sub.parent]
-    second = siblings[0] if siblings else None
     return GraphNode(
         work.key,
         "work",
@@ -413,8 +417,7 @@ def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], f
         work=facts,
         subtheme=sub.label if sub is not None else None,
         subtheme_key=sub.key if sub is not None else None,
-        also_subtheme=second.label if second is not None else None,
-        also_subtheme_key=second.key if second is not None else None,
+        elsewhere=tuple(Membership(item.parent or item.key, item.key if item.parent else None, item.label, None) for item in further),
     )
 
 
@@ -432,8 +435,7 @@ def _resource_node(item: schema.Resource) -> GraphNode:
 def _nodes(project: store.Project) -> dict[str, GraphNode]:
     """Return every node by id; nodes other than works stay Unassigned until `_place`."""
     clusters = {cluster.key: cluster for cluster in project.taxonomy.topic_clusters}
-    families = {method.name: method.family for method in project.taxonomy.methods if method.family is not None}
-    nodes = [_work_node(work, clusters, families) for work in project.works.values()]
+    nodes = [_work_node(work, clusters, sorting.work_families(project.taxonomy, work)) for work in project.works.values()]
     nodes += [_resource_node(item) for item in project.resources.values()]
     taxonomy = project.taxonomy
     entries: tuple[tuple[NodeKind, tuple[schema.GuidingQuestion | schema.MethodGroup | schema.BuildingBlock, ...]], ...] = (
@@ -489,20 +491,18 @@ def _relations(project: store.Project) -> tuple[list[GraphRelation], list[str]]:
         text: str,
         evidence: tuple[str, ...] | None = None,
         *,
-        cited: schema.Locator | None = None,
         origin: str | None = None,
     ) -> None:
         identifier = f"{owner}/{item}"
-        view = None if cited is None else LocatorView(cited.page, cited.place, cited.quote, cited.status)
         supporting = (identifier,) if evidence is None else evidence
-        found.append(GraphRelation(identifier, owner, item, kind, role, owner, target, weight, text, supporting, view, origin))
+        found.append(GraphRelation(identifier, owner, item, kind, role, owner, target, weight, text, supporting, origin))
 
     tasks = {question.id: question.task for question in project.taxonomy.guiding_questions}
     for work in project.works.values():
         for relation in work.relations:
             target = node_id("block", relation.target) if relation.role == "uses_block" else relation.target
             weight = schema.RELATION_WEIGHT_KEY[relation.role]
-            add("relation", work.key, f"relations[{relation.id}]", relation.role, target, weight, relation.detail, cited=relation.cited)
+            add("relation", work.key, f"relations[{relation.id}]", relation.role, target, weight, relation.detail)
         for implementation in work.implementations:
             path = f"implementations[{implementation.legacy_id}]"
             steps = sorted((assignment.block, tasks[assignment.question]) for assignment in implementation.assignments)
@@ -565,14 +565,17 @@ def _reach(start: str, children: Mapping[str, set[str]]) -> list[str]:
     return sorted(seen)
 
 
-def _place(nodes: dict[str, GraphNode], edges: list[GraphEdge], relations: list[GraphRelation], order: Mapping[str, int]) -> None:
-    """Place every node other than a work once, in a cluster and its sub-themes, by the weighted incidence of works (module notes)."""
-    labels = {node.subtheme_key: node.subtheme for node in nodes.values() if node.subtheme_key is not None and node.subtheme is not None}
-    direct: defaultdict[str, list[tuple[str, str | None, float]]] = defaultdict(list)
+def _place(nodes: dict[str, GraphNode], edges: list[GraphEdge], relations: list[GraphRelation], topics: Mapping[str, schema.TopicCluster]) -> None:
+    """Place every node other than a work once, by the weighted incidence of works, and list its other places (module notes).
+
+    `topics` are the topic clusters in taxonomy order, which orders ties.
+    """
+    order = {key: index for index, key in enumerate(topics)}
+    direct: defaultdict[str, list[tuple[str, str, str | None, float]]] = defaultdict(list)  # work, its cluster, its sub-theme, weight
     for edge in edges:
         for work, other in ((nodes[edge.source], nodes[edge.target]), (nodes[edge.target], nodes[edge.source])):
             if work.kind == "work" and other.kind != "work" and work.cluster is not None:
-                direct[other.id].append((work.cluster, work.subtheme_key, edge.weight))
+                direct[other.id].append((work.id, work.cluster, work.subtheme_key, edge.weight))
     children: defaultdict[str, set[str]] = defaultdict(set)
     for relation in relations:
         if relation.kind == "hierarchy" and relation.target in nodes and relation.source != relation.target:
@@ -583,30 +586,31 @@ def _place(nodes: dict[str, GraphNode], edges: list[GraphEdge], relations: list[
             continue
         links = [link for reached in (_reach(identifier, children) if node.hierarchy else [identifier]) for link in direct[reached]]
         incident: defaultdict[str, list[float]] = defaultdict(list)
-        for cluster, _, weight in links:
+        for _, cluster, _, weight in links:
             incident[cluster].append(weight)
         support = {cluster: math.fsum(weights) for cluster, weights in incident.items()}  # exact: no grouping decides a tie
         if support:
             best = min(support, key=lambda cluster: (-support[cluster], order.get(cluster, len(order)), cluster))
             inner: defaultdict[str, list[float]] = defaultdict(list)  # the same rule one level deeper, among the works of `best`
-            for cluster, sub, weight in links:
+            for _, cluster, sub, weight in links:
                 if cluster == best and sub is not None:
                     inner[sub].append(weight)
             sub_support = {sub: math.fsum(weights) for sub, weights in inner.items()}
             ranked = sorted(sub_support, key=lambda key: (-sub_support[key], order.get(key, len(order)), key))
             chosen = ranked[0] if ranked else None
-            second = ranked[1] if len(ranked) > 1 else None
-            if chosen and second:
-                least = SECOND_SHARE * sub_support[chosen]
-                if sub_support[second] < least and not math.isclose(sub_support[second], least):  # decimal weights: exactly the share counts
-                    second = None
+            works: defaultdict[tuple[str, str | None], set[str]] = defaultdict(set)  # the distinct works per place
+            for linked, cluster, sub, _ in links:
+                works[cluster, sub].add(linked)
+            others = sorted(
+                (place for place in works if place not in {(best, chosen), (best, None)}),
+                key=lambda place: (-len(works[place]), order.get(place[1] or place[0], len(order)), place[1] or place[0]),
+            )
             nodes[identifier] = dataclasses.replace(
                 node,
                 cluster=best,
-                subtheme=labels[chosen] if chosen else None,
+                subtheme=topics[chosen].label if chosen else None,
                 subtheme_key=chosen,
-                also_subtheme=labels[second] if second else None,
-                also_subtheme_key=second,
+                elsewhere=tuple(Membership(cluster, sub, topics[sub or cluster].label, len(works[cluster, sub])) for cluster, sub in others),
             )
 
 
@@ -632,11 +636,6 @@ def _vocabulary(project: store.Project) -> Vocabulary:
     )
 
 
-def _implementation(work: schema.Work, item: schema.Implementation) -> ImplementationFacts:
-    target = None if item.target is None else LinkView(item.target.label, item.target.url, item.target.kind)
-    return ImplementationFacts(item.legacy_id, work.key, item.question, target)
-
-
 def _chronology(work: schema.Work) -> tuple[bool, str, str]:
     """Return the chronological sort key: publication date, else year, then key; undated last."""
     metadata = work.metadata
@@ -660,14 +659,14 @@ def project_graph(project: store.Project) -> GraphData:
     """
     project = checks.shown_project(project)
     roots = [cluster for cluster in project.taxonomy.topic_clusters if cluster.parent is None]  # sub-themes join their cluster
-    order = {cluster.key: index for index, cluster in enumerate(project.taxonomy.topic_clusters)}  # tie order of clusters and sub-themes
+    topics = {cluster.key: cluster for cluster in project.taxonomy.topic_clusters}  # in taxonomy order, which orders ties
     settings, works = project.settings, project.works
     weights: dict[str, float] = settings.edge_type_weights.model_dump()
     nodes = _nodes(project)
     relations, invalid = _relations(project)
     relations.sort(key=lambda relation: relation.id)
     edges, diagnostics = _edges(relations, nodes, weights)
-    _place(nodes, edges, relations, order)
+    _place(nodes, edges, relations, topics)
     evidence = [item for work in works.values() for item in _evidence(work, _work_items(work))]
     evidence += [item for resource in project.resources.values() for item in _evidence(resource, _resource_items(resource))]
     sizes: defaultdict[str | None, int] = defaultdict(int)
@@ -689,7 +688,10 @@ def project_graph(project: store.Project) -> GraphData:
         chronology=tuple(work.key for work in sorted(works.values(), key=_chronology)),
         diagnostics=Diagnostics(diagnostics.self_references, tuple(sorted([*invalid, *diagnostics.invalid_references]))),
         implementations=tuple(
-            sorted((_implementation(work, item) for work in works.values() for item in work.implementations), key=lambda item: item.id)
+            sorted(
+                (ImplementationFacts(item.legacy_id, work.key, item.question) for work in works.values() for item in work.implementations),
+                key=lambda item: item.id,
+            )
         ),
         vocabulary=_vocabulary(project),
     )

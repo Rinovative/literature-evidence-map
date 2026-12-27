@@ -23,7 +23,7 @@ KEYS = ("2020_Alpha_First", "2021_Beta_Second")
 
 def locator(status: quotes.QuoteStatus = "unverified") -> schema.Locator:
     """Return a locator of the status: a verified one quotes page 2, any other has no quote."""
-    source = schema.SourceRef(artifact="graph", ref="test")
+    source = schema.SourceRef(artifact="agent", ref="test")
     if status in ("verified", "verified_normalized"):
         return schema.Locator(page=2, place="Sec. 1", quote="a quote", status=status, source=source)
     return schema.Locator(page=3, place="Sec. 2", status=status, source=source)

@@ -13,8 +13,8 @@ Design principles:
   - The entry type follows the stored `metadata.publication`: its `type` in the vocabulary of its first provider and,
     for OpenAlex, its container kind (a proceedings container first); every other type gives `@misc`, and so does an
     entry missing a required field (title, year and the type's own), which keeps every value it has
-  - The values are the record's as stored: its title, byline (the bibliography's structured names as `Family, Given`
-    where it has one, a name without given part braced, else the display names, braced when they hold the word «and»)
+  - The values are the record's as stored: its title, byline (the split author names as `Family, Given`
+    where it has them, a name without given part braced, else the display names, braced when they hold the word «and»)
     and year, the publication's container, numbering and publisher, and its bare normalised DOI; nothing is checked
   - Every text value is flattened to one line and escaped in one pass, literal braces as commands so each value stays
     balanced; the title is braced once more to keep its capitalization; the DOI stays unescaped
@@ -53,7 +53,7 @@ _TEX: Mapping[str, str] = MappingProxyType(
     },
 )
 _SPECIAL = re.compile(r"[\\{}$&%#_^~]")
-_AND = re.compile(r"\sand\s", re.IGNORECASE)  # BibTeX splits a name list at the word «and»
+_AND = re.compile(r"(?<!\S)and(?!\S)", re.IGNORECASE)  # BibTeX splits a name list at the word «and»
 _DASHES = re.compile("[-\N{EN DASH}\N{EM DASH}]+")  # the separator of a page range, however it was stored
 _ENTRY_KEY = re.compile(r"^@(?!comment\{)[a-z]+\{([^,\n]+),$", re.MULTILINE)
 _CROSSREF: Mapping[str, str] = MappingProxyType(
@@ -108,12 +108,17 @@ def _escape(text: str) -> str:
     return _SPECIAL.sub(lambda match: _TEX[match[0]], " ".join(text.split()))
 
 
+def _name(text: str) -> str:
+    """Return an author name or a part of one, escaped and braced where it holds the word «and»."""
+    return f"{{{_escape(text)}}}" if _AND.search(text) else _escape(text)
+
+
 def _names(work: schema.Work) -> str:
-    """Return the author field: the bibliography's names as `Family, Given` (one without given part braced), else the display names."""
-    if (bibliography := work.metadata.bibliography) is not None:
-        names = [f"{_escape(name.family)}, {_escape(name.given)}" if name.given else f"{{{_escape(name.family)}}}" for name in bibliography.names]
+    """Return the author field: the split names as `Family, Given` (one without given part braced), else the display names."""
+    if split := work.metadata.author_names:
+        names = [f"{_name(name.family)}, {_name(name.given)}" if name.given else f"{{{_escape(name.family)}}}" for name in split]
     else:
-        names = [f"{{{_escape(name)}}}" if _AND.search(name) else _escape(name) for name in work.metadata.authors]
+        names = [_name(name) for name in work.metadata.authors]
     return " and ".join(name for name in names if name.strip("{}"))
 
 

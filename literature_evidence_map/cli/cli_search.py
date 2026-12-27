@@ -37,7 +37,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the arguments of `search` and its handler to `parser`."""
     parser.add_argument("--project", type=Path, required=True, help="project folder")
     start = parser.add_mutually_exclusive_group(required=True)
-    start.add_argument("--query", action="append", metavar="TEXT", help="OpenAlex query; repeat it for more queries")
+    help_query = "OpenAlex query of 1 to 200 characters on one line, none of & = ? # \\; repeat it for more queries"
+    start.add_argument("--query", action="append", metavar="TEXT", help=help_query)
     help_snowball = "work keys or OpenAlex ids whose references and citations are read; none: every work with an OpenAlex id, by tier"
     start.add_argument("--snowball", nargs="*", metavar="ID", help=help_snowball)
     parser.add_argument("--run", required=True, help="run id, also the name of its cache subfolder and report")

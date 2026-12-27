@@ -4,7 +4,7 @@ Responsibilities:
   - Count disc overlaps, label-box overlaps and labels covering another node's disc
   - Count edge crossings on the straight centre-to-centre segments of the drawn pairs
   - Report the edge-length spread, the cluster separation (mean silhouette) and the aspect of the bounding box
-  - Report the share of sub-theme members lying inside the outline of a sub-theme of their cluster they do not name
+  - Report the share of sub-theme members lying inside the outline of another sub-theme of their cluster
 
 Design principles:
   - Metrics are a pure function of the graph and the published layout; floats are rounded to three decimals
@@ -51,8 +51,8 @@ class LayoutMetrics:
     aspect : float
         Width over height of the bounding box of discs and labels.
     subtheme_intrusion : float
-        Share of the sub-theme members whose position lies inside (or on) the outline of a sub-theme of the same cluster
-        that they name neither as sub-theme nor as second sub-theme; 0.0 without sub-themes.
+        Share of the sub-theme members whose position lies inside (or on) the outline of another sub-theme of the same
+        cluster; 0.0 without sub-themes.
 
     """
 
@@ -134,7 +134,7 @@ def _edge_length_statistics(positions: inputs.FloatArray, pairs: inputs.IntArray
 
 
 def _subtheme_intrusion(graph: inputs.LayoutGraph, layout: result.MapLayout) -> float:
-    """Share of the sub-theme members inside the outline of a sub-theme of their cluster they do not name (0.0 without members)."""
+    """Share of the sub-theme members inside the outline of another sub-theme of their cluster (0.0 without members)."""
     members = [node for node in graph.nodes if node.subtheme is not None]
     if not members:
         return 0.0
@@ -143,9 +143,7 @@ def _subtheme_intrusion(graph: inputs.LayoutGraph, layout: result.MapLayout) -> 
     def intrudes(node: inputs.LayoutNode) -> bool:
         point = np.array([layout.positions[node.id] * 2], dtype=np.float64)  # the position as a rect of zero size
         return any(
-            key not in (node.subtheme, node.also_subtheme)
-            and region.cluster == node.cluster
-            and outline.get_distances(point, outlines[key])[0] == 0.0
+            key != node.subtheme and region.cluster == node.cluster and outline.get_distances(point, outlines[key])[0] == 0.0
             for key, region in layout.subregions.items()
         )
 

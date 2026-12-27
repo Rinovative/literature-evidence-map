@@ -151,7 +151,9 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ),
     ("am stärksten angehören; bei Gleichstand entscheidet die Reihenfolge der Themen.", "belong most; on a tie, the order of the topics decides."),
     ("Knoten ohne solche Verbindung stehen im Bereich «Nicht zugeordnet».", "Nodes without such a connection stand in the area «Unassigned»."),
-    ("Weitere Themen stehen beim ausgewählten Knoten unter der Karte.", "Further topics of the selected node appear below the map."),
+    ("Jeder Knoten steht an genau einem Ort.", "Every node stands in exactly one place."),
+    ("Gehört der ausgewählte Knoten auch zu anderen Themen oder Unterthemen,", "If the selected node also belongs to other topics or sub-topics,"),
+    ("stehen sie unter der Karte, und ihre Flächen sind auf der Karte hervorgehoben.", "they are listed below the map and highlighted on it."),
     (
         "Knoten oder Hintergrund ziehen, um einen Knoten zu verschieben oder die Ansicht zu bewegen.",
         "Drag a node or the background to move the node or the view.",
@@ -230,7 +232,6 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
         "Offers of industrial providers. The details name the method and the access.",
     ),
     ("'Begleitpaper · '", "'Companion paper · '"),
-    ("'Begleitpaper · PDF · Seite '", "'Companion paper · PDF · page '"),
     ("'bis '", "'up to '"),
     ("'ohne Jahr'", "'no year'"),
     ("'gliedert sich in'", "'branches into'"),
@@ -306,14 +307,12 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("'Verbindungsschritte · erreichbar bis '", "'Connection steps · reachable up to '"),
     ("'Zuerst einen Knoten wählen'", "'Choose a node first'"),
     ("'o. J.'", "'n. d.'"),
-    ("'Publikationsseite'", "'Publication page'"),
     ("'Volltext über den Verlag'", "'Full text from the publisher'"),
     ("'Keine gesicherte Textstelle im Haupttext'", "'No confirmed passage in the main text'"),
     ("'Keine spezifische Originalstelle zugeordnet'", "'No specific original passage assigned'"),
     ("'Bezugnehmende Arbeit'", "'Citing paper'"),
     ("'Vorlage des Bausteins'", "'Source of the block'"),
     ("'Bezugsarbeit'", "'Reference paper'"),
-    ("'Originalquelle'", "'Original source'"),
     ("Ressourcen zu dieser Arbeit", "Resources of this paper"),
     ("'Publikation · PDF · Seite '", "'Publication · PDF · page '"),
     ("'Publikation · PDF'", "'Publication · PDF'"),
@@ -375,7 +374,8 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("'Der Knoten hat keine erfasste Zuordnung.'", "'The node has no recorded assignment.'"),
     ("'Im Eintrag erfasster Themencluster'", "'Topic cluster recorded in the entry'"),
     ("'Schwerpunkt der verknüpften Arbeiten'", "'Focus of the linked papers'"),
-    ("' · Weitere Themen: '", "' · Further topics: '"),
+    ("'Auch in:'", "'Also in:'"),
+    ("'Auch in (Zahl der verknüpften Arbeiten):'", "'Also in (number of linked papers):'"),
     ('title="Alle Themencluster einblenden">Alle<', 'title="Show all topic clusters">All<'),
     ("' Knoten dieses Clusters isolieren\">'", "' nodes · isolate this cluster\">'"),
     ("Die Auswahl steht in der Mitte.", "The selection stands in the centre."),
@@ -566,8 +566,7 @@ _TRANSLATE = re.compile("|".join(re.escape(german) for german, _ in sorted(_ENGL
 class PageDiagnostics:
     """Bytes of the payload and of the rest of the page, the geometry hash, status counts and the projection's diagnostics.
 
-    `not_found` counts the works whose bibliography was not found in OpenAlex or Crossref, `evidence` the evidence items by status,
-    `unshared` holds the labels of the clusters whose map shows no node shared by two sub-themes, as no arrangement was found.
+    `not_found` counts the works whose bibliography was not found in OpenAlex or Crossref, `evidence` the evidence items by status.
     """
 
     data_bytes: int
@@ -577,7 +576,6 @@ class PageDiagnostics:
     evidence: Mapping[str, int]
     self_references: tuple[str, ...]
     invalid_references: tuple[str, ...]
-    unshared: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -703,6 +701,5 @@ def render_page(  # noqa: PLR0913 - the projection, its geometry, the PDF base a
         evidence=_counts([item.status for item in graph.evidence]),
         self_references=graph.diagnostics.self_references,
         invalid_references=graph.diagnostics.invalid_references,
-        unshared=tuple(cluster.label for cluster in graph.clusters if cluster.key in geometry.unshared),
     )
     return Page(text, diagnostics)

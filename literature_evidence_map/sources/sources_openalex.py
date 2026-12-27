@@ -68,6 +68,8 @@ class SourceWork:
     volume, issue, pages, article_number, publisher : str | None
         The publication data as the source gives it: `pages` a range `first-last` or a lone page; `article_number`
         Crossref only; `publisher` none for an OpenAlex repository (module Design principles).
+    families : tuple[str, ...]
+        The family name of each of `authors`, "" for one the source does not split (an organisation); Crossref only.
 
     """
 
@@ -89,6 +91,7 @@ class SourceWork:
     pages: str | None = None
     article_number: str | None = None
     publisher: str | None = None
+    families: tuple[str, ...] = ()
 
 
 def short_id(value: object) -> str | None:

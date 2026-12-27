@@ -1,10 +1,14 @@
 """Tests of the slide deck of a literature project on a tiny synthetic project with a PDF built in the test.
 
 Responsibilities:
-  - Check the deck order and the work-to-slide map: cover, contents, the overview tables by section titled `1 <label>`
-    in taxonomy order (paginated, rows by tier), then the detail slides with their figure slides, and the core works
-    without slide texts; a sub-theme's table `1.1 <short> · <label>` after its cluster's, then «Ohne Cluster»
-  - Check that the workbook's overview lists the works in exactly the order of the deck's overview tables (two
+  - Check the deck order and the work-to-slide map: cover, contents, the legend, then per section in taxonomy order its
+    overview tables titled `1 <label>` (paginated, rows by tier) and right after them its works' detail slides with
+    their figure slides, and the works without a detail slide; a sub-theme's table `1.1 <short> · <label>` after its
+    cluster's slides, then «Ohne Cluster»
+  - Check the legend slide right after the contents: a row per tier (key, then label and description) and, with a detail
+    slide, one row of the matrix strip's codes and meanings, in German and English headings, its header line linked to
+    the contents; without a detail slide no strip row, and without tiers and without a matrix no legend slide at all
+  - Check that the workbook's works sheet lists the works in exactly the order of the deck's overview tables (two
     clusters, a sub-theme, a work without cluster, rows by tier)
   - Check the presentation choices: chosen columns with area, contribution and year (the
     mechanism column takes the rest of the width, empty values unmarked, the new cells unlinked) and columns without
@@ -12,15 +16,14 @@ Responsibilities:
   - Check that an excluded work leaves the deck: no row, no slide, no count
   - Check that a work whose bibliography was not found has its overview citation and detail title italic grey with the
     label, and a found one its title plain
-  - Check that a slide record without a statement text (a blank statement and a footnote) gives no detail slide and
-    counts its core work among those without slide texts
+  - Check that a slide record without a statement text (a blank statement and a footnote) gives no detail slide
   - Check a detail slide with all four fields: a verified one plain, an unverified one italic grey with its status
     word, a missing one as `missing`
   - Check the strip of the project's first matrix with columns: a cell with a code by its status as a field (a code without a locator
     marked `missing`), a cell without a code as the marked `missing` word
   - Check the figure slides: a pair of wide figures stacked, a pair of tall figures side by side, and a refused figure
     left out and named with its reason; a work whose PDF record has no filed file keeps its detail slide and has each
-    figure refused as `no_pdf`
+    figure refused as `no_pdf`; a stored region decides the picture
   - Check that a figure slide has no footer and no master graphics, its captions in a small line under the title and
     its figures down to the slide's bottom edge, while a text slide keeps its footer, and that a project without tiers
     has overview tables without the tier column at the same total width
@@ -94,7 +97,7 @@ SETTINGS = {
             "key": "criteria",
             "label": "Kriterien",
             "columns": [{"key": "mass", "label": "Masse"}, {"key": "energy", "label": "Energie"}],
-            "codes": [{"code": "R", "meaning": "representation"}, {"code": "T", "meaning": "training"}],
+            "codes": [{"code": "R", "meaning": "representation: fixed by the model"}, {"code": "T", "meaning": "training"}],
         },
         {"key": "later", "label": "Weitere", "columns": [{"key": "volume", "label": "Volumen"}]},
     ],
@@ -213,35 +216,34 @@ def _texts(slide: Any) -> dict[str, Any]:  # noqa: ANN401 - a python-pptx slide
     return {shape.text_frame.text: shape.text_frame.paragraphs[0].runs[0] for shape in slide.shapes if shape.has_text_frame and shape.text_frame.text}
 
 
-def test_the_deck_orders_tables_then_details_with_figures_and_maps_every_work(project: Path) -> None:
+def test_each_topics_tables_are_followed_by_its_works_details_with_figures_and_every_work_is_mapped(project: Path) -> None:
     summary, out = _build(project)
     fillers = [f"2001_Filler_{index:02d}" for index in range(10)]
-    assert summary.slides == 9  # cover, contents, c1 in two tables, c2, the first work's detail and two figures, the other's detail
-    assert summary.works[FIRST] == slides.WorkSlides(3, 6)
-    assert summary.works[SECOND] == slides.WorkSlides(3, None)
-    assert summary.works[OTHER] == slides.WorkSlides(5, 9)
-    assert [summary.works[key].deck_slide for key in fillers] == [3] * 8 + [4] * 2  # rows by tier: K1, K2, then V
-    assert summary.without_texts == (SECOND,)
+    assert summary.slides == 10  # cover, contents, legend, c1 in two tables, its first work's detail and two figures, c2, its work's detail
+    assert summary.works[FIRST] == slides.WorkSlides(4, 6)
+    assert summary.works[SECOND] == slides.WorkSlides(4, None)
+    assert summary.works[OTHER] == slides.WorkSlides(9, 10)
+    assert [summary.works[key].deck_slide for key in fillers] == [4] * 8 + [5] * 2  # rows by tier: K1, K2, then V
     deck = Presentation(str(out))
-    rows = [row.cells[0].text for row in deck.slides[2].shapes[-1].table.rows]  # the table is the last shape of a table slide
+    rows = [row.cells[0].text for row in deck.slides[3].shapes[-1].table.rows]  # the table is the last shape of a table slide
     assert rows[:3] == ["Zitation", "Smith (2020)", "Lee (2021)"]
     contents = [[cell.text for cell in row.cells] for row in deck.slides[1].shapes[-1].table.rows]
-    assert contents == [["Cluster", "Arbeiten", "Folie"], ["1 Rauschen", "12", "3"], ["2 Transport", "1", "5"]]
+    assert contents == [["Cluster", "Arbeiten", "Folie"], ["1 Rauschen", "12", "4"], ["2 Transport", "1", "9"]]
 
 
 def test_a_slide_record_without_statement_text_gives_no_detail_slide(project: Path) -> None:
     textless = {"problem": {"text": " ", "locator": UNVERIFIED}, "footnote": "A footnote alone."}
     store.write_record(project / "records" / "works" / f"{SECOND}.yaml", _work(SECOND, "c1", "K2", core=True, slide=textless))
     summary, _ = _build(project)
-    assert (summary.slides, summary.works[SECOND], summary.without_texts) == (9, slides.WorkSlides(3, None), (SECOND,))
+    assert (summary.slides, summary.works[SECOND]) == (10, slides.WorkSlides(4, None))
 
 
 def test_an_excluded_work_leaves_the_deck(project: Path) -> None:
     store.write_record(project / "records" / "exclusions.yaml", [schema.Exclusion(id=SECOND, reason="off topic")])
     summary, out = _build(project)
-    assert (SECOND in summary.works, summary.without_texts, summary.slides) == (False, (), 9)
+    assert (SECOND in summary.works, summary.slides) == (False, 10)
     contents = [[cell.text for cell in row.cells] for row in Presentation(str(out)).slides[1].shapes[-1].table.rows]
-    assert contents[1] == ["1 Rauschen", "11", "3"]
+    assert contents[1] == ["1 Rauschen", "11", "4"]
 
 
 def test_a_detail_slide_shows_each_field_by_its_status(project: Path) -> None:
@@ -257,7 +259,7 @@ def test_a_detail_slide_shows_each_field_by_its_status(project: Path) -> None:
 
 def test_the_strip_shows_a_cell_with_a_code_by_its_status_and_one_without_as_missing(project: Path) -> None:
     deck = Presentation(str(_build(project)[1]))
-    first, other = _texts(deck.slides[5]), _texts(deck.slides[8])  # the detail slides of the first work and of the other
+    first, other = _texts(deck.slides[5]), _texts(deck.slides[9])  # the detail slides of the first work and of the other
     marked, plain, empty = first["Masse R"], first["Energie T"], other["Masse fehlt"]  # a code keeps its cell: no status word
     assert (marked.font.italic, plain.font.italic, empty.font.italic) == (True, False, True)
     assert str(marked.font.color.rgb) == str(empty.font.color.rgb) == "808080"
@@ -269,8 +271,8 @@ def test_a_work_whose_bibliography_was_not_found_has_its_citation_and_detail_tit
     unidentified = other.metadata.model_copy(update={"identified_from": None})
     store.write_record(project / "records" / "works" / f"{OTHER}.yaml", other.model_copy(update={"metadata": unidentified}))
     deck = Presentation(str(_build(project)[1]))
-    citation = deck.slides[4].shapes[-1].table.cell(1, 0).text_frame.paragraphs[0].runs[0]  # the c2 table holds the other work alone
-    title = _texts(deck.slides[8])[f"Title ting [{NOT_FOUND}]"]
+    citation = deck.slides[8].shapes[-1].table.cell(1, 0).text_frame.paragraphs[0].runs[0]  # the c2 table holds the other work alone
+    title = _texts(deck.slides[9])[f"Title ting [{NOT_FOUND}]"]
     assert (citation.text, citation.font.italic, title.font.italic) == (f"Kim (2019) [{NOT_FOUND}]", True, True)
     assert str(citation.font.color.rgb) == str(title.font.color.rgb) == "808080"
     first = _texts(deck.slides[5])["Title flow"]  # a found bibliography stays unmarked
@@ -296,7 +298,7 @@ def test_a_work_whose_pdf_record_has_no_filed_file_keeps_its_detail_slide_and_re
     summary, _ = _build(project)
     requests = [*((page, CAPTIONS[page - 1][:-1]) for page in (1, 2, 3, 4)), (2, "Figure 9: Not on this page")]
     assert summary.refused == tuple(slides.RefusedFigure(FIRST, page, caption, "no_pdf") for page, caption in requests)
-    assert (summary.slides, summary.works[FIRST]) == (7, slides.WorkSlides(3, 6))  # its detail slide, no figure slide
+    assert (summary.slides, summary.works[FIRST]) == (8, slides.WorkSlides(4, 6))  # its detail slide, no figure slide
 
 
 def _shape(slide: Any, text: str) -> Any:  # noqa: ANN401 - a python-pptx shape
@@ -342,21 +344,85 @@ def test_the_deck_links_footer_contents_headers_overview_entries_and_pdfs(projec
     pdf = f"../pdfs/01_Rauschen/{FIRST}.pdf"  # filed by the build into its section folder
     assert _target(deck, _shape(deck.slides[5], "Demo Literature")) == 1  # the footer title
     contents = deck.slides[1].shapes[-1].table
-    assert [_target(deck, contents.cell(row, 0).text_frame.paragraphs[0].runs[0]) for row in (1, 2)] == [3, 5]  # each section
-    assert _target(deck, _shape(deck.slides[2], "Literaturübersicht")) == 2  # an overview's header line: the contents
-    overview = deck.slides[2].shapes[-1].table
+    assert [_target(deck, contents.cell(row, 0).text_frame.paragraphs[0].runs[0]) for row in (1, 2)] == [4, 9]  # each section
+    assert _target(deck, _shape(deck.slides[3], "Literaturübersicht")) == 2  # an overview's header line: the contents
+    overview = deck.slides[3].shapes[-1].table
     entries = [[_target(deck, overview.cell(row, column).text_frame.paragraphs[0].runs[0]) for column in (0, 1, 2)] for row in (1, 2)]
     assert entries == [[6, 6, None], [None, None, None]]  # citation and method to the detail slide, none without one
     header = _shape(deck.slides[5], "1 Rauschen \N{EN DASH} Smith (2020) \N{MIDDLE DOT} K1")
     citation = header.text_frame.paragraphs[0].runs[1]
-    assert (_target(deck, header), citation.text, _target(deck, citation)) == (3, "Smith (2020)", pdf)  # up a level; the citation to the PDF
+    assert (_target(deck, header), citation.text, _target(deck, citation)) == (4, "Smith (2020)", pdf)  # up a level; the citation to the PDF
     figure = deck.slides[6]
     figure_header = _shape(figure, header.text_frame.text)  # a figure slide's header line links as its detail slide's
-    assert (_target(deck, figure_header), _target(deck, figure_header.text_frame.paragraphs[0].runs[1])) == (3, pdf)
+    assert (_target(deck, figure_header), _target(deck, figure_header.text_frame.paragraphs[0].runs[1])) == (4, pdf)
     pictures = [shape for shape in figure.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE]
     assert [_target(deck, picture) for picture in pictures] == [pdf, pdf]
-    other = _shape(deck.slides[8], "2 Transport \N{EN DASH} Kim (2019) \N{MIDDLE DOT} K1")  # a work without PDF
-    assert (_target(deck, other), _target(deck, other.text_frame.paragraphs[0].runs[1])) == (5, None)
+    other = _shape(deck.slides[9], "2 Transport \N{EN DASH} Kim (2019) \N{MIDDLE DOT} K1")  # a work without PDF
+    assert (_target(deck, other), _target(deck, other.text_frame.paragraphs[0].runs[1])) == (9, None)
+
+
+@pytest.mark.parametrize(
+    ("language", "words"),
+    [
+        ("de", ("Legende", "Literaturübersicht", ["Kürzel", "Bedeutung"], "Zitation")),
+        ("en", ("Legend", "Literature overview", ["Code", "Meaning"], "Citation")),
+    ],
+)
+def test_the_legend_follows_the_contents_with_a_row_per_tier_and_one_for_the_strip_codes(
+    project: Path, language: str, words: tuple[str, str, list[str], str]
+) -> None:
+    title, overview, head, citation = words
+    tiers = [
+        {"key": key, "label": label, "description": description, "core": key != "V"}
+        for key, label, description in (("K1", "Foundation", "Direct predecessors"), ("K2", "Related", "Same task"), ("V", "Peripheral", "Other"))
+    ]
+    store.write_record(project / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS | {"language": language, "tiers": tiers}))
+    summary, out = _build(project)
+    deck = Presentation(str(out))
+    legend, first = deck.slides[2], deck.slides[3]  # the slide after the contents, then the first overview table
+    assert slides._LABELS[language]["contents"] in _texts(deck.slides[1])
+    assert title in _texts(legend)
+    assert _target(deck, _shape(legend, overview)) == 2  # its header line links to the contents, like an overview's
+    rows = [[cell.text for cell in row.cells] for row in legend.shapes[-1].table.rows]
+    assert rows == [
+        head,
+        ["K1", "Foundation: Direct predecessors"],
+        ["K2", "Related: Same task"],
+        ["V", "Peripheral: Other"],
+        ["Kriterien", "R representation \N{MIDDLE DOT} T training"],  # the first matrix with columns, its codes and short meanings
+    ]
+    assert first.shapes[-1].table.cell(0, 0).text == citation
+    assert summary.works[FIRST].deck_slide == 4
+
+
+def test_without_a_detail_slide_the_legend_has_no_row_of_strip_codes(project: Path) -> None:
+    for key in (FIRST, OTHER):  # no work keeps slide texts
+        work = store.load_project(project).works[key]
+        store.write_record(project / "records" / "works" / f"{key}.yaml", work.model_copy(update={"slide": None}))
+    summary, out = _build(project)
+    deck = Presentation(str(out))
+    assert summary.slides == 6  # cover, contents, legend, c1 in two tables, c2
+    assert all(placed.detail_slide is None for placed in summary.works.values())
+    rows = [[cell.text for cell in row.cells] for row in deck.slides[2].shapes[-1].table.rows]
+    assert rows == [["Kürzel", "Bedeutung"], ["K1", "K1"], ["K2", "K2"], ["V", "V"]]  # a description that repeats the label is not shown
+
+
+def test_a_project_without_tiers_and_without_a_matrix_has_no_legend_and_its_first_table_follows_the_contents(project: Path) -> None:
+    for work in store.load_project(project).works.values():
+        untiered = work.classification.model_copy(update={"tier": None})
+        store.write_record(
+            project / "records" / "works" / f"{work.key}.yaml",
+            work.model_copy(update={"classification": untiered, "matrix": schema.WorkMatrix()}),
+        )
+    store.write_record(project / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS | {"tiers": [], "matrices": []}))
+    summary, out = _build(project)
+    deck = Presentation(str(out))
+    assert summary.slides == 9  # the legend slide is the only one fewer than with tiers and the strip
+    assert min(placed.deck_slide for placed in summary.works.values()) == 3  # the first table is the slide after the contents
+    assert summary.works[FIRST].detail_slide is not None  # a detail slide exists, but shows no strip
+    assert not any("Legende" in _texts(slide) for slide in deck.slides)
+    assert [cell.text for cell in deck.slides[2].shapes[-1].table.rows[0].cells] == ["Zitation", "Methode", "Mechanismus"]
+    assert _contents(out)[1:] == [["1 Rauschen", "12", "3"], ["2 Transport", "1", "8"]]
 
 
 def test_a_crop_too_small_for_the_taller_area_stays_and_is_drawn_at_max_upscale(project: Path) -> None:
@@ -375,9 +441,26 @@ def test_a_crop_too_small_for_the_taller_area_stays_and_is_drawn_at_max_upscale(
     assert Emu(picture.height).cm == pytest.approx(evidence.figures.MAX_UPSCALE * height / slides._DISPLAY_DPI * 2.54)  # grown to the limit
 
 
+def test_a_stored_region_decides_the_picture_of_the_figure_slide(project: Path) -> None:
+    region = (0.08, 0.25, 0.7, 0.43)  # the small drawing with its caption, which the search leaves out
+    work = store.load_project(project).works[FIRST]
+    assert work.slide is not None
+    figures = [[schema.SlideFigure(page=5, caption=CAPTIONS[4][:-1], region=region)]]
+    store.write_record(
+        project / "records" / "works" / f"{FIRST}.yaml", work.model_copy(update={"slide": work.slide.model_copy(update={"figures": figures})})
+    )
+    summary, out = _build(project)
+    assert summary.refused == ()
+    (picture,) = [shape for shape in Presentation(str(out)).slides[6].shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    pdf = pdfs.pdf_files(project)[f"{FIRST}.pdf"]
+    requests = [evidence.figures.FigureRequest(5, CAPTIONS[4][:-1], stated) for stated in (region, None)]
+    stated, searched = evidence.figures.resolve_figures(pdf, evidence.text.read_page_texts(pdf), requests, display=slides.DISPLAY_BOX)
+    assert picture.image.blob == stated.image != searched.image
+
+
 def test_a_project_without_tiers_has_no_tier_column_and_keeps_the_table_width(project: Path) -> None:
     def table(path: Path) -> Any:  # noqa: ANN401 - a python-pptx table
-        return Presentation(str(_build(path)[1])).slides[2].shapes[-1].table
+        return Presentation(str(_build(path)[1])).slides[3].shapes[-1].table  # the first overview table, after the legend
 
     tiered = table(project)
     for work in store.load_project(project).works.values():
@@ -416,12 +499,12 @@ def test_a_deck_groups_by_cluster_then_its_sub_themes_then_the_works_without_clu
     _classify(project, SECOND, cluster="c1a")
     _classify(project, "2001_Filler_09", cluster=None)
     summary, out = _build(project)
-    rows = [["Cluster", "Arbeiten", "Folie"], ["1 Rauschen", "10", "3"], ["1.1 Rauschen \N{MIDDLE DOT} Fluss", "1", "4"], ["2 Transport", "1", "5"]]
-    assert _contents(out) == [*rows, ["Ohne Cluster", "1", "6"]]
-    assert (summary.works[SECOND].deck_slide, summary.works["2001_Filler_09"].deck_slide) == (4, 6)
+    rows = [["Cluster", "Arbeiten", "Folie"], ["1 Rauschen", "10", "4"], ["1.1 Rauschen \N{MIDDLE DOT} Fluss", "1", "8"], ["2 Transport", "1", "9"]]
+    assert _contents(out) == [*rows, ["Ohne Cluster", "1", "11"]]
+    assert (summary.works[SECOND].deck_slide, summary.works["2001_Filler_09"].deck_slide) == (8, 11)
 
 
-def test_the_workbook_overview_lists_the_works_in_the_decks_order(project: Path) -> None:
+def test_the_workbooks_works_sheet_lists_the_works_in_the_decks_order(project: Path) -> None:
     clusters = [*store.load_project(project).taxonomy.topic_clusters, schema.TopicCluster(key="c1a", label="Fluss", short="Fl", parent="c1")]
     store.write_record(project / "records" / "taxonomy" / "topic_clusters.yaml", clusters)
     _classify(project, SECOND, cluster="c1a")
@@ -431,8 +514,8 @@ def test_the_workbook_overview_lists_the_works_in_the_decks_order(project: Path)
     tables = sorted({placed.deck_slide for placed in summary.works.values()})
     shown = [row.cells[0].text for number in tables for row in list(deck.slides[number - 1].shapes[-1].table.rows)[1:]]
     loaded = store.load_project(project)
-    sheet = load_workbook(BytesIO(xlsx.build_xlsx(loaded, {}, dark=False)[0]))["Übersicht"]
-    keys = [row[0] for row in sheet.iter_rows(min_row=3, values_only=True)]
+    sheet = load_workbook(BytesIO(xlsx.build_xlsx(loaded, {})[0]))["Arbeiten"]
+    keys = [row[-1] for row in sheet.iter_rows(min_row=2, values_only=True)]  # the key is the last column
     fillers = [f"2001_Filler_{index:02d}" for index in range(9)]
     assert keys == [FIRST, *fillers, SECOND, OTHER, "2001_Filler_09"]  # c1 by tier (K1, then V), its sub-theme, c2, no cluster
     assert shown == [loaded.works[key].metadata.citation_label for key in keys]
@@ -446,7 +529,7 @@ def test_chosen_slide_columns_show_area_contribution_and_year_and_the_mechanism_
     )
     _present(project, slide_columns=["citation", "area", "contribution", "year", "mechanism"])
     deck = Presentation(str(_build(project)[1]))
-    table = deck.slides[2].shapes[-1].table
+    table = deck.slides[3].shapes[-1].table
     assert [[table.cell(row, column).text for column in range(5)] for row in (0, 1, 2)] == [
         ["Zitation", "Bereich", "Beitragsart", "Jahr", "Mechanismus"],
         ["Smith (2020)", "Diffusion models", "Verfahren", "2020", ""],
@@ -460,7 +543,7 @@ def test_chosen_slide_columns_show_area_contribution_and_year_and_the_mechanism_
 
 def test_slide_columns_without_mechanism_are_scaled_to_the_content_width(project: Path) -> None:
     _present(project, slide_columns=["citation", "method", "year"])
-    table = Presentation(str(_build(project)[1])).slides[2].shapes[-1].table
+    table = Presentation(str(_build(project)[1])).slides[3].shapes[-1].table
     widths = [Emu(column.width).cm for column in table.columns]
     assert widths == pytest.approx([6.0 * 30.58 / 14.5, 6.5 * 30.58 / 14.5, 2.0 * 30.58 / 14.5], abs=0.001)
 
@@ -486,20 +569,20 @@ def test_the_overview_shows_method_with_short_name_and_the_first_sentence_of_the
     for key, short in ((SECOND, "Method orks"), ("2001_Filler_00", "r_00")):  # equal to the method, and inside it
         repeated = works[key].classification.model_copy(update={"method_short": short})
         store.write_record(project / "records" / "works" / f"{key}.yaml", works[key].model_copy(update={"classification": repeated}))
-    table = Presentation(str(_build(project)[1])).slides[2].shapes[-1].table
+    table = Presentation(str(_build(project)[1])).slides[3].shapes[-1].table
     rows = [[table.cell(row, column).text for column in (1, 2)] for row in (1, 2, 3)]
     assert rows == [["Method flow \N{MIDDLE DOT} A one-line mechanism", "Couples two graph networks."], ["Method orks", ""], ["Method r_00", ""]]
 
 
 def test_the_overview_has_the_text_sizes_of_the_earlier_decks_and_fewer_rows_when_they_grow(project: Path) -> None:
-    table = Presentation(str(_build(project)[1])).slides[2].shapes[-1].table
+    table = Presentation(str(_build(project)[1])).slides[3].shapes[-1].table
     sizes = [[table.cell(row, column).text_frame.paragraphs[0].runs[0].font.size.pt for column in range(4)] for row in (0, 1)]
     assert sizes == [[14, 14, 14, 14], [12.5, 13, 12.5, 12.5]]  # heads; citation, method, mechanism and tier
     for work in store.load_project(project).works.values():  # a first sentence of four lines makes every row taller
         long = work.display.model_copy(update={"description": FILLER * 2 + "end."})
         store.write_record(project / "records" / "works" / f"{work.key}.yaml", work.model_copy(update={"display": long}))
     summary, _ = _build(project)
-    assert [summary.works[f"2001_Filler_{index:02d}"].deck_slide for index in range(10)] == [3, 3, 3, 4, 4, 4, 4, 4, 5, 5]
+    assert [summary.works[f"2001_Filler_{index:02d}"].deck_slide for index in range(10)] == [4, 4, 4, 5, 5, 5, 5, 5, 6, 6]
 
 
 def test_a_dark_deck_without_template_has_a_dark_master_background_and_light_ink(project: Path) -> None:
@@ -535,13 +618,13 @@ def _template(path: Path, size: tuple[int, int] = (12_192_000, 6_858_000), *, bl
 def test_a_deck_on_a_template_drops_its_slides_and_metadata_and_keeps_its_master_background(project: Path) -> None:
     summary, out = _build(project, template=_template(project.parent / "template.pptx"), dark=True)
     deck = Presentation(str(out))
-    assert summary.slides == len(deck.slides) == 9  # as without template
+    assert summary.slides == len(deck.slides) == 10  # as without template
     assert str(deck.slide_master.background.fill.fore_color.rgb) == "112233"
     assert all(slide.follow_master_background and slide.slide_layout.name == "Blank" for slide in deck.slides)
     assert not any("Example" in shape.text_frame.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame)
     assert deck.core_properties.category == ""  # the template's document properties do not travel into the deck
     with zipfile.ZipFile(out) as archive:
-        assert len([name for name in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]) == 9
+        assert len([name for name in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]) == 10
         assert "docProps/custom.xml" not in archive.namelist()
 
 

@@ -6,8 +6,8 @@ Responsibilities:
 Design principles:
   - An answer belongs to the queried DOI only when its `message.DOI` is that DOI after normalisation; an answer without
     it or with another DOI is refused, never taken for the queried work
-  - Authors are `given family`, or `name` for an organisation; the year and date come from `issued.date-parts`, the date
-    only when it has a month
+  - Authors are `given family`, with the family name kept beside it, or `name` for an organisation; the year and date come
+    from `issued.date-parts`, the date only when it has a month
   - A field the answer lacks or holds in another type is empty, never guessed: a date counts only as an object whose
     `date-parts` starts with a list that starts with an integer (no boolean)
 
@@ -53,12 +53,14 @@ def _date(message: dict[str, Any]) -> tuple[int | None, str | None]:
     return numbers[0], date
 
 
-def _author(entry: object) -> str | None:
-    """Return the display name of a Crossref author entry."""
+def _author(entry: object) -> tuple[str, str] | None:
+    """Return the display name of a Crossref author entry and its family name, "" for one without (an organisation)."""
     if not isinstance(entry, dict):
         return None
-    name = " ".join(part for part in (entry.get("given"), entry.get("family")) if isinstance(part, str) and part.strip())
-    return name or (entry.get("name") if isinstance(entry.get("name"), str) else None)
+    family = entry["family"] if isinstance(entry.get("family"), str) else ""
+    name = " ".join(part for part in (entry.get("given"), family) if isinstance(part, str) and part.strip())
+    name = name or (entry["name"] if isinstance(entry.get("name"), str) else "")
+    return (name, family.strip()) if name else None
 
 
 def _message(client: http.JsonClient, normalized: str) -> dict[str, Any] | None:
@@ -96,14 +98,15 @@ def _first(value: object) -> str | None:
 def _work(message: dict[str, Any], normalized: str) -> openalex.SourceWork:
     """Return the `SourceWork` of a Crossref message object for the normalised DOI."""
     year, date = _date(message)
-    authors, url = message.get("author"), message.get("URL")
+    entries, url = message.get("author"), message.get("URL")
+    authors = [author for entry in (entries if isinstance(entries, list) else []) if (author := _author(entry))]
     text = {name: value for name in _TEXTS if isinstance(value := message.get(name), str)}
     return openalex.SourceWork(
         source="crossref",
         id=None,
         doi=normalized,
         title=_first(message.get("title")),
-        authors=tuple(name for entry in (authors if isinstance(authors, list) else []) if (name := _author(entry))),
+        authors=tuple(display for display, _ in authors),
         year=year,
         publication_date=date,
         open_access=None,
@@ -116,4 +119,5 @@ def _work(message: dict[str, Any], normalized: str) -> openalex.SourceWork:
         pages=text.get("page"),
         article_number=text.get("article-number"),
         publisher=text.get("publisher"),
+        families=tuple(family for _, family in authors),
     )

@@ -10,8 +10,7 @@ Responsibilities:
   - Remove box overlaps along the stress directions, regrow and separate the frames and stretch the
     cluster positions along one axis until the bounding box of all boxes has the target aspect
   - Draw the published regions as rounded outlines around the boxes (`layout_outline`): one per cluster around all its
-    boxes, one per sub-theme around the boxes of every node naming it with its caption anchor, and keep the other
-    groups of a cluster clear of a sub-theme's outline
+    boxes, one per sub-theme around the boxes of its nodes with its caption anchor
 
 Design principles:
   - Deterministic: nodes arrive sorted by id, one numpy default_rng(0) is consumed cluster by cluster in
@@ -25,38 +24,25 @@ Design principles:
     aligned separated boxes and frames stay separated under the final stretch
   - Sub-themes only add: a cluster with a single group of members takes exactly the plain path, so a graph
     without sub-themes keeps its layout bit for bit, and a nested cluster draws as many random numbers as a
-    plain one, so the clusters after it see the same draws; without second sub-themes no clearing pass runs, so
-    such a graph keeps its node positions
-  - Shared nodes never stop the layout: a cluster whose clearing does not converge is laid out again from the same
-    generator state with every node in its first sub-theme only, and its key is returned (module notes)
+    plain one, so the clusters after it see the same draws
+  - Every node stands in exactly one sub-theme, so the outlines of two sub-themes never share a box
 
 This module does NOT:
   - Round coordinates, route edges, compute quality metrics or read and write files
 
 Notes:
-  Nested layout of a cluster with sub-themes: its members form one group per pair of named sub-themes, i.e. one per
-  sub-theme, one per unordered pair (sub-theme, second sub-theme) for the shared nodes and one for the members
+  Nested layout of a cluster with sub-themes: its members form one group per sub-theme and one for the members
   without (hierarchy nodes, resources, works without sub-theme); a cluster with a single group is laid out plainly.
   The groups take the roles the clusters have at the top level: frames sized from their boxes (PACK, ASPECT),
-  centres by stress on their coupling through the cluster's internal edges (the coupling pulls a pair group toward
-  both sub-themes' groups), separated by SUB_GAP; every group is laid out by the plain per-cluster layout on its
-  frame, its internal edges only (an edge to another group pulls toward that group's frame), and its overlaps
-  removed. The enclosing ellipses of the laid-out groups (margin SUB_MARGIN) are then separated by SUB_GAP, moving
-  each group rigidly. A sub-theme's region is the outline (margin SUB_MARGIN) of the boxes of every node naming it,
-  so it holds its own group and its pair groups; with shared nodes, passes then move whole groups rigidly out of the
-  outlines they do not name (by the support functions of the convex outlines, until SUB_GAP lies between them),
-  recompute the outlines and separate the groups again until no box comes within SUB_MARGIN + GAP of a foreign
-  outline. When ITER_CLEAR passes do not get there, the cluster falls back: the second sub-themes of its nodes are
-  dropped for its layout, sub-theme outlines and caption anchors (below, its nodes name their first sub-theme only),
-  so its separated groups need no clearing; a sub-theme no node names first then has no region. The other clusters
-  keep their inner layouts, because the fallback consumes the same draws.
-  Invariant: no padded box intersects the outline of a sub-theme of its cluster that its node does not name, grown by
-  SUB_MARGIN (the margin an outline keeps around its own boxes; GAP above it covers the 0.1 rounding of the published
-  positions and vertices, so no foreign label touches an outline), and every box lies inside the outlines
-  of the sub-themes its node names and of its cluster, so a shared node lies where its two outlines overlap. A
-  cluster's outline (margin ELLIPSE_MARGIN around all its boxes) holds its sub-theme outlines by construction. A
-  sub-theme's caption anchor lies SUB_MARGIN above the top centre of the bounding box of the boxes of its nodes naming
-  only it (of all its nodes if none does).
+  centres by stress on their coupling through the cluster's internal edges, separated by SUB_GAP; every group is laid
+  out by the plain per-cluster layout on its frame, its internal edges only (an edge to another group pulls toward
+  that group's frame), and its overlaps removed. The enclosing ellipses of the laid-out groups (margin SUB_MARGIN) are
+  then separated by SUB_GAP, moving each group rigidly. A sub-theme's region is the outline (margin SUB_MARGIN) of the
+  boxes of its group.
+  Invariant: every box lies inside the outline of its sub-theme and of its cluster, and the outlines of two sub-themes
+  of a cluster do not overlap. A cluster's outline (margin ELLIPSE_MARGIN around all its boxes) holds its sub-theme
+  outlines by construction. A sub-theme's caption anchor lies SUB_MARGIN above the top centre of the bounding box of
+  its boxes.
 
 """
 
@@ -86,7 +72,6 @@ ROT_STEP = 5  # degrees between candidate rotations of the cluster-centre layout
 ELLIPSE_MARGIN = 40.0  # added to both semi-axes of a cluster's frame and the corner radius of its outline
 SUB_MARGIN = 12.0  # added to both semi-axes of a group's frame and the corner radius of a sub-theme's outline
 SUB_GAP = 30.0  # clearance between the group regions of a cluster with sub-themes (support-function test)
-ITER_CLEAR = 200  # passes that move the groups of a cluster out of the sub-regions they do not name
 TARGET_MEDIAN_DISTANCE = 0.8  # median target distance inside a cluster (unit region)
 EXTERNAL_TARGET_RADIUS = 0.9  # radius (unit region) toward which nodes with external edges are pulled
 STRETCH_DOUBLINGS, STRETCH_BISECTIONS = 12, 50  # bracket and bisection steps of the final stretch
@@ -107,10 +92,6 @@ class _Problem:
     weights: inputs.FloatArray  # pair weight per row of edges
     centres: inputs.FloatArray  # region centres (K x 2)
     radii: inputs.FloatArray  # region semi-axes (K x 2)
-
-
-class _ClearingError(RuntimeError):
-    """The groups of a cluster could not be moved out of the sub-regions they do not name."""
 
 
 def _smacof(
@@ -269,72 +250,17 @@ def _inner(k: int, members: inputs.IntArray, problem: _Problem, rng: np.random.G
     return x * (FILL / max(float(np.hypot(x[:, 0], x[:, 1]).max()), _EPS))
 
 
-def _clear(
-    centres: inputs.FloatArray,
-    placed: inputs.FloatArray,
-    group: inputs.IntArray,
-    names: inputs.IntArray,
-    frames: inputs.FloatArray,
-) -> inputs.FloatArray:
-    """Group centres at which no member's box comes within SUB_MARGIN of a sub-region its node does not name (module notes).
-
-    `placed` are the members' padded boxes (m x 4) as laid out, where their groups have the enclosing ellipses `frames`
-    (cx, cy, rx, ry per group), `centres` the separated group centres and `names` the sub-theme and second sub-theme
-    per member (-1: none). A pass recomputes the sub-region outlines from the current boxes, moves every group with a
-    box closer than SUB_MARGIN + GAP to the outline of a sub-region it does not name rigidly along the line from that
-    outline's centroid to its own outline's centroid until the support functions of the two convex outlines leave
-    SUB_GAP between them (SUB_GAP > SUB_MARGIN, so the grown outline is cleared too), and separates the group frames
-    again; it repeats until a pass changes nothing.
-
-    Raises
-    ------
-    _ClearingError
-        The passes did not converge within ITER_CLEAR; `compute_twostage_layout` then drops the second sub-themes.
-
-    """
-    centres = centres.copy()
-    subthemes = np.unique(names[names >= 0])
-    named = [set(names[group == g].ravel().tolist()) for g in range(len(centres))]  # one pair of names per group
-    # A box clears a foreign outline grown by the margin an outline keeps around its own boxes, plus GAP: the published
-    # geometry rounds positions and vertices by at most 0.05 each, which must not turn a box just outside into one inside.
-    reach = SUB_MARGIN + GAP
-    for _ in range(ITER_CLEAR):
-        rects = placed + (centres - frames[:, :2])[group][:, [0, 1, 0, 1]]
-        regions = {s: outline.get_outline(rects[(names == s).any(1)], SUB_MARGIN) for s in subthemes.tolist()}
-        own = [outline.get_outline(rects[group == g], SUB_MARGIN) for g in range(len(centres))]
-        moved = False
-        for g in range(len(centres)):
-            for s, region in regions.items():
-                if s in named[g] or not (outline.get_distances(rects[group == g], region) < reach).any():
-                    continue
-                d = outline.get_centroid(own[g]) - outline.get_centroid(region)
-                dist = float(np.hypot(d[0], d[1]))
-                u = d / dist if dist > 0 else np.array([1.0, 0.0])
-                step = max(float((region @ u).max() + SUB_GAP - (own[g] @ u).min()), _TOLERANCE) * u
-                centres[g] += step
-                own[g] = own[g] + step
-                moved = True
-        separated = _separate(centres, frames[:, 2], frames[:, 3], SUB_GAP)
-        if not moved and np.array_equal(separated, centres):
-            return centres
-        centres = separated
-    msg = f"clearing the groups out of the sub-regions they do not name did not converge in {ITER_CLEAR} passes"
-    raise _ClearingError(msg)
-
-
-def _nested(  # noqa: PLR0913 - the arrays of one cluster
+def _nested(
     members: inputs.IntArray,
     group: inputs.IntArray,
-    names: inputs.IntArray,
     problem: _Problem,
     boxes: inputs.FloatArray,
     rng: np.random.Generator,
 ) -> inputs.FloatArray:
     """Overlap-free positions of a cluster's members relative to its centre, each group in its own region (module notes).
 
-    `group` numbers the groups of the members from 0, `names` holds the sub-theme and second sub-theme of all nodes
-    (n x 2, -1: none) and `boxes` the padded node boxes of all nodes. The groups draw from rng in turn, together exactly
-    the draws of the members as one cluster.
+    `group` numbers the groups of the members from 0 and `boxes` holds the padded node boxes of all nodes. The groups
+    draw from rng in turn, together exactly the draws of the members as one cluster.
     """
     box_centre, area = (boxes[:, :2] + boxes[:, 2:]) / 2, (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
     n_groups = len(np.unique(group))
@@ -365,28 +291,22 @@ def _nested(  # noqa: PLR0913 - the arrays of one cluster
     # The planned regions only estimate the groups' extent: separating the enclosing ellipses of the laid-out groups
     # keeps every group's boxes, and so its sub-region, clear of the others.
     separated = _separate(ellipses[:, :2], ellipses[:, 2], ellipses[:, 3], SUB_GAP)
-    if (names[members, 1] >= 0).any():  # shared nodes widen two sub-regions over their own group: clear the others out
-        separated = _clear(separated, placed[:, [0, 1, 0, 1]] + boxes[members], group, names[members], ellipses)
     return placed + (separated - ellipses[:, :2])[group] - (separated.min(0) + separated.max(0)) / 2
 
 
 def _lay_out(  # noqa: PLR0913 - the arrays of one cluster
     k: int,
     members: inputs.IntArray,
-    names: inputs.IntArray,
+    subtheme: inputs.IntArray,
     problem: _Problem,
     boxes: inputs.FloatArray,
     rng: np.random.Generator,
 ) -> inputs.FloatArray:
     """Overlap-free positions of cluster k's members, nested when they form two or more groups (arguments as in `_nested`)."""
-    # Group key per member: its unordered pair of sub-themes, (first, second + 1) in lexicographic order; without a second
-    # sub-theme the key orders as the sub-theme alone. Members without sub-theme form one group.
-    own = names[members]
-    shared = own[:, 1] >= 0
-    first, second = np.where(shared, own.min(1), own[:, 0]), np.where(shared, own.max(1), -1)
-    groups, group = np.unique(first * (names.max() + 2) + second + 1, return_inverse=True)
-    if len(groups) > 1:
-        return problem.centres[k] + _nested(members, group, names, problem, boxes, rng)
+    # One group per sub-theme of the members (in index order) and one for the members without (first, index -1).
+    _, group = np.unique(subtheme[members], return_inverse=True)
+    if group.max() > 0:
+        return problem.centres[k] + _nested(members, group, problem, boxes, rng)
     box_centre = (boxes[members, :2] + boxes[members, 2:]) / 2  # relative to the node centre
     return _push(problem.centres[k] + _inner(k, members, problem, rng) * problem.radii[k] - box_centre, boxes[members])
 
@@ -430,23 +350,17 @@ def _enclosing_ellipse(rects: inputs.FloatArray, margin: float = ELLIPSE_MARGIN)
     return np.array([cx, cy, scale * a + margin, scale * b + margin])
 
 
-def _subregions(rects: inputs.FloatArray, names: inputs.IntArray, n_subthemes: int) -> tuple[list[inputs.FloatArray], inputs.FloatArray]:
-    """Outline (margin SUB_MARGIN) and caption anchor per sub-theme of the padded boxes `rects` of every node naming it.
+def _subregions(rects: inputs.FloatArray, subtheme: inputs.IntArray, n_subthemes: int) -> tuple[list[inputs.FloatArray], inputs.FloatArray]:
+    """Outline (margin SUB_MARGIN) and caption anchor per sub-theme of the padded boxes `rects` of its nodes.
 
-    `names` holds the sub-theme and second sub-theme per node (n x 2, -1: none). The anchor lies SUB_MARGIN above the
-    top centre of the bounding box of the boxes of the nodes naming only this sub-theme (of all its nodes if none does).
-    A sub-theme no node names (after a fallback) gets an empty outline and the anchor (0, 0).
+    `subtheme` holds the sub-theme index per node (-1: none). The anchor lies SUB_MARGIN above the top centre of the
+    bounding box of the sub-theme's boxes.
     """
     outlines, anchors = [], np.zeros((n_subthemes, 2))
     for s in range(n_subthemes):
-        member = (names == s).any(1)
-        if not member.any():
-            outlines.append(np.zeros((0, 2)))
-            continue
-        outlines.append(outline.get_outline(rects[member], SUB_MARGIN))
-        alone = rects[member & (names[:, 1] < 0)]
-        top = alone if len(alone) else rects[member]
-        anchors[s] = ((top[:, 0].min() + top[:, 2].max()) / 2, top[:, 1].min() - SUB_MARGIN)
+        own = rects[subtheme == s]
+        outlines.append(outline.get_outline(own, SUB_MARGIN))
+        anchors[s] = ((own[:, 0].min() + own[:, 2].max()) / 2, own[:, 1].min() - SUB_MARGIN)
     return outlines, anchors
 
 
@@ -501,7 +415,7 @@ def _stretch(
 
 def compute_twostage_layout(
     graph: inputs.LayoutGraph,
-) -> tuple[inputs.FloatArray, list[inputs.FloatArray], list[inputs.FloatArray], inputs.FloatArray, tuple[str, ...]]:
+) -> tuple[inputs.FloatArray, list[inputs.FloatArray], list[inputs.FloatArray], inputs.FloatArray]:
     """Compute node positions, cluster outlines, sub-theme outlines and sub-theme caption anchors of the two-stage layout.
 
     Parameters
@@ -511,12 +425,10 @@ def compute_twostage_layout(
 
     Returns
     -------
-    tuple[FloatArray, list[FloatArray], list[FloatArray], FloatArray, tuple[str, ...]]
+    tuple[FloatArray, list[FloatArray], list[FloatArray], FloatArray]
         Node positions (n x 2, graph node order), cluster outlines (p x 2 each, margin ELLIPSE_MARGIN, sorted
         cluster-key order), sub-theme outlines (p x 2 each, margin SUB_MARGIN, sorted sub-theme-key order, each inside
-        its cluster's outline; empty for a sub-theme that lost all its nodes to the fallback) and the sub-theme caption
-        anchors (S x 2, same order), all unrounded; the sorted keys of the clusters that fell back to first sub-themes
-        only (module notes).
+        its cluster's outline) and the sub-theme caption anchors (S x 2, same order), all unrounded.
 
     Raises
     ------
@@ -534,7 +446,7 @@ def compute_twostage_layout(
     rx = np.sqrt(area * ASPECT / np.pi)
     ry = rx / ASPECT
     centres = _frame(_centres(_coupling_matrix(graph, keys)), rx, ry)
-    names = np.stack([inputs.get_subtheme_indices(graph), inputs.get_also_subtheme_indices(graph)], 1)
+    subtheme = inputs.get_subtheme_indices(graph)
     problem = _Problem(
         cluster_of=cluster_of,
         hierarchy=np.array([node.hierarchy for node in graph.nodes], dtype=np.bool_),
@@ -544,16 +456,9 @@ def compute_twostage_layout(
         radii=np.stack([rx, ry], 1),
     )
     positions = np.zeros((len(graph.nodes), 2))
-    unshared: list[str] = []
     for k in range(n_clusters):
-        members, state = np.flatnonzero(cluster_of == k), rng.bit_generator.state
-        try:
-            positions[members] = _lay_out(k, members, names, problem, boxes, rng)
-        except _ClearingError:  # fall back to the first sub-themes, on the same draws (module notes)
-            rng.bit_generator.state = state
-            names[members, 1] = -1
-            unshared.append(keys[k])
-            positions[members] = _lay_out(k, members, names, problem, boxes, rng)
+        members = np.flatnonzero(cluster_of == k)
+        positions[members] = _lay_out(k, members, subtheme, problem, boxes, rng)
     # Regrow each frame around its boxes and separate the frames; the boxes move with their frame, so separated frames
     # keep boxes, and the outlines drawn around them (module notes), of different clusters apart.
     frames = _regions(positions, boxes, cluster_of, n_clusters)
@@ -562,5 +467,5 @@ def compute_twostage_layout(
     positions = positions + shift[cluster_of]
     rects = positions[:, [0, 1, 0, 1]] + boxes
     regions = [outline.get_outline(rects[cluster_of == k], ELLIPSE_MARGIN) for k in range(n_clusters)]
-    subregions, anchors = _subregions(rects, names, len(graph.subthemes))
-    return positions, regions, subregions, anchors, tuple(unshared)
+    subregions, anchors = _subregions(rects, subtheme, len(graph.subthemes))
+    return positions, regions, subregions, anchors

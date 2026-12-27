@@ -14,14 +14,14 @@ After a change of the dependencies in `pyproject.toml`, add `--lock` to re-resol
 
 ## Where commands run
 
-The project commands (`init`, `status`, `collect`, `import`, `search`, `candidates`, `fetch`, `texts`, `store`, `cite-links`, `build`, `bib-refresh`, `bib-subset`, `missing`, `store-key`, `zotero-find`, `install-vocabulary`) run on the login node: the writers hold the project lock, which does not exclude a writer on a compute node, since compute nodes see the folders over NFS, a file system the writers and `init` refuse. Heavy steps (OCR, environment provisioning) and the test suites run in Slurm. The rules for users of the installed command are in `plugins/literature-evidence-map/skills/literature-evidence-map/sites/ice.md`.
+The project commands (`init`, `status`, `collect`, `import`, `search`, `candidates`, `fetch`, `texts`, `store`, `cite-links`, `figures`, `build`, `bib-refresh`, `bib-subset`, `missing`, `store-key`, `zotero-find`, `install-vocabulary`) run on the login node: the writers hold the project lock, which does not exclude a writer on a compute node, since compute nodes see the folders over NFS, a file system the writers and `init` refuse. Heavy steps (OCR, environment provisioning) and the test suites run in Slurm. The rules for users of the installed command are in `plugins/literature-evidence-map/skills/literature-evidence-map/sites/ice.md`.
 
 ## OCR
 
-Text recovery runs as a short blocking job step:
+Text recovery runs as a short blocking job step, with the workspace folder in `workspace` and the path of a PDF in `pdf` (several paths may follow each other):
 
 ```bash
-srun -p standard -c 4 --mem 8G --time 01:00:00 literature-evidence-map recover-texts --cache <workspace>/.cache/pages PDF ...
+srun -p standard -c 4 --mem 8G --time 01:00:00 literature-evidence-map recover-texts --cache "$workspace/.cache/pages" "$pdf"
 ```
 
 From a checkout, run `../runtime/venvs/native/bin/python -m literature_evidence_map recover-texts ...` in the same way.

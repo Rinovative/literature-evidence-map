@@ -15,7 +15,7 @@ Provides:
 - importer: import of PDFs, each attached to the work its own DOI or its title identifies or filed as a new work with the
   provider's metadata (`import_pdfs`)
 - publication: the publication data of a work from Crossref, supplemented or on a miss replaced by OpenAlex (`lookup`,
-  `enrich`)
+  `enrich`), and its authors split into family and given part by Crossref's family names (`author_names`)
 - search: OpenAlex search of a project as a tool, query pages or a snowball over the references and citations of given
   works, every hit recorded in the candidate ledger, and the builder of a candidate from an OpenAlex work object, which
   the fetch's lookup uses too (`run_queries`, `run_snowball`, `run_client`, `remove_run_cache`, `openalex_candidate`)

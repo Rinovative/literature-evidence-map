@@ -172,8 +172,8 @@ def test_the_sub_theme_of_any_node_reaches_the_layout_input_with_its_label_and_c
 def test_a_work_label_is_the_block_of_title_citation_and_keywords() -> None:
     graph = _graph([("w0", "c1")], [], ("c1",))
     terms = ("Constraint Projection", "Learned Constraints", "Iterative Correction")
-    empty: dict[str, Any] = dict.fromkeys(("authors", "method_tags", "also_clusters", "specific_terms", "code", "weights", "access"), ())
-    empty |= dict.fromkeys(("year", "date", "doi", "url", "pdf", "tier", "area", "contribution", "method", "method_short", "links_note"))
+    empty: dict[str, Any] = dict.fromkeys(("authors", "method_tags", "specific_terms", "code", "weights", "access"), ())
+    empty |= dict.fromkeys(("year", "date", "doi", "pdf", "tier", "area", "contribution", "method", "method_short", "links_note"))
     citation = "Rubanova, Sanchez-Gonzalez et al. (2022)"
     facts = graph_data.WorkFacts(
         title="Title", citation_label=citation, bibliography_found=True, core=False, keywords=(*terms, "Graphs"), display_keywords=terms, **empty

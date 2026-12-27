@@ -37,26 +37,6 @@ def _names(entries: list[tuple[int | None, keys.CitationAuthors, str]], existing
     return [(names.key, names.pdf_name) for names in keys.assign_names(entries, existing or {})]
 
 
-@pytest.mark.parametrize(
-    ("label", "names", "et_al"),
-    [
-        ("Fadai (o. J.)", ("Fadai",), False),
-        ("Ayuk, Ogunmodimu (2027)", ("Ayuk", "Ogunmodimu"), False),
-        ("Lin, Su et al. (2026)", ("Lin", "Su"), True),
-        ("Smith et al. (2020)", ("Smith",), True),
-        ("Kim, Jun, Jung (2025)", ("Kim", "Jun"), True),  # three listed names: the first two plus et al.
-    ],
-)
-def test_parse_citation_label_forms(label: str, names: tuple[str, ...], *, et_al: bool) -> None:
-    assert keys.parse_citation_label(label) == keys.CitationAuthors(names, et_al)
-
-
-@pytest.mark.parametrize("label", ["Fadai 2020", "A, , C (2020)", ", B (2020)", "A, B, (2020)", "(2020)", "", "李 (2020)"])
-def test_parse_citation_label_refuses(label: str) -> None:
-    with pytest.raises(ValueError, match="citation label"):
-        keys.parse_citation_label(label)
-
-
 def test_names_are_transliterated_and_joined() -> None:
     authors = keys.CitationAuthors(("Müller-Schmidt", "van der Waals"), et_al=False)
     assert keys.work_key(2020, authors, "Graphs") == "2020_MuellerSchmidt_vanderWaals_Graphs"

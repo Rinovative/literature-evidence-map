@@ -28,8 +28,8 @@ Notes:
       of `outputs_checks` carry the state: `bibliographyFound` and `contribution` on a
       paper, `item` (the evidence item id) on every relation, idea, use and resource connection row (`workItem` for a
       resource's describing work), and `evidence` (owner -> items with path, label, text, status, locators and further passages `supporting`, each
-      passage with its stored status); a place equal to the store's fallback `page <page>` is sent empty; a derived
-      idea target's label is the word of the project language.
+      passage with its stored status); a place equal to the store's fallback `page <page>` is sent empty; an idea's
+      `target` is its work's PDF, else the DOI page, labelled with the word of the project language.
     3. Matrices: a paper's `matrix` holds the cells of every matrix by column key, which only one matrix has; the empty
       cell keeps `EMPTY_CELL` with a label of the project language; `ui.matrices` lists the matrices in the order of the
       settings, each with its `label`, `columns`, `legend` (its own codes and combined cells) and `codeColours`, which
@@ -48,18 +48,19 @@ Notes:
     6. Resource sources: a row's `source` is the resource's `origin_url`, a connection's its link's origin.
     7. A PDF link is `pdf_base` plus the PDF's path below `pdfs/` (`pdf_paths`), percent-encoded with `/` kept; without
       `pdf_base`, or for a PDF record without a file in `pdf_paths`, no PDF link is written.
-    8. Fields the renderer does not read are not written (`methodBranches`, task and transfer fields,
-      `tableSlide`, code and weight states, further claims, slide fields, method group guides, members and children,
-      `publicationAccess`).
+    8. Fields the renderer does not read are not written (`methodBranches`, task and transfer fields, further claims,
+      slide fields, method group guides, members and children, `publicationAccess`).
     9. The resource kind is the record's (`industrial`); the renderer keys its shapes by it.
   Atlas: `groups` holds one entry per region of the geometry (page key: the cluster key, the Unassigned region under
   `outputs_graph_layout.unassigned_key`) with its centre (`x`, `y`, where the page moves its camera), its `outline`
   (list of [x, y]), its caption (lines and box; the page paints it at a fixed screen size) and the colour of its index
   in the taxonomy order; `subregions` holds one entry per sub-theme region of the geometry by sub-theme key (label, the
   page key and colour of its cluster, the `outline`, the caption `anchor` [x, y] and its caption lines, which the page
-  paints only when zoomed in, the last line just above the anchor); `of` maps every node to its page key, `also` every
-  work to its further clusters, `sub` every node of a sub-theme to that sub-theme's label (`<label> · <second label>`
-  with a second sub-theme), `positions` every node to its centre, `labels` every labelled node to its label lines,
+  paints when zoomed in and, for the further places of the selected node, at every zoom, with the last line just above
+  the anchor where that slot is free); `of` maps every node to its page key, `also` every node with further places to
+  them, `[page key of the theme, sub-theme key or null (the theme itself), label, works or null]` in the order of
+  `GraphNode.elsewhere` (the number of works that link a node other than a work there), `sub` every node of a sub-theme
+  to that sub-theme's label, `positions` every node to its centre, `labels` every labelled node to its label lines,
   their roles and its box (`labelMetrics`: the font size, line height and halo of every role); `paths` are the
   geometry's routes by `<source>|<target>`.
   Architecture: the document of `project_architecture` with its aliases, without unset (null) optional values, its figure
@@ -123,7 +124,7 @@ _WORDS: Mapping[str, Mapping[str, Any]] = {
             "method": "Methode",
         },
         "empty": ("Ohne Bewertung", "o. B."),
-        "target": {"pdf": "PDF", "web": "Publikationsseite"},  # the label of a derived idea target
+        "target": {"pdf": "PDF", "web": "Publikationsseite"},  # the label of an idea target
         "paths": {"scope": "Geltung", "setup": "Aufbau"},
         "claims": {
             "result": "Ergebnis",
@@ -226,10 +227,8 @@ class _Adapter:
         self.loops = frozenset(graph.diagnostics.self_references)
         self.columns = {key: f"{matrix.label} · {label}" for matrix in graph.vocabulary.matrices for key, label in matrix.columns}
 
-    def spot(self, view: graph_data.LocatorView | None) -> str:
+    def spot(self, view: graph_data.LocatorView) -> str:
         """Return the place beside a page link that shows a fixed text for an empty place: the store's fallback in the page's language."""
-        if view is None:
-            return ""
         fallback = view.page is not None and view.place == f"page {view.page}"
         return f"{self.words['check']['page']} {view.page}" if fallback else view.place or ""
 
@@ -277,7 +276,6 @@ class _Adapter:
             "method": work.method,
             "area": work.area or "",
             "contribution": contribution,
-            "web": work.url or "",
             "pdf": self.pdf(work),
             "core": work.core,
             "matrix": cells,
@@ -294,12 +292,10 @@ class _Adapter:
         identifier = f"{item.work}/implementations[{item.id}]"
         how, locator = self.evidence[identifier], self.first(identifier)
         work = self.works[item.work]
-        if item.target is not None:
-            target = _link(item.target)
-        elif pdf := self.pdf(work):
+        if pdf := self.pdf(work):
             target = {"url": pdf, "kind": "pdf", "label": self.words["target"]["pdf"]}
         else:
-            web = work.url or (f"https://doi.org/{work.doi}" if work.doi else "")
+            web = f"https://doi.org/{work.doi}" if work.doi else ""
             target = {"url": web, "kind": "web", "label": self.words["target"]["web"]}
         return {
             "id": item.id,
@@ -338,15 +334,11 @@ class _Adapter:
                 row: dict[str, Any] = {"paper": relation.source, "group": target.label, "block": target.id, "pg": page, "label": label}
                 tables["componentUses"].append(row | {"how": relation.text, "item": relation.id})
             elif relation.kind == "relation" and relation.role == "adopts":
-                cited = relation.cited
                 row = {"citing": relation.source, "cited": relation.target, "page": page, "detail": relation.text, "citingLabel": place}
-                row |= {"sourcePage": cited.page if cited else None, "sourceLabel": self.spot(cited)}
                 tables["inheritance"].append(row | {"item": relation.id})
             elif relation.kind == "relation":
                 row = {"f": relation.target, "to": relation.source, "t": relation.role, "pg": page, "d": relation.text}
                 row |= {"citingAnchor": {"pg": page, "label": place}}
-                if relation.cited is not None:
-                    row["sourceAnchor"] = {"pg": relation.cited.page, "label": self.spot(relation.cited)}
                 pair = (relation.source, relation.target)
                 tables["edges" if pair not in seen else "additionalPaperRoles"].append(row | {"item": relation.id})
                 seen.add(pair)
@@ -480,12 +472,12 @@ class _Adapter:
             "groups": groups,
             "subregions": subregions,
             "of": {node.id: page_key[node.cluster] for node in graph.nodes},
-            "also": {node.id: list(node.work.also_clusters) for node in graph.nodes if node.work is not None},
-            "sub": {
-                node.id: node.subtheme if node.also_subtheme is None else f"{node.subtheme} · {node.also_subtheme}"
+            "also": {
+                node.id: [[page_key[place.cluster], place.subtheme_key, place.label, place.works] for place in node.elsewhere]
                 for node in graph.nodes
-                if node.subtheme is not None
+                if node.elsewhere
             },
+            "sub": {node.id: node.subtheme for node in graph.nodes if node.subtheme is not None},
             "positions": {key: [value.x, value.y] for key, value in sorted(geometry.nodes.items())},
             "labels": {
                 key: {"lines": list(value.lines), "roles": list(value.roles), "box": list(value.box)}

@@ -1,19 +1,18 @@
-"""Inputs the agent steps share: PDF page texts, the page file and the quote locator.
+"""Inputs the agent steps share: PDF page texts and the page file.
 
 Responsibilities:
   - Return the PDF name and page texts of a work, its file found by name below `pdfs/` (`project_pdfs.pdf_files`),
     refusing a missing PDF record or file and a sha256 mismatch (`pdf_pages`,
-    also from the cache alone), and the page layouts of that file for its page texts (`pdf_layouts`)
+    also from the cache alone)
   - Render the page file an agent reads (`render_pages`: `=== page <n> ===` before each page, the text made quotable as the
     notes say)
-  - Check a quote against the page texts and build the PDF locator of an accepted check status (`quote_locator`)
+  - Name the quote check statuses that earn a locator (`ACCEPTED_STATUSES`)
 
 Design principles:
   - One implementation per input rule, so the review's stages, gate and apply and the outputs refuse and locate alike
   - The sha256 compared is the one `evidence.text.load_page_texts` computed from the bytes it extracted, so the texts belong
     to the record
-  - A locator is built only for the statuses `verified`, `verified_normalized` and `needs_review`; its page is where the
-    quote starts, its source the PDF
+  - A locator is built only for the statuses `verified`, `verified_normalized` and `needs_review`
 
 This module does NOT:
   - Decide outcomes, write task, report or record files, or select pages by code
@@ -93,15 +92,6 @@ def pdf_pages(project: Path, work: schema.Work, cache: Path, *, extract: bool = 
     return pdf.name, texts
 
 
-def pdf_layouts(project: Path, work: schema.Work, texts: evidence.text.PageTexts, *, pages: int) -> tuple[evidence.layout.PageLayout | None, ...]:
-    """Return the layouts of the first `pages` pages of the work's PDF for its page texts (`evidence.layout.read_layouts`).
-
-    The PDF is read where `pdf_pages` reads it: a missing record or file refuses as there; bytes of another sha256 than
-    the page texts' refuse.
-    """
-    return evidence.layout.read_layouts(_pdf_file(project, work)[1], texts, pages=pages)
-
-
 def _readable(text: str, following: str = "") -> str:
     """Return a page text an agent can quote into a YAML answer (module notes); `following` is the next page's text, if any."""
     composed = unicodedata.normalize("NFC", text)
@@ -121,23 +111,3 @@ def render_pages(pages: Sequence[str]) -> str:
     """Return the page file of the page texts: `=== page <n> ===` on its own line before each readable page text."""
     followers = [*pages[1:], ""]
     return "".join(f"=== page {n} ===\n{_readable(text, followers[n - 1])}\n" for n, text in enumerate(pages, start=1))
-
-
-def quote_locator(  # noqa: PLR0913 - the quote, where it stands, the pages, the PDF and the check's minimum length
-    quote: str, page: int, place: str, pages: Sequence[str], pdf: str, *, minimum: int = evidence.quotes.MIN_QUOTE_CHARS
-) -> tuple[evidence.quotes.QuoteCheck, schema.Locator | None]:
-    """Return the check of a quote on its stated page and, for an accepted status, its locator in the PDF named `pdf`.
-
-    `minimum` is the quote check's minimum length (`evidence.quotes.verify_quote`).
-
-    Raises
-    ------
-    ValueError
-        If `page` lies outside the PDF (`evidence.quotes.verify_quote`).
-
-    """
-    check = evidence.quotes.verify_quote(quote, pages, page, minimum=minimum)
-    if check.status not in ACCEPTED_STATUSES:
-        return check, None
-    source = schema.SourceRef(artifact="pdf", ref=pdf)
-    return check, schema.Locator(page=check.page or page, place=place, quote=quote, status=check.status, source=source)

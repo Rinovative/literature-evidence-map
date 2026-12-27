@@ -386,6 +386,8 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .clusterDot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--swatch);margin:0 5px 1px 0;vertical-align:middle}
 #clusterContext{padding:9px 12px 0;font-size:12px;color:#52655a}
 #clusterContext strong{color:#354d40}
+.furtherPlaces{margin-top:3px;line-height:1.55}
+.furtherPlace{display:inline-block;margin-right:10px}
 @media(max-width:730px){.layoutRibbon select{max-width:95px;font-size:10.5px}
 #clusterBar{flex-wrap:nowrap;overflow-x:auto;min-width:0}
 .clusterJump{font-size:10.5px}}
@@ -487,7 +489,7 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .matrixChoices input,:is(#keywordChoices,.termChoices) input{accent-color:#126454;cursor:pointer;margin:0}
 .matrixChoices label.zero input:not(:checked){opacity:.56}
 .evidenceKey{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;margin:8px 0;color:#52655b;font-size:11px}
-.evidenceKey span{white-space:nowrap}
+.evidenceKey span{text-wrap:pretty}
 .evidenceKey b{color:#2c473b}
 .toolbar #keywordDrop .facetMenu{width:min(510px,92vw);max-height:min(72vh,520px)}
 :is(#keywordChoices,.termChoices){max-height:min(41vh,310px);padding-right:2px}
@@ -874,6 +876,9 @@ html{scrollbar-gutter:stable}
 #clusterBands [data-subregion] > path{fill-opacity: .03; stroke-opacity: .5; stroke-width: 1px; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke}
 #subregionCaptions text{font-weight: 600; fill-opacity: .9; stroke: var(--graph-cluster-halo, #fff); stroke-linejoin: round; paint-order: stroke}
 :root[data-theme="dark"] #clusterBands [data-subregion] > path{fill-opacity: .04; stroke-opacity: .55}
+/* The further themes and sub-themes of the selected node. */
+#clusterBands [data-lit] > path,:root[data-theme="dark"] #clusterBands [data-lit] > path{fill-opacity: .2; stroke-opacity: 1; stroke-width: 2.2px; stroke-dasharray: none}
+#subregionCaptions [data-lit]{font-weight: 700; fill-opacity: 1}
 :root[data-theme="dark"] .symbol.diamond{background: var(--graph-approach-fill); border-color: var(--graph-approach-line)}
 html[data-theme="dark"]{
   color-scheme: dark;

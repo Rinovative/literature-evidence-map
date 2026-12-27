@@ -7,8 +7,6 @@ Responsibilities:
   - Fold the accents of a text for a comparison (`fold_accents`, by the canonical decomposition NFD): the one folding of
     printed names, so a name extracted with LaTeX spacing accents ("Espa(U+02DC)nol", "O(U+00A8) ttinger",
     "bili (U+0301)c") compares equal to the stored name, while compatibility characters such as superscripts stay
-  - Tell which lowercase letters a page prints as affiliation marks (`affiliation_letters`), the one evidence that a
-    letter glued to a printed name is a mark and not part of the name
 
 Design principles:
   - Pure and idempotent: a cleaning pass is repeated until it changes nothing, so an entity escaped twice (`&amp;amp;`)
@@ -56,26 +54,11 @@ Notes:
     result holds none and folding is idempotent. NFD, not NFKD: compatibility characters stay (superscripts,
     subscripts, fullwidth forms, ligatures), so "x(U+00B2)" never folds into "x(U+2082)"; NFD leaves the spacing
     accents themselves unchanged, so they go with the combining marks.
-  Affiliation letters:
-    a lowercase letter with no letter or digit directly before it is printed as a mark in two forms only: glued, directly
-    before an uppercase letter ("aDepartment of", "; and bGoogle Research"), or at a line start, as the first
-    non-whitespace character of its line, with an uppercase letter as the next non-whitespace character, line breaks
-    included ("a Mathematical Institute", "b" on its own line before "Jacobs"); a line breaks at LF, CR LF or CR only,
-    so other whitespace (a vertical tab, U+2028) neither starts a line nor keeps a letter from starting one. A spaced letter
-    inside a line is none, so the article in "John Sanda, a University researcher" prints no mark. The case and the line
-    breaks are the text's, so the caller passes text that is neither lower-cased nor whitespace-collapsed. Affiliation
-    marks run from "a" without a gap, so the affiliation letters are a, b, c, … up to the first letter the text does not
-    print as a mark, and a lone letter further on is none (a footnote's "y" beside "a" and "b", "g" in "g Graduate
-    Institute" without "a" to "f"). A line that starts with the article "a" before a capitalised word still counts (the
-    residual), so the letter "a" is weak evidence; a caller combines it with other evidence (the PDF identity check
-    needs the title) or takes the explicit glued form alone (`spaced` false, the review gate's identity evidence).
 
 """
 
 import html
-import itertools
 import re
-import string
 import unicodedata
 from collections.abc import Callable
 
@@ -104,9 +87,6 @@ _SPACE_AFTER_DASH = re.compile(r"(?<=\w)([-\N{EN DASH}]) (?=\w)")
 _SPACING_ACCENTS = frozenset("\N{GRAVE ACCENT}\N{DIAERESIS}\N{ACUTE ACCENT}\N{CEDILLA}" + "".join(map(chr, range(0x02C6, 0x02DE))))
 _QUOTE = "\N{GRAVE ACCENT}"  # also LaTeX's opening quote, so it never joins two words
 _WHITESPACE_RUN = re.compile(r"(\s+)")
-_GLUED_LETTER = re.compile(r"(?<![^\W_])([^\W\d_])(?=([^\W\d_]))")  # a letter after no letter or digit, and the letter glued to it
-# a line's first non-whitespace character, a letter, and the next letter after any whitespace; a line breaks at LF, CR LF or CR
-_LINE_LETTER = re.compile(r"(?:\A|(?<=[\r\n]))[^\S\r\n]*([^\W\d_])(?=\s*([^\W\d_]))")
 
 
 def _settled(clean_pass: Callable[[str], str], text: str) -> str:
@@ -168,21 +148,6 @@ def fold_accents(text: str) -> str:
         if _joins(parts[index - 1], parts[index + 1]):
             parts[index] = ""
     return "".join(char for char in unicodedata.normalize("NFD", "".join(parts)) if not _accent(char))  # also one NFD makes
-
-
-def affiliation_letters(text: str, *, spaced: bool = True) -> frozenset[str]:
-    """Return the lowercase letters the text prints as affiliation marks (module Notes, Affiliation letters).
-
-    The text keeps its case and its line breaks: "aDepartment" and "; and bGoogle" (glued) and "a Mathematical
-    Institute" at a line start give "a" and "b", while "A Mathematical", "and Google", "Cheng, Wei" and the article inside
-    the line "John Sanda, a University researcher" give none. The marks run from "a" without a gap, so a footnote's "y"
-    beside "a" and "b" is none, and neither is "g" in "g Graduate Institute" without "a" to "f". Without `spaced` only
-    the explicit glued form counts, never a letter alone at a line start, which an article can be ("a University
-    Research Group"): the review gate's identity evidence.
-    """
-    found = itertools.chain(_GLUED_LETTER.finditer(text), _LINE_LETTER.finditer(text) if spaced else ())
-    printed = {match[1] for match in found if match[1].islower() and match[2].isupper()}
-    return frozenset(itertools.takewhile(printed.__contains__, string.ascii_lowercase))
 
 
 def clean_name(text: str) -> str:

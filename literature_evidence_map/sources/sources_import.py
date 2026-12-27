@@ -325,7 +325,7 @@ def _textless(texts: evidence.text.PageTexts) -> tuple[Outcome, str]:
         return "unidentified", "no text on the first pages after the text recovery"
     if evidence.text.usable_pages(texts):
         return "unidentified", "no text on the first pages; the text recovery serves only PDFs without a usable text layer"
-    return "no_text", "no usable text layer: recover its text (text recovery below), then import it again"
+    return "no_text", "no usable text layer: recover its text (below), then import it again; if nothing is recognised, add it with `store`"
 
 
 def attached_name(key: str, works: Mapping[str, schema.Work], files: Sequence[str]) -> tuple[str, str | None]:

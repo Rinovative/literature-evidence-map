@@ -5,8 +5,8 @@ Responsibilities:
     prints but the works per tier, cluster and guiding question, the relations per role and the other files of the import
     folders, from its own calculation on the caller's load (`outputs_status.project_status`); the shown works with an
     «unverified» or «missing» item, a stored slide text included (`outputs_checks.slide_statements`), those whose
-    bibliography was not found, the refused classifications with their problems and, only when the outputs name `pptx`,
-    the core works without slide texts; every hint of `status` with all its names (`outputs_status.project_hints`) in a
+    bibliography was not found and the refused classifications with their problems, and, only when the outputs name
+    `pptx`, the count of works with a detail slide; every hint of `status` with all its names (`outputs_status.project_hints`) in a
     section of its own after the open items; 10 statements drawn with a quote for the owner to check against the PDF; the `.bib`
     section (its values from the database, not checked against the PDF, and the build's `outputs_bib.BibDiagnostics`,
     the works without publication data, the `@misc` fallbacks with intended type and missing fields or with the
@@ -52,16 +52,16 @@ _WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(  # key: (German, Engli
     {
         "title": ("Prüfbericht des Builds", "Build check report"),
         "counts": ("Zahlen", "Counts"),
-        "works": ("Werke", "works"),
+        "works": ("Arbeiten", "works"),
         "with_pdf": ("mit PDF", "with PDF"),
         "without_pdf": ("ohne PDF", "without PDF"),
-        "excluded": ("ausgeschlossene Werke", "excluded works"),
+        "excluded": ("ausgeschlossene Arbeiten", "excluded works"),
         "resources": ("Ressourcen", "resources"),
         "evidence": ("Evidenzpunkte", "evidence items"),
         "refused": ("Klassifikation abgelehnt", "classification refused"),
-        "no_texts": ("Kernwerke ohne Folientexte", "core works without slide texts"),
+        "detail_slides": ("Arbeiten mit Detailfolie", "works with a detail slide"),
         "candidates": ("Kandidaten", "candidates"),
-        "held": ("von einem Werk gehalten", "held by a work"),
+        "held": ("von einer Arbeit gehalten", "held by a work"),
         "no_ledger": ("keine Kandidatenliste", "no ledger"),
         "waiting": ("noch nicht importierte PDFs", "PDFs not yet imported"),
         "open": ("Offene Punkte", "Open items"),
@@ -75,9 +75,9 @@ _WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(  # key: (German, Engli
         "no_publication": ("ohne Publikationsdaten", "without publication data"),
         "fallback": ("@misc statt des vorgesehenen Typs", "@misc instead of the intended type"),
         "openalex_only": ("nur aus OpenAlex", "from OpenAlex alone"),
-        "changes": ("Seit dem letzten Build neue oder geänderte Werke", "Works new or changed since the previous build"),
+        "changes": ("Seit dem letzten Build neue oder geänderte Arbeiten", "Works new or changed since the previous build"),
         "all_new": (
-            "Kein früherer Build festgehalten: alle Werke gelten als neu.",
+            "Kein früherer Build festgehalten: alle Arbeiten gelten als neu.",
             "No earlier build recorded: all works are new.",
         ),
         "new": ("neu", "new"),
@@ -86,22 +86,23 @@ _WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(  # key: (German, Engli
 )
 _HINTS: Mapping[status.HintName, tuple[str, str]] = MappingProxyType(  # name: (German, English); `{limit}` is `status.LARGE_GROUP`
     {
-        "works_without_block": ("Werke ohne Baustein", "works without a building block"),
-        "blocks_without_work": ("Bausteine ohne Werk", "building blocks without a work"),
-        "groups_without_work": ("Methodengruppen, deren Bausteine kein Werk nutzt", "method groups whose building blocks no work uses"),
+        "works_without_block": ("Arbeiten ohne Baustein", "works without a building block"),
+        "blocks_without_work": ("Bausteine ohne Arbeit", "building blocks without a work"),
+        "groups_without_work": ("Methodengruppen, deren Bausteine keine Arbeit nutzt", "method groups whose building blocks no work uses"),
         "questions_without_implementation": ("Leitfragen ohne zugeordnete Umsetzung", "guiding questions without an assigned implementation"),
-        "clusters_without_work": ("Cluster und Unterthemen ohne Werk", "clusters and sub-themes without a work"),
-        "keywords_without_work": ("Schlagwörter, die kein Werk trägt", "keywords no work carries"),
+        "clusters_without_work": ("Cluster und Unterthemen ohne Arbeit", "clusters and sub-themes without a work"),
+        "keywords_without_work": ("Schlagwörter, die keine Arbeit trägt", "keywords no work carries"),
+        "entries_without_work": ("Einträge von Listen, die keine Arbeit nutzt", "list entries no work uses"),
         "methods_without_family": ("Methoden ohne Familie", "methods without a family"),
-        "blocks_over_limit": ("Bausteine mit mehr als {limit} Werken", "building blocks with more than {limit} works"),
-        "clusters_over_limit": ("Cluster und Unterthemen mit mehr als {limit} Werken", "clusters and sub-themes with more than {limit} works"),
-        "clusters_without_first_tier": ("Cluster ohne Werk der ersten Stufe", "clusters without a work of the first tier"),
+        "blocks_over_limit": ("Bausteine mit mehr als {limit} Arbeiten", "building blocks with more than {limit} works"),
+        "clusters_over_limit": ("Cluster und Unterthemen mit mehr als {limit} Arbeiten", "clusters and sub-themes with more than {limit} works"),
+        "clusters_without_first_tier": ("Cluster ohne Arbeit der ersten Stufe", "clusters without a work of the first tier"),
         "tier_repeats_area": (
-            "Stufe sagt nichts über den Bereich hinaus: Werke mit der häufigsten Stufe ihres Bereichs",
+            "Stufe sagt nichts über den Bereich hinaus: Arbeiten mit der häufigsten Stufe ihres Bereichs",
             "tier says nothing beyond area: works with the most frequent tier of their area",
         ),
-        "works_without_link": ("Werke ohne Verbindung zu einem anderen Werk", "works without a link to another work"),
-        "no_code_or_weights_links": ("Werke, von denen keines einen Code- oder Gewichtslink hat", "works, none with a code or weights link"),
+        "works_without_link": ("Arbeiten ohne Verbindung zu einer anderen Arbeit", "works without a link to another work"),
+        "no_code_or_weights_links": ("Arbeiten, von denen keine einen Code- oder Gewichtslink hat", "works, none with a code or weights link"),
         "unquoted_numbers": ("Aussagen mit einer Zahl, die keines ihrer Zitate enthält", "statements naming a number none of their quotes holds"),
     },
 )
@@ -169,7 +170,6 @@ def render_report(folder: Path, loaded: store.Project, stamp: str, *, bib: bib_m
     marks = [(key, mark) for key, _, _, mark in listed if key in works]
     evidence = ", ".join(f"{labels[name]} {state.evidence[name]}" for name in labels)
     held = words["no_ledger"] if state.candidates is None else f"{state.candidates[0]} ({state.candidates[1]} {words['held']})"
-    no_texts = state.without_slide_texts  # None unless the outputs name pptx
     refused = [f"{key} ({'; '.join(problems)})" for key, problems in state.refused_classifications.items()]
     lines = [
         f"# {words['title']} {stamp}",
@@ -179,7 +179,7 @@ def render_report(folder: Path, loaded: store.Project, stamp: str, *, bib: bib_m
         f"{words['excluded']}: {state.excluded}",
         f"- {words['resources']}: {state.resources}",
         f"- {words['evidence']}: {evidence}",
-        f"- {words['refused']}: {len(refused)}" + ("" if no_texts is None else f"; {words['no_texts']}: {len(no_texts)}"),
+        f"- {words['refused']}: {len(refused)}" + ("" if state.detail_slides is None else f"; {words['detail_slides']}: {state.detail_slides}"),
         f"- {words['candidates']}: {held}",
         f"- {words['waiting']}: {', '.join(f'{name}/ {count}' for name, count in state.waiting.items())}",
         "",
@@ -190,8 +190,6 @@ def render_report(folder: Path, loaded: store.Project, stamp: str, *, bib: bib_m
         lines.append(f"- {labels[name]} ({len(per_work)}): {_keys([f'{key} ({count})' for key, count in sorted(per_work.items())], words['none'])}")
     lines.append(f"- {checks.BIBLIOGRAPHY_LABELS[language]} ({len(state.not_found)}): {_keys(list(state.not_found), words['none'])}")
     lines.append(f"- {words['refused']} ({len(refused)}): {_keys(refused, words['none'])}")
-    if no_texts is not None:
-        lines.append(f"- {words['no_texts']} ({len(no_texts)}): {_keys(list(no_texts), words['none'])}")
     lines += ["", f"## {words['hints']}"]
     for hint in state.hints:
         label = _HINTS[hint.name][0 if language == "de" else 1].format(limit=status.LARGE_GROUP)

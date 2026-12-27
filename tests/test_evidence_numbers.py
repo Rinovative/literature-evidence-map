@@ -36,6 +36,7 @@ from literature_evidence_map.evidence import evidence_numbers as numbers
         ("A ratio of 0.95.", ["a ratio of .95"], []),  # a decimal without its zero
         ("A ratio of .125.", ["a ratio of 125"], [".125"]),  # is no group of thousands
         ("Layers B12 and ResNet50 of v1.25 in 3D.", [], []),  # numbers inside a word or identifier are none
+        ("A rate of 3.5 GHz, 450 mm and 20 V.", ["3.50GHz over 450mm of B20V"], ["20"]),  # a unit may follow at once, no word precede
         ("It has 5 of 10 parts, and 11 more.", [], ["11"]),  # whole numbers up to 10 are skipped
         ("It gained +3.5 % and lost -12 %.", ["gain 3.5", "loss of 12"], []),  # signs and percent signs do not matter
         ("Epochs 45, 32, 45 and 7.", [None, "32 epochs"], ["45"]),  # in order, once each, a missing quote holds nothing

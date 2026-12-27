@@ -2,8 +2,7 @@
 Inputs the agent steps share (REFERENCE.md section 3).
 
 Provides:
-- inputs: PDF page texts, the page file an agent reads and the quote locator (`pdf_pages`, `render_pages`,
-  `quote_locator`)
+- inputs: PDF page texts and the page file an agent reads (`pdf_pages`, `render_pages`)
 - reading: the reading folder `records/reading/` of the reading agents: page texts, work list and reading order as files
   (`write_texts`, `render_brief`, `example`)
 """

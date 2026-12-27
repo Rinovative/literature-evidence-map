@@ -13,15 +13,14 @@ Responsibilities:
   - Check that a build of a project listing no output still writes the `.bib`, without the excluded works, and its
     section in the report, and that a symbolic link under an output's name refuses the build before anything is
     published
-  - Check that the build passes each builder its theme, dark unless the project lists the output light (each output
-    listed in turn), and the deck the real path of the project's slide template of the deck's theme, and that a slide
+  - Check that the build passes the page and the deck their theme, dark unless the project lists the output light (each
+    listed in turn; the workbook has no theme), and the deck the real path of the project's slide template of the deck's theme, and that a slide
     template whose real path leaves the project refuses the build
   - Check that a lock another process holds refuses the build before anything is written, and that a cache inside the
     project does too, before the lock is taken (no lock file created, a slot file a killed write left kept)
   - Check the architecture extension end to end: a project with one embeds it in the page's payload with its current
     work keys, its figures and its lane diagram; a project without has no payload member; a broken work reference
     refuses the build with its field before anything is written
-  - Check that the command prints one line for a cluster whose map found no arrangement with shared nodes
 
 Design principles:
   - The project is the two-work project of test_outputs_xlsx listing all three outputs; the mount table is the test's,
@@ -42,7 +41,7 @@ import test_project_architecture as architecture
 from test_common_locks import held
 from test_outputs_xlsx import ALPHA, BETA, SETTINGS, _edit_work, _exclude, _write_project
 
-from literature_evidence_map import cli, layout
+from literature_evidence_map import cli
 from literature_evidence_map.common import common_files
 from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.common import common_paths as paths
@@ -125,6 +124,13 @@ def test_a_build_writes_the_outputs_under_the_lock_through_the_slot(project: Pat
     assert None not in (result.page, result.xlsx, result.slides)
 
 
+def test_the_build_prints_the_number_of_works_with_a_detail_slide(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["build", "--project", str(project), "--cache", str(project.parent / "cache"), "--date", "2026-12-19"]) == 0
+    out = capsys.readouterr().out
+    assert "works with a detail slide: 0;" in out
+    assert "without slide texts" not in out
+
+
 def test_a_build_files_the_pdfs_by_the_taxonomy_the_yaml_holds_and_links_them_there(project: Path) -> None:
     _build(project)
     assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": project / "pdfs" / "01_C1" / f"{ALPHA}.pdf"}
@@ -145,24 +151,6 @@ def test_a_project_with_an_architecture_embeds_it_with_its_current_work_keys(pro
     assert embedded["figures"] == {"S1": architecture.FIGURE, "S2": architecture.FIGURE}
     assert embedded["lanes"]["svg"] == architecture.LANES
     assert "figure" not in embedded["stages"][0]  # the figure travels inline, not as a path
-
-
-def test_the_command_names_a_cluster_whose_map_found_no_arrangement_with_shared_nodes(
-    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    clusters = project / "records" / "taxonomy" / "topic_clusters.yaml"
-    subs = "".join(f"- {{key: {key}, label: Sub {key}, short: {key}, parent: c1}}\n" for key in ("c1a", "c1b"))
-    clusters.write_text(clusters.read_text(encoding="utf-8") + subs, encoding="utf-8")
-    loaded = store.load_project(project)
-    store.write_record(project / "records" / "project.yaml", loaded.settings.model_copy(update={"outputs": ["html"]}))
-    for key, sorting in ((ALPHA, {"cluster": "c1a", "also_clusters": ["c1b"]}), (BETA, {"cluster": "c1b"})):  # Alpha is shared by both
-        work = loaded.works[key]
-        moved = work.model_copy(update={"classification": work.classification.model_copy(update=sorting)})
-        store.write_record(project / "records" / "works" / f"{key}.yaml", moved)
-    monkeypatch.setattr(layout.twostage, "ITER_CLEAR", 0)  # no pass: the clearing cannot converge
-    assert cli.main(["build", "--project", str(project), "--cache", str(project.parent / "cache")]) == 0
-    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("map:")]
-    assert lines == ["map: cluster Cluster 1: sub-themes drawn without shared nodes (no arrangement found)"]
 
 
 def test_a_broken_work_reference_refuses_the_build_with_its_field_before_anything_is_written(project: Path) -> None:
@@ -186,8 +174,8 @@ def test_a_cache_inside_the_project_refuses_the_build_before_anything_is_written
     assert not (project / "cache").exists()
 
 
-@pytest.mark.parametrize("light", ["html", "xlsx", "pptx"])
-def test_each_output_is_built_dark_unless_listed_light_the_deck_on_its_themes_template(
+@pytest.mark.parametrize("light", ["html", "pptx"])
+def test_page_and_deck_are_built_dark_unless_listed_light_the_deck_on_its_themes_template(
     project: Path, monkeypatch: pytest.MonkeyPatch, light: str
 ) -> None:
     templates = {theme: f"records/templates/{theme}.pptx" for theme in ("dark", "light")}
@@ -197,26 +185,21 @@ def test_each_output_is_built_dark_unless_listed_light_the_deck_on_its_themes_te
     settings = store.load_project(project).settings
     store.write_record(project / "records" / "project.yaml", settings.model_copy(update={"light_outputs": [light], "slide_templates": templates}))
     seen: dict[str, object] = {}
-    page, workbook = build.graph_page.render_page, build.xlsx.build_xlsx
+    page = build.graph_page.render_page
 
     def rendering(*args: Any, dark: bool, **kwargs: Any) -> Any:  # noqa: ANN401 - the builders' own types
         seen["html"] = dark
         return page(*args, dark=dark, **kwargs)
-
-    def workbooking(*args: Any, dark: bool) -> Any:  # noqa: ANN401
-        seen["xlsx"] = dark
-        return workbook(*args, dark=dark)
 
     def decking(*_: Any, dark: bool, template: Path | None, **__: Any) -> Any:  # noqa: ANN401
         seen["pptx"] = (dark, template)
         return b"deck", None
 
     monkeypatch.setattr(build.graph_page, "render_page", rendering)
-    monkeypatch.setattr(build.xlsx, "build_xlsx", workbooking)
     monkeypatch.setattr(build.slides, "build_slides", decking)
     _build(project)
     deck = "light" if light == "pptx" else "dark"
-    assert seen == {"html": light != "html", "xlsx": light != "xlsx", "pptx": (light != "pptx", project.resolve() / templates[deck])}
+    assert seen == {"html": light != "html", "pptx": (light != "pptx", project.resolve() / templates[deck])}
 
 
 def test_a_slide_template_whose_real_path_leaves_the_project_refuses_the_build(project: Path) -> None:

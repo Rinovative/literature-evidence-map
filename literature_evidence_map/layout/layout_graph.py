@@ -3,9 +3,9 @@
 Responsibilities:
   - Parse the JSON form of a literature graph fail-closed into frozen dataclasses (nodes sorted by id,
     edges sorted by source, target and type, the optional sub-themes by key, each in its nodes' cluster, a node
-    naming at most two) without touching the caller's document
+    naming at most one) without touching the caller's document
   - Derive drawn pairs, pair weights, weighted cluster coupling, node boxes, label boxes and index arrays
-    (cluster, sub-theme and second sub-theme per node)
+    (cluster and sub-theme per node)
 
 Design principles:
   - The closed domain is validated once here; the numeric modules rely on it and never re-check
@@ -39,7 +39,6 @@ _TOP_KEYS = frozenset({"clusters", "edge_type_weights", "label_offset", "nodes",
 _NODE_KEYS = frozenset({"id", "cluster", "hierarchy", "radius", "hit_radius", "label_width", "label_height"})
 _EDGE_KEYS = frozenset({"source", "target", "type"})
 _SUBTHEMES, _SUBTHEME = "subthemes", "subtheme"  # optional keys of the document and of a node (absent: no sub-themes)
-_ALSO = "also_subtheme"  # optional key of a node: its second sub-theme
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +61,6 @@ class LayoutNode:
         Size of the label box.
     subtheme : str | None
         Key of the node's sub-theme inside its cluster, None without one.
-    also_subtheme : str | None
-        Key of a second sub-theme of the same cluster (only beside `subtheme`, never equal to it), None without one.
 
     """
 
@@ -75,7 +72,6 @@ class LayoutNode:
     label_width: float
     label_height: float
     subtheme: str | None = None
-    also_subtheme: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,7 +222,7 @@ def _parse_subthemes(value: object, clusters: Mapping[str, str]) -> dict[str, La
 
 def _parse_node(value: object, path: str, clusters: Mapping[str, str], subthemes: Mapping[str, LayoutSubtheme]) -> LayoutNode:
     entry = _mapping(value, path)
-    _exact_keys(entry, _NODE_KEYS | ({_SUBTHEME, _ALSO} & set(entry)), path)
+    _exact_keys(entry, _NODE_KEYS | ({_SUBTHEME} & set(entry)), path)
     node_id = _string(entry["id"], f"{path}.id")
     if PATH_SEPARATOR in node_id:
         _invalid(f"{path}.id", f"must not contain {PATH_SEPARATOR!r}")
@@ -243,17 +239,6 @@ def _parse_node(value: object, path: str, clusters: Mapping[str, str], subthemes
             _invalid(f"{path}.{_SUBTHEME}", f"unknown sub-theme {subtheme!r}")
         if subthemes[subtheme].cluster != cluster:
             _invalid(f"{path}.{_SUBTHEME}", f"sub-theme {subtheme!r} lies in cluster {subthemes[subtheme].cluster!r}, not in {cluster!r}")
-    also = None
-    if _ALSO in entry:
-        also, where = _string(entry[_ALSO], f"{path}.{_ALSO}"), f"{path}.{_ALSO}"
-        if subtheme is None:
-            _invalid(where, "needs a first sub-theme under 'subtheme'")
-        if also not in subthemes:
-            _invalid(where, f"unknown second sub-theme {also!r}")
-        if subthemes[also].cluster != cluster:
-            _invalid(where, f"second sub-theme {also!r} lies in cluster {subthemes[also].cluster!r}, not in {cluster!r}")
-        if also == subtheme:
-            _invalid(where, f"second sub-theme {also!r} repeats the first")
     return LayoutNode(
         id=node_id,
         cluster=cluster,
@@ -263,7 +248,6 @@ def _parse_node(value: object, path: str, clusters: Mapping[str, str], subthemes
         label_width=_number(entry["label_width"], f"{path}.label_width", 0.0, MAX_GEOMETRY),
         label_height=_number(entry["label_height"], f"{path}.label_height", 0.0, MAX_GEOMETRY),
         subtheme=subtheme,
-        also_subtheme=also,
     )
 
 
@@ -308,8 +292,7 @@ def parse_graph(document: Mapping[str, Any]) -> LayoutGraph:
     document : Mapping[str, Any]
         Object with exactly the keys ``clusters``, ``edge_type_weights``, ``label_offset``, ``nodes`` and
         ``edges``, optionally ``subthemes`` (key to ``label`` and ``cluster``), as `json.loads` returns it; a node
-        optionally names its sub-theme under ``subtheme`` and, beside it, a second one under ``also_subtheme``. It is
-        never mutated.
+        optionally names its sub-theme under ``subtheme``. It is never mutated.
 
     Returns
     -------
@@ -322,8 +305,8 @@ def parse_graph(document: Mapping[str, Any]) -> LayoutGraph:
         A value has the wrong JSON type (a boolean is never a number); the message names the field path.
     ValueError
         Any other violation of the closed domain (keys, emptiness, ranges, references, uniqueness, a node's
-        sub-theme in another cluster than the node, a second sub-theme without a first or equal to it); the message
-        names the field path and, for a range, the violated bound.
+        sub-theme in another cluster than the node, a sub-theme without a node); the message names the field path
+        and, for a range, the violated bound.
 
     Notes
     -----
@@ -344,7 +327,7 @@ def parse_graph(document: Mapping[str, Any]) -> LayoutGraph:
     empty = sorted(set(clusters) - {node.cluster for node in nodes})
     if empty:
         _invalid(f"clusters.{empty[0]}", "cluster has no node")
-    unused = sorted(set(subthemes) - {key for node in nodes for key in (node.subtheme, node.also_subtheme)})
+    unused = sorted(set(subthemes) - {node.subtheme for node in nodes})
     if unused:
         _invalid(f"{_SUBTHEMES}.{unused[0]}", "sub-theme has no node")
     return LayoutGraph(
@@ -400,12 +383,6 @@ def get_subtheme_indices(graph: LayoutGraph) -> IntArray:
     """Return the index of every node's sub-theme in the sorted sub-theme keys, -1 without one (graph node order)."""
     index = {key: i for i, key in enumerate(graph.subthemes)}
     return np.array([-1 if node.subtheme is None else index[node.subtheme] for node in graph.nodes], dtype=np.intp)
-
-
-def get_also_subtheme_indices(graph: LayoutGraph) -> IntArray:
-    """Return the index of every node's second sub-theme in the sorted sub-theme keys, -1 without one (graph node order)."""
-    index = {key: i for i, key in enumerate(graph.subthemes)}
-    return np.array([-1 if node.also_subtheme is None else index[node.also_subtheme] for node in graph.nodes], dtype=np.intp)
 
 
 def get_pair_indices(graph: LayoutGraph) -> IntArray:

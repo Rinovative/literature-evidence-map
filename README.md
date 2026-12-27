@@ -11,8 +11,8 @@
 A build gives, by default:
 
 - **Knowledge graph (HTML):** an interactive page from guiding question to method to work, with the links between the works.
-- **Workbook (xlsx):** every work with its classification, and how each one realises a method, with quotes and check status.
-- **Deck (pptx):** the literature overview, with detail slides for the works the agent writes slide texts for (by default the core works).
+- **Workbook (xlsx):** for filtering and comparing: every work with its result and limit, a sheet per rating matrix, the works by method, which works build on which, and how each one realises a method, with page and check status.
+- **Deck (pptx):** topic by topic a table of its works, followed by detail slides of the works the agent or you choose, with figures cut from their PDFs.
 - **BibTeX (`.bib`):** for biber, BibTeX, Citavi and Zotero.
 
 The project lists which of the knowledge graph, workbook and deck it wants; the `.bib` and a check report come with every build.

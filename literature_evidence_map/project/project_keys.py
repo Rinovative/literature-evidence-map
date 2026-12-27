@@ -3,7 +3,7 @@
 Responsibilities:
   - Format the citation label `F1 (Y)`, `F1, F2 (Y)` or `F1, F2 et al. (Y)` from author families and the year, the one
     label format (`citation_label`), and read a label back into its first two names and an et-al flag
-    (`citation_label_names`, any script) or into key authors (`parse_citation_label`, ASCII-transliterable names only)
+    (`citation_label_names`, any script)
   - Build the unsuffixed work key `Year_Author1[_Author2][_etal]_Title_words` with the length rule of at most 76 characters
   - Assign new works, in work order and next to the works already in the project and the file names on disk, unique keys
     (collision suffix directly after the year) and unique PDF names (the key plus further title words, at most 120
@@ -350,25 +350,6 @@ def citation_authors(families: Sequence[str]) -> CitationAuthors:
 
     """
     return CitationAuthors(tuple(families[:_TWO]), et_al=len(families) >= ET_AL_FROM)
-
-
-def parse_citation_label(label: str) -> CitationAuthors:
-    """Read the key authors of a citation label such as `Lin, Su et al. (2026)` (`citation_label_names`).
-
-    The year in parentheses is ignored; the work's year field is the source.
-
-    Raises
-    ------
-    ValueError
-        When the label has no parentheses, no name, an empty name field (any of them) or a name without ASCII transliteration.
-
-    """
-    names, et_al = citation_label_names(label)
-    try:
-        return CitationAuthors(names, et_al)
-    except ValueError as error:
-        msg = f"citation label {label!r}: {error}"
-        raise ValueError(msg) from error
 
 
 def folder_name(text: str, *, limit: int = 60) -> str:

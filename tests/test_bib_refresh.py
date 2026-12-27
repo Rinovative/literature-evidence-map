@@ -9,6 +9,9 @@ Responsibilities:
   - Check the refresh of a project: a changed value replaced and an added one, a work without id, a miss and a failed
     lookup kept byte for byte, a retry with the same cache that changes nothing, and the command's refusal on a project
     where the lock cannot exclude a writer
+  - Check the split author names: a family name of two words found without case and accents, none for another count,
+    another person, a part of a word, an organisation, a name without given part or a comma; filled by the refresh
+    beside unchanged authors, label and key, and a stored split kept
 
 Design principles:
   - The answers are small dictionaries by URL and the project is written by `write_record`, so no fixture file and no
@@ -128,6 +131,29 @@ def test_a_failed_request_leaves_a_new_work_without_publication_data_and_warns(t
     assert "TimeoutError" in warning
 
 
+@pytest.mark.parametrize(
+    ("authors", "registered", "expected"),
+    [
+        (["Jo Van Alpha", "J. MÜLLER-Lee"], [("Jo", "Van  Alpha"), ("Jana", "Muller Lee")], [("Van Alpha", "Jo"), ("MÜLLER-Lee", "J.")]),
+        (["Ann Kim"], [("Ann", "Kim"), ("Jo", "Lee")], []),
+        (["Ann Kim", "Jo Lee"], [("Ann", "Kim"), ("Bo", "Park")], []),
+        (["Ann Kim", "Jian Tran"], [("Ann", "Kim"), ("Ji", "An")], []),
+        (["Ann Kim", "Flow Data Group"], [("Ann", "Kim"), (None, None)], []),
+        (["Ann Kim", "Wei Zhang"], [("Ann", "Kim"), (None, "Wei Zhang")], []),
+        (["Ann Kim", "Plato"], [("Ann", "Kim"), (None, "Plato")], [("Kim", "Ann"), ("Plato", None)]),
+        (["Ann Kim, Jr."], [("Ann", "Kim, Jr.")], []),
+    ],
+    ids=["two-words", "another-count", "another-person", "part-of-a-word", "organisation", "no-given-part", "one-word", "comma"],
+)
+def test_authors_are_split_only_where_crossrefs_family_names_fit_every_one(
+    tmp_path: Path, authors: list[str], registered: list[tuple[str | None, str | None]], expected: list[tuple[str, str | None]]
+) -> None:
+    entries = [{"given": given, "family": family} if family else {"name": "Flow Data Group"} for given, family in registered]
+    client = http.JsonClient(tmp_path, transport=FakeApi({f"{CROSSREF}/{DOI}": (200, {"message": MESSAGE | {"author": entries}})}))
+    names = publication.author_names(client, DOI, authors)
+    assert [(name.family, name.given) for name in names] == expected
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     """Return a project of four works: stale data under DOI `DOI`, an unknown DOI, a failing DOI, and none of either id."""
@@ -161,6 +187,23 @@ def test_a_refresh_replaces_changed_data_keeps_what_it_cannot_look_up_and_change
     written = (works / "2020_Alpha_Flow.yaml").read_bytes()
     assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == "2020_Alpha_Flow: unchanged"
     assert (works / "2020_Alpha_Flow.yaml").read_bytes() == written
+
+
+def test_a_refresh_fills_missing_author_names_beside_unchanged_authors_and_never_replaces_stored_ones(project: Path) -> None:
+    path = project / "records" / "works" / "2020_Alpha_Flow.yaml"
+    stored = store.load_project(project).works["2020_Alpha_Flow"]
+    metadata = stored.metadata.model_copy(update={"authors": ["Jo Van Alpha"], "publication": CROSSREF_ONLY})
+    before = stored.model_copy(update={"metadata": metadata})
+    store.write_record(path, before)
+    api = FakeApi({f"{CROSSREF}/{DOI}": (200, {"message": MESSAGE | {"author": [{"given": "Jo", "family": "Van Alpha"}]}})})
+    assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == "2020_Alpha_Flow: unchanged, author names added"
+    filled = metadata.model_copy(update={"author_names": [schema.AuthorName(family="Van Alpha", given="Jo")]})
+    assert store.load_project(project).works["2020_Alpha_Flow"] == before.model_copy(update={"metadata": filled})
+    own = metadata.model_copy(update={"author_names": [schema.AuthorName(family="Alpha", given="Jo Van")]})  # another split, set before
+    store.write_record(path, before.model_copy(update={"metadata": own}))
+    written = path.read_bytes()
+    assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == "2020_Alpha_Flow: unchanged"
+    assert path.read_bytes() == written
 
 
 def test_the_command_refuses_a_project_where_the_lock_cannot_exclude_a_writer(project: Path, capsys: pytest.CaptureFixture[str]) -> None:

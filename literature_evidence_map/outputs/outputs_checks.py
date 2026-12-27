@@ -14,10 +14,10 @@ Responsibilities:
   - Name the words every output shows for these states (`STATUS_LABELS`, `BIBLIOGRAPHY_LABELS`)
 
 Design principles:
-  - Only the stored locator statuses decide (the `store` command sets them when a quote stands in the
-    PDF text); stored checks, alternatives, audit entries and evidence bindings are not read, nor is any PDF
-  - The bibliography follows its identification alone (`metadata.identified_from`), so its four fields have no item
-    status; the classification has none either, as the agent's classification is trusted
+  - Only the stored locator statuses decide (the `store` command sets them when a quote stands in the PDF text); no PDF
+    is read
+  - The bibliography follows its identification alone (`metadata.identified_from`), so its fields have no item status;
+    the classification has none either, as the agent's classification is trusted
 
 This module does NOT:
   - Verify quotes, set a locator status, write records, change a loaded project or render an output
@@ -55,8 +55,6 @@ def item_status(owner: schema.Work | schema.Resource, path: str) -> Status:
     ------
     LookupError
         If the path is no field path or names nothing on the record.
-    ValueError
-        If the path is a bibliographic field of a work (`bibliography_found` decides those).
 
     """
     if not checks.quote_required(owner, path):

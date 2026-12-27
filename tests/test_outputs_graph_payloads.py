@@ -5,8 +5,8 @@ Responsibilities:
     text), the relation tables by role and id without diagnosed self-references, blocks joined by id, the derived date
     keys, author keys and method paths, PDF links through their folder below `pdfs/` (none for a record without its file), matrix keys
     with the words of the language, the codes, legends and labels of each of two matrices,
-    the geometry atlas with the sub-theme of a node and its region (both sub-themes of
-    a shared node); an item's further
+    the geometry atlas with the sub-theme of a node and its region and the further places of a node (page key, sub-theme
+    key or the theme itself, label, works), none for a node with one place; an item's further
     passages (`supporting`) and a place that is only the page sent empty; words copied per build; the start colouring
     the project chose (`ui.paperColors`); the keyword groups with a menu of their own as an ordered list
 
@@ -53,8 +53,7 @@ def _items(data: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 
 def test_texts_are_bare_and_every_row_names_its_evidence_item_with_its_text() -> None:
     first = shared.KEYS[0]
-    note = schema.ApplicationEvidence(id="e1", role="Sampler", description="Reverse diffusion test", locators=[shared.locator("verified")])
-    data = _payloads(_work(shared.project(), first, application_evidence=[note]))["dataset"]
+    data = _payloads(shared.project())["dataset"]
     items = _items(data)
     paper = next(row for row in data["papers"] if row["id"] == first)
     assert (paper["title"], paper["bibliographyFound"]) == ("First", False)
@@ -64,9 +63,9 @@ def test_texts_are_bare_and_every_row_names_its_evidence_item_with_its_text() ->
     assert all(row["item"] in items for row in rows)
     assert all(row["workItem"] in items for row in data["resources"])
     assert items[f"{first}/relations[r2]"]["locators"] == [{"page": 2, "place": "Sec. 1", "quote": "a quote"}]
-    assert {key: items[f"{first}/application_evidence[e1]"][key] for key in ("label", "text", "status")} == {
-        "label": "Sampler",
-        "text": "Reverse diffusion test",
+    assert {key: items[f"{first}/implementations[B1]"][key] for key in ("label", "text", "status")} == {
+        "label": "Idea",
+        "text": "How text",
         "status": "verified",
     }
 
@@ -260,18 +259,23 @@ def test_the_atlas_names_the_sub_theme_of_a_node_that_has_one_and_carries_its_re
     assert atlas["subregions"] == {"c1a": entry | {"outline": [list(point) for point in region.outline], "anchor": list(region.anchor)}}
 
 
-def test_the_atlas_names_both_sub_themes_of_a_shared_node() -> None:
+def test_the_atlas_lists_the_further_places_of_a_node_by_page_key_and_none_for_a_node_with_one() -> None:
     project = shared.project()
-    subs = (
+    topics = (
         schema.TopicCluster(key="c1a", label="Guided sampling", short="Guided", parent="c1"),
         schema.TopicCluster(key="c1b", label="Surrogates", short="Surr", parent="c1"),
+        schema.TopicCluster(key="c2", label="Other", short="O"),  # a root no node lies in
     )
-    taxonomy = dataclasses.replace(project.taxonomy, topic_clusters=(*project.taxonomy.topic_clusters, *subs))
+    taxonomy = dataclasses.replace(project.taxonomy, topic_clusters=(*project.taxonomy.topic_clusters, *topics))
     project = store.Project(project.settings, taxonomy, project.works, project.resources)
-    classification = project.works[shared.KEYS[0]].classification.model_copy(update={"cluster": "c1a", "also_clusters": ["c1b"]})
-    graph = graph_data.project_graph(_work(project, shared.KEYS[0], classification=classification))
-    geometry = graph_layout.compute_overview(graph)
-    atlas = graph_payloads.page_payloads(graph, geometry, pdf_base=None, pdf_paths={})["atlas"]
-    assert atlas["sub"][shared.KEYS[0]] == "Guided sampling · Surrogates"
-    assert atlas["sub"]["block:A001"] == "Guided sampling"  # it follows the work's own sub-theme only
-    assert sorted(atlas["subregions"]) == ["c1a", "c1b"]  # the sub-theme named only second has its region too
+    first, second = shared.KEYS
+    for key, update in ((first, {"cluster": "c1a", "also_clusters": ["c1b", "c2"]}), (second, {"cluster": "c1b"})):
+        project = _work(project, key, classification=project.works[key].classification.model_copy(update=update))
+    graph = graph_data.project_graph(project)
+    atlas = graph_payloads.page_payloads(graph, graph_layout.compute_overview(graph), pdf_base=None, pdf_paths={})["atlas"]
+    assert atlas["also"] == {
+        first: [["c1", "c1b", "Surrogates", None], ["c2", None, "Other", None]],  # a sub-theme and a root, works unnumbered
+        "resource:r1": [["c1", "c1b", "Surrogates", 1]],  # its two works lie in c1a and c1b: one work in the other place
+    }
+    assert atlas["sub"][first] == "Guided sampling"  # the node's own sub-theme alone
+    assert sorted(atlas["subregions"]) == ["c1a", "c1b"]
