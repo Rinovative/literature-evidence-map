@@ -50,7 +50,6 @@ OPENALEX = "https://api.openalex.org/works"
 CROSSREF = "https://api.crossref.org/works"
 SETTINGS = {
     "schema_version": 3,
-    "name": "demo",
     "title": "Demo",
     "language": "en",
     "search_allowed": False,
@@ -292,6 +291,8 @@ def test_a_further_doi_counts_when_exactly_one_works_title_stands_in_the_title_t
         ("Conan O'Brien", "\nC. O\N{RIGHT SINGLE QUOTATION MARK}Brien and D. Green", True),
         ("Annabelle Lin", "\nA. Lin1 and D. Green2", True),
         ("Annabelle Lin", "\nA. LIN, D. GREEN", True),
+        ("Annabelle Lin", "\nAnnabelle Lina,1 and D. Greenb", True),  # the mark of the first affiliation printed on the name
+        ("Annabelle Lin", "\nAnnabelle Linb and D. Greena", False),
         ("Annabelle Lin", ": A Short Note\nD. Green", False),  # a cited work whose title opens the PDF's longer one
         ("Annabelle Lin", ": A Linear Response\nD. Green", False),
         ("Annabelle Lin", ": A Lin-\n2 ear Response\n3 D. Green", False),  # wrapped at a numbered line
@@ -306,6 +307,8 @@ def test_a_further_doi_counts_when_exactly_one_works_title_stands_in_the_title_t
         "apostrophe",
         "digit",
         "capitals",
+        "affiliation-mark",
+        "another-letter",
         "another-author",
         "Linear",
         "Linear-wrapped",

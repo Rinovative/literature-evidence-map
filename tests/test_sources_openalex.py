@@ -216,6 +216,29 @@ def test_an_openalex_work_gives_its_publication_data_as_strings(
     )
 
 
+@pytest.mark.parametrize(
+    ("profile", "printed", "name"),
+    [
+        ("Ada Mae Smith", "Smith, Ada", "Ada Smith"),  # the profile merges a namesake
+        ("Ada M. Smith", "Ada Smith", "Ada M. Smith"),
+        ("Ada Mae de la Cruz", "de la Cruz, A.", "Ada Mae de la Cruz"),
+        ("Ada Mae S.", "Ada S.", "Ada Mae S."),
+        ("Ada Mae Smith", "Bea Smith", "Ada Mae Smith"),
+        ("Ada Mae Smith", None, "Ada Mae Smith"),
+    ],
+    ids=[
+        "profile-adds-a-word",
+        "profile-adds-an-initial",
+        "paper-has-initials",
+        "paper-has-a-family-initial",
+        "paper-names-another",
+        "no-printed-name",
+    ],
+)
+def test_an_author_has_the_profiles_name_unless_it_adds_a_word_the_paper_does_not_print(profile: str, printed: str | None, name: str) -> None:
+    assert openalex.author_name({"author": {"display_name": profile}, "raw_author_name": printed}) == name
+
+
 def test_a_repository_source_keeps_its_container_and_kind_but_names_no_publisher(tmp_path: Path) -> None:
     source = {"display_name": "arXiv (Cornell University)", "type": "repository", "host_organization_name": "Cornell University"}
     answer = work_object(doi=None, primary_location={"source": source})

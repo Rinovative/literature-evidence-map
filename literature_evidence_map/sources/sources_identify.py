@@ -30,7 +30,8 @@ Design principles:
     author's surname starts within `_AUTHOR_REACH` letters after their first occurrence as a whole word of that text, so
     a title that only opens the longer one of another author does not count, nor does one with a part word
     (`PART_WORDS`) before that surname, another part of the same authors' series. Hyphens, apostrophes and accents between
-    letters belong to their word (`Li-Ion` holds no `Li`); a work without title or author, or with a surname of fewer
+    letters belong to their word (`Li-Ion` holds no `Li`), but the mark of the first affiliation may stand on the surname,
+    as the text of many publishers' PDFs prints it (`Bar-Sinaia,1` for `Bar-Sinai`); a work without title or author, or with a surname of fewer
     than `SURNAME_LETTERS` letters, never counts
   - A further DOI (not the stamp) counts only when exactly one work's title does: two DOIs of one work are one, several
     works are conflicting evidence, which raises, more than `_MAX_DOIS` DOIs give none, and a DOI ambiguous at a line end
@@ -87,6 +88,7 @@ _EDGE_LINES = 5
 _MAX_DOIS = 5  # the further DOIs of a PDF looked up at most (`identify_by_pdf_doi`)
 _HEAD_LETTERS = 1200  # the letters of a first page that make its title text where it has no title block (`title_text`)
 _AUTHOR_REACH = 40  # the letters after a title within which its first author's surname starts (`title_counts`)
+_AFFILIATION = "a"  # the mark of the first affiliation, the letter a first author's surname may carry (`title_counts`)
 SURNAME_LETTERS = 2  # the fewest letters a to z of a surname that can confirm a title (`title_counts`)
 PART_WORDS = frozenset({"part", "teil", "ii", "iii", "iv"})  # words after a title that make it another part of a series (`title_counts`)
 _HEAD = re.compile(rf"(?:[\W\d_]*[^\W\d_]){{{_HEAD_LETTERS}}}\S*")  # a page up to its letter `_HEAD_LETTERS`, that word whole
@@ -259,7 +261,8 @@ def title_counts(title: str, surname: str, words: Sequence[str]) -> bool:
     end = text.index(title) + len(title)
     parts = [edge for edge, word in zip(edges, words, strict=False) if edge >= end and word in PART_WORDS]
     reach = min([end + _AUTHOR_REACH, *parts])  # beyond a part word stands another part of the series
-    return any({start, start + len(surname)} <= set(edges) and text.startswith(surname, start) for start in range(end, reach + 1))
+    names = (surname, surname + _AFFILIATION)
+    return any({start, start + len(name)} <= set(edges) and text.startswith(name, start) for start in range(end, reach + 1) for name in names)
 
 
 def pdf_metadata(data: bytes) -> Iterator[str]:

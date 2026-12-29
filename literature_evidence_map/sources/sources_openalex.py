@@ -12,6 +12,8 @@ Design principles:
     host organisation runs the repository and publishes nothing
   - A lookup by DOI may answer with another DOI of the same work, because OpenAlex merges a preprint with its published
     version; that DOI is kept as answered, an alias of the queried one
+  - An author's name is that of the OpenAlex profile, which writes initials out. A profile can merge namesakes, though: where
+    the paper spells the given name and the profile adds a word the paper does not print, the paper's name counts
   - A lookup by DOI or id is free
 
 This module does NOT:
@@ -20,7 +22,7 @@ This module does NOT:
 Notes:
   Answer fields read (OpenAlex work object):
     `id`, `doi`, `title` (else `display_name`), `publication_year`, `publication_date`, `authorships[].author.display_name`,
-    `open_access.is_oa`, `open_access.oa_url`, `referenced_works`, `type`,
+    `authorships[].raw_author_name`, `open_access.is_oa`, `open_access.oa_url`, `referenced_works`, `type`,
     `primary_location.source.display_name|type|host_organization_name`, `biblio.volume|issue|first_page|last_page` and
     `locations[].landing_page_url|pdf_url`.
 
@@ -34,6 +36,7 @@ from typing import Any, Literal
 from literature_evidence_map.project import project_schema as schema
 
 from . import sources_http as http
+from . import sources_typography as typography
 
 HOST = "api.openalex.org"
 _ID_PREFIX = "https://openalex.org/"
@@ -105,6 +108,34 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _name_words(name: str) -> list[str]:
+    """Return the words of an author name for a comparison: without accents, case, full stops and hyphens."""
+    return [word for word in re.split(r"[\s.\-]+", typography.fold_accents(typography.clean_name(name)).casefold()) if word]
+
+
+def _same_word(first: str, second: str) -> bool:
+    """Return whether two words of a name agree; an initial agrees with every word it begins."""
+    return first == second or (1 in (len(first), len(second)) and first[0] == second[0])
+
+
+def author_name(authorship: object) -> str | None:
+    """Return the author's name of one authorship: the profile's, or the paper's where the profile adds a word (module principles)."""
+    author = authorship.get("author") if isinstance(authorship, dict) else None
+    profile = _text(author.get("display_name")) if isinstance(author, dict) else None
+    printed = _text(authorship.get("raw_author_name")) if isinstance(authorship, dict) else None
+    if not profile or not printed:
+        return profile
+    family, _, given = printed.partition(",")
+    if given.strip():  # "Song, Yang"
+        printed = f"{given.strip()} {family.strip()}"
+    own, paper = _name_words(profile), _name_words(printed)
+    if len(paper) < 2 or 1 in (len(paper[0]), len(paper[-1])) or own[-1:] != paper[-1:]:  # noqa: PLR2004 - a name missing, an initial or another one
+        return profile
+    agree = all(any(_same_word(word, other) for other in own) for word in paper)
+    added = any(len(word) > 1 and not any(_same_word(word, other) for other in paper) for word in own)
+    return printed if agree and added else profile
+
+
 def _pages(first: str | None, last: str | None) -> str | None:
     """Return `first-last`, a lone first page when the last is missing or the same, None without a first page."""
     return first if first is None or last is None or last == first else f"{first}-{last}"
@@ -130,11 +161,7 @@ def _work(data: Mapping[str, Any]) -> SourceWork:
         id=work_id,
         doi=schema.normalize_doi(doi) if (doi := _text(data.get("doi"))) else None,
         title=_text(data.get("title")) or _text(data.get("display_name")),
-        authors=tuple(
-            name
-            for authorship in (authorships if isinstance(authorships, list) else [])
-            if isinstance(authorship, dict) and isinstance(author := authorship.get("author"), dict) and (name := _text(author.get("display_name")))
-        ),
+        authors=tuple(name for authorship in (authorships if isinstance(authorships, list) else []) if (name := author_name(authorship))),
         year=year if isinstance(year, int) and not isinstance(year, bool) else None,
         publication_date=_text(data.get("publication_date")),
         open_access=schema.OpenAccess(is_oa=is_oa, url=_text(access.get("oa_url"))) if isinstance(is_oa, bool) and isinstance(access, dict) else None,

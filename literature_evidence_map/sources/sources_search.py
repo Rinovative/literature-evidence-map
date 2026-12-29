@@ -177,8 +177,7 @@ def openalex_candidate(data: Mapping[str, Any], discovery: schema.Discovery) -> 
     authors = [
         cleaned
         for authorship in (authorships if isinstance(authorships, list) else [])
-        if isinstance(authorship, dict) and isinstance(author := authorship.get("author"), dict) and (name := _text(author.get("display_name")))
-        if (cleaned := typography.clean_name(name))
+        if (name := openalex.author_name(authorship)) and (cleaned := typography.clean_name(name))
     ]
     best, others = data.get("best_oa_location"), data.get("locations")
     raw = ([best] if isinstance(best, dict) else []) + [item for item in (others if isinstance(others, list) else []) if item != best]
