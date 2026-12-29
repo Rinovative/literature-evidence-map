@@ -1,4 +1,4 @@
-"""Build of a project's outputs: the literature-network page, the workbook, the deck and the `.bib`, written into `<project>/outputs/`.
+"""Build of a project's outputs: the literature-network page, the workbook, the deck and the `.bib`, written into the project's `outputs/`.
 
 Responsibilities:
   - Refuse a cache inside a project (`common.locks.require_outside`) before anything is locked or written
@@ -13,7 +13,7 @@ Responsibilities:
     project's slide template of its theme when one is set; and on every build, whatever `settings.outputs` lists, the
     `.bib` of the shown works (`outputs_bib.render`)
   - Render the check report (`outputs_report.render_report`) from the same load, with the `.bib` diagnostics
-  - Publish each as `outputs/<name>.<html|xlsx|pptx|bib>` and the report as `records/reports/build.md` (both folders
+  - Publish each as `outputs/<project folder's name>.<html|xlsx|pptx|bib>` and the report as `records/reports/build.md` (both folders
     created when missing) in place of the previous build's, through the project's write slot (`common.paths.SLOT`), and
     return the written paths with each output's summary
   - Keep the build state `records/build_state.json` (`BuildState`: the sha256 of every output written, the record hashes
@@ -87,9 +87,8 @@ class BuildResult:
     slides: slides.SlidesSummary | None
 
 
-def own_target(folder: Path, subfolder: Path, file_name: str) -> Path:
-    """Return the path of `file_name` in the project's own `subfolder` (created); refuse an entry there that is no regular file."""
-    parent = folder / subfolder
+def own_target(folder: Path, parent: Path, file_name: str) -> Path:
+    """Return the path of `file_name` in `parent`, one of the project's own folders (created); refuse an entry there that is no regular file."""
     if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
         msg = f"{parent} is no real folder; a build writes only into the project's own folders"
         raise ValueError(msg)
@@ -190,7 +189,7 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
     Raises
     ------
     ValueError
-        If the project does not load, its name is no file name, `outputs/` is no real folder, a path to write holds an
+        If the project does not load, `outputs/` is no real folder, a path to write holds an
         entry that is no regular file, the deck's slide template is no file inside the project, or a builder refuses;
         before any file is replaced.
     common.locks.LockError
@@ -204,21 +203,18 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
     with common.locks.hold_project(folder, HELD):
         loaded = store.load_project(folder)
         pdfs.file_pdfs(folder, loaded)
-        pdf_paths = {name: path.relative_to(folder / common.paths.PDFS).as_posix() for name, path in pdfs.pdf_files(folder).items()}
+        pdf_paths = {name: path.relative_to(common.paths.pdfs(folder)).as_posix() for name, path in pdfs.pdf_files(folder).items()}
         settings = loaded.settings
-        if settings.name in {"", ".", ".."} or "/" in settings.name:
-            msg = f"project name {settings.name!r} is no file name; the outputs are named after it"
-            raise ValueError(msg)
         listed = [kind for kind in _ORDER if kind in settings.outputs or kind == "bib"]
-        paths = {kind: own_target(folder, common.paths.OUTPUTS, f"{settings.name}.{kind}") for kind in listed}
-        report = own_target(folder, REPORT.parent, REPORT.name)
-        own_target(folder, common.paths.RECORDS, common.paths.BUILD_STATE.name)
+        paths = {kind: own_target(folder, common.paths.outputs(folder), f"{folder.name}.{kind}") for kind in listed}
+        report = own_target(folder, folder / REPORT.parent, REPORT.name)
+        own_target(folder, folder / common.paths.RECORDS, common.paths.BUILD_STATE.name)
         state = read_state(folder)
         built: dict[str, bytes] = {}
         page = workbook = deck = None
         dark = {kind: kind not in settings.light_outputs for kind in ("html", "pptx")}
         if "html" in paths:
-            graph = graph_data.project_graph(loaded)
+            graph = graph_data.map_graph(graph_data.project_graph(loaded))
             geometry = graph_layout.compute_overview(graph)
             rendered = graph_page.render_page(
                 graph, geometry, pdf_base=_PDF_BASE, pdf_paths=pdf_paths, dark=dark["html"], architecture=loaded.architecture

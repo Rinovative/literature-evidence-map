@@ -82,6 +82,7 @@ def pictures() -> int:
     """Write the three pictures of the README; return 1 on a page error, before anything is written."""
     url, errors = (DOCS / DEMO).as_uri(), list[str]()
     result = '#info [data-check-item$="claims.result"] .moreLocators summary'
+    opened = ("#themeToggle", "#info [data-check-panel] > summary", "#info [data-check-group=statements] > summary", result)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         overview = _open(browser, errors, url, 2400, 1300)
@@ -89,9 +90,7 @@ def pictures() -> int:
         shots = {
             "network-overview.png": _around_content(_shot(overview, "#visual")),
             "network-paper.png": _shot(_open(browser, errors, url + PAPER, 1440, 1000), None, ("#themeToggle",)),
-            "network-quotes.png": _first_card(
-                _shot(_open(browser, errors, url + PAPER, 1100, 1000), "#info", ("#themeToggle", "#info [data-check-panel] > summary", result))
-            ),
+            "network-quotes.png": _first_card(_shot(_open(browser, errors, url + PAPER, 1100, 1000), "#info", opened)),
         }
         browser.close()
     if not errors:

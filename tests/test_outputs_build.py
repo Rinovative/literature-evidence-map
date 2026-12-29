@@ -1,7 +1,7 @@
 """Tests of `build`: the page, the workbook, the deck and the `.bib` written under fixed names under the project lock.
 
 Responsibilities:
-  - Check that a build writes the three outputs and the `.bib` as `<name>.<kind>` into `outputs/` (created when missing)
+  - Check that a build writes the three outputs and the `.bib` as `<project folder name>.<kind>` into `outputs/` (created when missing)
     and the check report as `reports/build.md`, the page with the PDF base `../pdfs/`, from one load of the project,
     holding the project lock from the load to every publication and publishing through the project's slot
   - Check that a second build replaces these files, lists the works changed since the first one in its report and leaves
@@ -52,7 +52,7 @@ from literature_evidence_map.project import project_store as store
 
 NOW = dt.datetime(2026, 12, 19, 14, 5, 59, tzinfo=dt.UTC)
 LATER = NOW + dt.timedelta(minutes=1)
-NAMES = ["demo.html", "demo.xlsx", "demo.pptx", "demo.bib"]
+NAMES = ["project.html", "project.xlsx", "project.pptx", "project.bib"]  # the project folder's name
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def _list_outputs(folder: Path, *kinds: str) -> None:
 
 def _contents(folder: Path) -> dict[str, bytes]:
     """Return the files of `outputs/` and `records/reports/` with their bytes."""
-    return {path.name: path.read_bytes() for path in (*(folder / "outputs").iterdir(), *(folder / "records" / "reports").iterdir())}
+    return {path.name: path.read_bytes() for path in (*paths.outputs(folder).iterdir(), *(folder / "records" / "reports").iterdir())}
 
 
 def _payload(page: Path) -> dict[str, Any]:
@@ -112,7 +112,7 @@ def test_a_build_writes_the_outputs_under_the_lock_through_the_slot(project: Pat
     monkeypatch.setattr(build.store, "load_project", loading)
     monkeypatch.setattr(common_files, "replace_bytes", writing)
     result = _build(project)
-    outputs = project.resolve() / "outputs"
+    outputs = paths.outputs(project.resolve())
     assert loads == [project.resolve()]  # one load, the report's counts included
     assert result.files == tuple(outputs / name for name in NAMES)
     assert slots == [project.resolve() / paths.SLOT] * 4  # the three outputs and the .bib
@@ -133,11 +133,11 @@ def test_the_build_prints_the_number_of_works_with_a_detail_slide(project: Path,
 
 def test_a_build_files_the_pdfs_by_the_taxonomy_the_yaml_holds_and_links_them_there(project: Path) -> None:
     _build(project)
-    assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": project / "pdfs" / "01_C1" / f"{ALPHA}.pdf"}
+    assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": paths.pdfs(project) / "01_C1" / f"{ALPHA}.pdf"}
     clusters = project / "records" / "taxonomy" / "topic_clusters.yaml"  # edited by hand: a cluster before c1
     clusters.write_text("- {key: c0, label: Cluster 0, short: C0}\n" + clusters.read_text(encoding="utf-8"), encoding="utf-8")
     later = _build(project, LATER)
-    assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": project / "pdfs" / "02_C1" / f"{ALPHA}.pdf"}
+    assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": paths.pdfs(project) / "02_C1" / f"{ALPHA}.pdf"}
     papers = _payload(later.files[0])["dataset"]["papers"]
     assert next(paper["pdf"] for paper in papers if paper["id"] == ALPHA) == f"../pdfs/02_C1/{ALPHA}.pdf"
 
@@ -147,8 +147,8 @@ def test_a_project_with_an_architecture_embeds_it_with_its_current_work_keys(pro
     embedded = _payload(_build(project).files[0])["architecture"]
     assert embedded["modules"]["M2"]["works"] == [ALPHA, BETA]
     assert embedded["variants"]["M2"][1] == ["B", "Variante B", [BETA]]
-    assert embedded["basis"] == {"M1": {ALPHA: "Vorlage des Kerns."}}
-    assert embedded["figures"] == {"S1": architecture.FIGURE, "S2": architecture.FIGURE}
+    assert embedded["basis"] == {"M1": {ALPHA: "Vorlage des Kerns."}, "M2-1": {BETA: "Vorlage von B."}, "M3": {ALPHA: "Vorlage des Zusatzes."}}
+    assert embedded["figures"] == dict.fromkeys(("S1", "S2", "all"), architecture.FIGURE)
     assert embedded["lanes"]["svg"] == architecture.LANES
     assert "figure" not in embedded["stages"][0]  # the figure travels inline, not as a path
 
@@ -157,7 +157,7 @@ def test_a_broken_work_reference_refuses_the_build_with_its_field_before_anythin
     architecture.write(project, [ALPHA, "2099_Nobody_Missing"])
     with pytest.raises(ValueError, match=r"architecture\.json: modules\.M2\.works: '2099_Nobody_Missing' is not a work key"):
         _build(project)
-    assert not (project / "outputs").exists()
+    assert not paths.outputs(project).exists()
     assert not (project / "records" / "reports").exists()
 
 
@@ -169,7 +169,7 @@ def test_a_cache_inside_the_project_refuses_the_build_before_anything_is_written
         build.build_outputs(project, project / "cache", now=NOW, date=NOW.date())
     assert not lock.exists()  # refused before the lock is taken
     assert slot.read_bytes() == b"left by a killed write"
-    assert not (project / "outputs").exists()
+    assert not paths.outputs(project).exists()
     assert not (project / "records" / "reports").exists()
     assert not (project / "cache").exists()
 
@@ -215,17 +215,17 @@ def test_a_slide_template_whose_real_path_leaves_the_project_refuses_the_build(p
 
 
 def test_a_second_build_replaces_the_files_and_lists_the_works_changed_since_the_first(project: Path) -> None:
-    (project / "outputs").mkdir()
-    (project / "outputs" / "demo_2026-12-19_1405.html").write_bytes(b"of an earlier version")
+    paths.outputs(project).mkdir()
+    (paths.outputs(project) / "project_2026-12-19_1405.html").write_bytes(b"of an earlier version")
     assert _build(project).kept == {}
     first = _contents(project)
     assert "all works are new" in first["build.md"].decode("utf-8")
     _edit_work(project, ALPHA, lambda work: work["claims"]["result"].update(text="It works differently."))
     assert _build(project, LATER).kept == {}
     second = _contents(project)
-    assert set(second) == set(first) == {*NAMES, "build.md", "demo_2026-12-19_1405.html"}
-    assert second["demo.html"] != first["demo.html"]
-    assert second["demo_2026-12-19_1405.html"] == b"of an earlier version"
+    assert set(second) == set(first) == {*NAMES, "build.md", "project_2026-12-19_1405.html"}
+    assert second["project.html"] != first["project.html"]
+    assert second["project_2026-12-19_1405.html"] == b"of an earlier version"
     assert f"- new (0): none\n- changed (1): {ALPHA}\n" in second["build.md"].decode("utf-8")
 
 
@@ -237,26 +237,26 @@ def test_an_output_changed_by_hand_is_kept_under_another_name(project: Path, cap
         (project / paths.BUILD_STATE).unlink()
     elif state == "unreadable":
         (project / paths.BUILD_STATE).write_bytes(b'{"outputs": \xff')
-    outputs = project.resolve() / "outputs"
-    outputs.joinpath("demo.xlsx").write_bytes(b"notes of the user")
-    outputs.joinpath("demo_edited_2026-12-19_1406.xlsx").write_bytes(b"kept in the same minute")
+    outputs = paths.outputs(project.resolve())
+    outputs.joinpath("project.xlsx").write_bytes(b"notes of the user")
+    outputs.joinpath("project_edited_2026-12-19_1406.xlsx").write_bytes(b"kept in the same minute")
     result = _build(project, LATER)
-    assert result.kept[outputs / "demo.xlsx"] == outputs / "demo_edited_2026-12-19_1406-2.xlsx"
+    assert result.kept[outputs / "project.xlsx"] == outputs / "project_edited_2026-12-19_1406-2.xlsx"
     assert len(result.kept) == (1 if state == "as-written" else 2)  # without a record the unchanged .bib counts as changed too
     contents = _contents(project)
-    assert contents["demo_edited_2026-12-19_1406-2.xlsx"] == b"notes of the user"
-    assert contents["demo_edited_2026-12-19_1406.xlsx"] == b"kept in the same minute"
-    assert contents["demo.xlsx"].startswith(b"PK")
-    outputs.joinpath("demo.bib").write_bytes(b"edited")
+    assert contents["project_edited_2026-12-19_1406-2.xlsx"] == b"notes of the user"
+    assert contents["project_edited_2026-12-19_1406.xlsx"] == b"kept in the same minute"
+    assert contents["project.xlsx"].startswith(b"PK")
+    outputs.joinpath("project.bib").write_bytes(b"edited")
     assert cli.main(["build", "--project", str(project), "--cache", str(project.parent / "cache")]) == 0
     (line,) = [line for line in capsys.readouterr().out.splitlines() if "kept as" in line]
-    assert line.startswith("demo.bib ")
+    assert line.startswith("project.bib ")
     assert Path(line.partition("kept as ")[2]).read_bytes() == b"edited"
 
 
 def test_a_builders_error_changes_no_file(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _build(project)
-    (project / "outputs" / "demo.html").write_bytes(b"edited")
+    (paths.outputs(project) / "project.html").write_bytes(b"edited")
     before = _contents(project) | {"state": (project / paths.BUILD_STATE).read_bytes()}
 
     def fail(*_: object, **__: object) -> NoReturn:
@@ -276,7 +276,7 @@ def test_a_build_that_failed_between_two_outputs_is_made_good_by_the_next_withou
     replace = common_files.replace_bytes
 
     def failing(path: Path, data: bytes, *, temporary: Path | None = None) -> None:
-        if path.name == "demo.bib":
+        if path.name == "project.bib":
             msg = "disk full"
             raise OSError(msg)
         replace(path, data, temporary=temporary)
@@ -294,7 +294,7 @@ def test_every_build_writes_the_bib_without_the_excluded_works(project: Path) ->
     _list_outputs(project)
     _exclude(project, BETA)
     result = _build(project)
-    assert result.files == (project.resolve() / "outputs" / NAMES[3],)
+    assert result.files == (paths.outputs(project.resolve()) / NAMES[3],)
     text = result.files[0].read_text(encoding="utf-8")
     assert f"@misc{{{ALPHA}," in text
     assert BETA not in text
@@ -304,13 +304,13 @@ def test_every_build_writes_the_bib_without_the_excluded_works(project: Path) ->
 
 
 def test_a_link_under_an_outputs_name_refuses_before_anything_is_published(project: Path) -> None:
-    (project / "outputs").mkdir()
+    paths.outputs(project).mkdir()
     outside = project.parent / "library.bib"
     outside.write_bytes(b"the user's")
-    (project / "outputs" / NAMES[3]).symlink_to(outside)
+    (paths.outputs(project) / NAMES[3]).symlink_to(outside)
     with pytest.raises(ValueError, match="is no regular file"):
         _build(project)
-    assert [path.name for path in (project / "outputs").iterdir()] == [NAMES[3]]
+    assert [path.name for path in paths.outputs(project).iterdir()] == [NAMES[3]]
     assert outside.read_bytes() == b"the user's"
     assert not (project / "records" / "reports").exists()
 
@@ -318,4 +318,4 @@ def test_a_link_under_an_outputs_name_refuses_before_anything_is_published(proje
 def test_a_lock_another_process_holds_refuses_the_build(project: Path) -> None:
     with held(project / paths.LOCK), pytest.raises(locks.LockError, match="is held"):
         _build(project)
-    assert not (project / "outputs").exists()
+    assert not paths.outputs(project).exists()

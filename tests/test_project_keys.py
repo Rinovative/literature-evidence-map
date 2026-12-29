@@ -5,6 +5,8 @@ Responsibilities:
     dropped from a title), compound and title rules, each shortening step, the year range, the collision suffixes and the
     unique PDF names next to existing works; a folder name (umlauts and spaces, the cut at a word boundary, the refusal of
     a text without ASCII letter or digit)
+  - Check the PDF name limit of a project name's length, and that the longest path of a PDF below `Downloads` then stays
+    within the 259 characters Windows opens
   - Check the label format by one to four families and a missing year, its read-back in any script, the key authors of
     the families and the refusal of families whose label would not read back
 
@@ -33,8 +35,10 @@ def _key(year: int | None, names: tuple[str, ...], title: str, *, et_al: bool = 
     return keys.work_key(year, keys.CitationAuthors(names, et_al), title)
 
 
-def _names(entries: list[tuple[int | None, keys.CitationAuthors, str]], existing: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
-    return [(names.key, names.pdf_name) for names in keys.assign_names(entries, existing or {})]
+def _names(
+    entries: list[tuple[int | None, keys.CitationAuthors, str]], existing: Mapping[str, str | None] | None = None, *, limit: int = keys.MAX_PDF_NAME
+) -> list[tuple[str, str]]:
+    return [(names.key, names.pdf_name) for names in keys.assign_names(entries, existing or {}, limit=limit)]
 
 
 def test_names_are_transliterated_and_joined() -> None:
@@ -133,17 +137,16 @@ def test_title_part_never_ends_on_a_small_word() -> None:
 
 
 def test_a_folder_name_transliterates_joins_words_and_cuts_at_a_word_boundary() -> None:
-    assert keys.folder_name("Lösungen für Navier-Stokes (2D)") == "Loesungen_fuer_Navier_Stokes_2D"
+    assert keys.folder_name("Für Navier-Stokes (2D)") == "Fuer_Navier_Stokes_2D"
     assert keys.folder_name("Résumé Ergebnis Vergleichsliteratur", limit=15) == "Resume_Ergebnis"  # the next word would pass 15
     assert keys.folder_name("Vergleichsliteratur", limit=8) == "Vergleic"  # a first word longer than the limit is cut
-    assert keys.folder_name("Partikelbewegung, Kontakte und Randgeometrie", limit=40) == "Partikelbewegung_Kontakte"  # no cut on "und"
-    long = "Granulare Prozesse und mechanisch-thermische Kopplung"  # 53 characters
-    assert keys.folder_name(long) == "Granulare_Prozesse_und_mechanisch_thermische_Kopplung"  # fits the default 60
-    assert keys.folder_name(long, limit=40) == "Granulare_Prozesse"  # the compound goes whole, then the "und" before it
+    assert keys.folder_name("Vogelbeobachtung, Nistorte und Futterstellen", limit=40) == "Vogelbeobachtung_Nistorte"  # no cut on "und"
+    long = "Heimische Pilzarten und biologisch-chemische Methoden"  # 53 characters
+    assert keys.folder_name(long, limit=40) == "Heimische_Pilzarten"  # the compound goes whole, then the "und" before it
     assert keys.folder_name("Contact Models and/or Boundary Conditions", limit=22) == "Contact_Models"  # an all-small compound
-    assert keys.folder_name("mechanisch-thermische Kopplung", limit=11) == "mechanisch"  # a cut first compound, no "_" at the end
-    exact, over = f"{'a' * 30} {'b' * 29}", f"{'a' * 30} {'b' * 30}"  # 60 and 61 characters as folder names
-    assert (keys.folder_name(exact), keys.folder_name(over)) == (f"{'a' * 30}_{'b' * 29}", "a" * 30)  # the default limit is 60
+    assert keys.folder_name("historisch-politische Karten", limit=11) == "historisch"  # a cut first compound, no "_" at the end
+    exact, over = f"{'a' * 12} {'b' * 11}", f"{'a' * 12} {'b' * 12}"  # 24 and 25 characters as folder names
+    assert (keys.folder_name(exact), keys.folder_name(over)) == (f"{'a' * 12}_{'b' * 11}", "a" * 12)  # the default limit is 24
     assert keys.folder_name("Daten und Software") == "Daten_und_Software"  # an uncut name keeps its small words
     with pytest.raises(ValueError, match="no ASCII letter or digit"):
         keys.folder_name("— 量子 —")
@@ -159,7 +162,7 @@ def test_year_other_than_four_digits_is_refused(year: object) -> None:
     with pytest.raises(ValueError, match="year"):
         keys.work_key(year, authors, "Graphs")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="year"):
-        keys.assign_names([(2020, authors, "Graphs"), (year, authors, "Graphs")], {})  # type: ignore[list-item]
+        keys.assign_names([(2020, authors, "Graphs"), (year, authors, "Graphs")], {}, limit=keys.MAX_PDF_NAME)  # type: ignore[list-item]
 
 
 def test_shortening_drops_title_words_without_leaving_a_small_word() -> None:
@@ -224,9 +227,22 @@ def test_pdf_name_appends_further_title_words_up_to_the_limit() -> None:
     [(key, name)] = _names([(2020, authors, fits)])
     assert key == "2020_Ab_Learning_to_Simulate"
     assert name == f"{key}_Complex_Physics_with_{'G' * 66}.pdf"
-    assert len(name) == keys.MAX_PDF_NAME == 120  # a documented limit: the longest path Windows takes
+    assert len(name) == keys.MAX_PDF_NAME == 120  # a documented limit
+    assert _names([(2020, authors, fits)], limit=119) == [(key, f"{key}_Complex_Physics.pdf")]  # the project's limit holds
     too_long = "Learning to Simulate Complex Physics with " + "G" * 68
     assert _names([(2020, authors, too_long)]) == [(key, f"{key}_Complex_Physics.pdf")]  # "with" would end the name
+
+
+@pytest.mark.parametrize(("length", "limit"), [(5, 120), (18, 112), (60, 80)])
+def test_the_pdf_name_limit_shrinks_with_the_project_name_down_to_a_key(length: int, limit: int) -> None:
+    assert keys.pdf_name_limit("p" * length) == limit
+
+
+@pytest.mark.parametrize("length", [18, 34])
+def test_the_longest_pdf_path_of_a_passed_on_project_opens_on_windows(length: int) -> None:
+    name, section, pdf = "p" * length, keys.folder_name("s" * 40), "f" * keys.pdf_name_limit("p" * length)
+    parts = ["C:", "Users", "u" * 20, "Downloads", name, name, "pdfs", f"02_{section}", f"02.03_{section}", "Tier", pdf]
+    assert len("\\".join(parts)) <= 259  # the name twice: unpacking a ZIP may put a folder of its name around the shared one
 
 
 def test_pdf_name_is_the_bare_key_when_nothing_more_fits() -> None:

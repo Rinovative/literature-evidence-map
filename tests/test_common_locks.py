@@ -9,6 +9,8 @@ Responsibilities:
   - Check `hold_project`: it holds the project lock like `hold`; a regular file at the slot (a half write, or a hard link
     of a published file) is removed by name only, a folder or symbolic link there refuses and stays, and a hold that
     another process's lock refuses leaves the slot alone
+  - Check the shared folder's name (`common.paths.shared`) for `.` and a linked project folder, and that `hold_project`
+    refuses a project without that folder before it creates a lock
   - Check `enclosing_project`: the nearest folder holding `records/project.yaml` of a path, through a symlinked parent, else None
   - Check `temporary_folder`: the process temporary folder as `tempfile` gives it (TMPDIR), refused with `LockError` when
     it resolves into a project folder, through a symbolic link too; a set `TMPDIR`, `TEMP` or `TMP` inside a project
@@ -75,7 +77,25 @@ def folder(tmp_path: Path) -> Path:
     """Return a project folder: its `records/` with `project.yaml`, where its lock and write slot lie."""
     (tmp_path / paths.RECORDS).mkdir()
     (tmp_path / paths.PROJECT_FILE).write_text("name: demo\n", encoding="utf-8")  # the marker only: no hold loads it
+    paths.shared(tmp_path).mkdir()
     return tmp_path
+
+
+def test_the_shared_folder_has_the_real_name_of_the_project_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, link = tmp_path / "birds", tmp_path / "link"
+    project.mkdir()
+    link.symlink_to(project, target_is_directory=True)
+    monkeypatch.chdir(project)
+    assert (paths.shared(Path()), paths.shared(link)) == (Path("birds"), link / "birds")
+
+
+def test_hold_project_refuses_a_project_without_its_shared_folder_and_creates_no_lock(folder: Path) -> None:
+    paths.shared(folder).rmdir()
+    (folder / paths.PDFS).mkdir()  # where version 0.3.0 had them
+    message = r"has no folder .* when the project folder was renamed; a project of version 0\.3\.0"
+    with pytest.raises(ValueError, match=message), locks.hold_project(folder, "a test"):
+        pytest.fail("the layout check must refuse before the block")
+    assert not (folder / paths.LOCK).exists()
 
 
 def test_hold_creates_the_lock_file_and_holds_its_lock_until_the_block_ends(tmp_path: Path) -> None:

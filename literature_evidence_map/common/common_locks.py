@@ -9,12 +9,11 @@ Responsibilities:
     `records/` that is a symbolic link, no `records/project.yaml`), so no lock file is created and no slot cleared there
   - Clear what a killed holder left at the project's one reserved temporary file `paths.SLOT`, through which every live
     write into the project is staged under its lock (`clear_slot`), which `hold_project` does before its holder loads or writes
-  - Find the project folder a path resolves into (`enclosing_project`: the nearest folder holding `paths.PROJECT_FILE`); from it
-    resolve a new file's or folder's destination in its parent's real path with the project that parent lies in,
-    refusing any entry already there (`resolve_new`), and refuse a run folder, cache or new project's parent that lies
-    inside any project (`require_outside`), the one check of the writers that hold no project's lock; the process's
-    temporary folder passes the same check before a writer stages scratch there or starts a program that inherits
-    `TMPDIR` (`temporary_folder`), and so does each set `TMPDIR`, `TEMP` and `TMP` before `tempfile` probes one
+  - Find the project folder a path resolves into (`enclosing_project`: the nearest folder holding `paths.PROJECT_FILE`)
+    and refuse a run folder, cache or new project's parent that lies inside any project (`require_outside`), the one
+    check of the writers that hold no project's lock; the process's temporary folder passes the same check before a
+    writer stages scratch there or starts a program that inherits `TMPDIR` (`temporary_folder`), and so does each set
+    `TMPDIR`, `TEMP` and `TMP` before `tempfile` probes one
 
 Design principles:
   - A lock file is created once and never deleted or renamed, so every holder locks the same file; it is opened and
@@ -95,24 +94,6 @@ def enclosing_project(path: Path) -> Path | None:
     """Return the nearest folder at or above the path's real path (symlinked parents resolved) that holds `paths.PROJECT_FILE`, else None."""
     real = Path(os.path.realpath(path))
     return next((folder for folder in (real, *real.parents) if (folder / paths.PROJECT_FILE).is_file()), None)
-
-
-def resolve_new(path: Path) -> tuple[Path, Path | None]:
-    """Return a new file's or folder's path in the real path of its parent, and the project folder that parent lies in, else None.
-
-    The caller writes only to the returned path, so the project found (`enclosing_project`) holds what is written.
-
-    Raises
-    ------
-    FileExistsError
-        If an entry exists at the path, a symbolic link included, dangling or not; before anything is staged.
-
-    """
-    target = Path(os.path.realpath(path.parent)) / path.name
-    if os.path.lexists(target):
-        msg = f"{path} exists; only a new entry is written there (a symbolic link counts)"
-        raise FileExistsError(msg)
-    return target, enclosing_project(target.parent)
 
 
 def require_outside(*folders: Path) -> None:

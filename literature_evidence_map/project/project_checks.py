@@ -21,8 +21,8 @@ Notes:
     `matrix.cells.<column>` with a positive code: `matrix.locators.<column>`, none while it is absent
     `implementations[<id>]`: `how.locator` and, when a transfer exists, the transfer's locator (the paper premise)
     `relations[<id>]`: `citing`; `described_by`, `work_links[<id>]`: `locator`
-  Further passages by item path: a statement's `supporting`; for `implementations[<id>]` the `supporting` of `how`, then
-  of `transfer`; every other item has none.
+  Further passages by item path: the `supporting` of a statement or of `relations[<id>]`; for `implementations[<id>]` the
+  `supporting` of `how`, then of `transfer`; every other item has none.
 
 """
 
@@ -45,7 +45,7 @@ def _destinations(owner: schema.Work | schema.Resource, path: str) -> tuple[bool
         statements = [value.how, *([value.transfer] if value.transfer else [])]
         return True, [item.locator for item in statements], [locator for item in statements for locator in item.supporting]
     if isinstance(value, schema.Relation):
-        return True, [value.citing], []
+        return True, [value.citing], list(value.supporting)
     if isinstance(value, schema.DescribedBy | schema.ResourceWorkLink):
         return True, [value.locator], []
     if isinstance(value, schema.Statement):

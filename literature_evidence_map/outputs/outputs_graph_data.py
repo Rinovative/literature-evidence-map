@@ -15,7 +15,10 @@ Responsibilities:
     taxonomy's order of the topic clusters as tie order; the clusters are the topic clusters without parent, and a work
     of a sub-theme carries that sub-theme's label and key (`subtheme`, `subtheme_key`); every other node in a cluster
     takes by the same rule, among the works of that cluster that carry a sub-theme, the sub-theme with the largest
-    support (none without such a work)
+    support (none without such a work); a node of the hierarchy that no work reaches takes the cluster of the node above
+    it, so only what hangs on works without a cluster stays Unassigned
+  - Leave a node that no work reaches over any chain of edges off the map (`map_graph`); the projection keeps it with
+    its evidence, which `status` and the check report count
   - Record every other place of a node (`elsewhere`, `Membership`): for a work each further cluster it names, a
     sub-theme with its theme and a root as the theme itself, without its own sub-theme and root; for every other node
     each place (theme and sub-theme, or the theme alone) of the works that link it, through every node it reaches for a
@@ -79,6 +82,7 @@ Status = checks.Status  # verified, unverified or missing (`outputs_checks.item_
 NodeKind = Literal["work", "resource", "question", "group", "block"]
 RelationKind = Literal["relation", "assignment", "hierarchy", "resource_link"]
 _SEPARATOR = ":"  # between the kind and the encoded key of a node id; a work key never holds it
+_LABEL_KEYWORDS = 2  # keywords a work's label names when the work chooses none
 _STRUCTURAL = frozenset({"assignment", "hierarchy"})  # relation kinds whose identical memberships share one edge
 
 
@@ -399,7 +403,7 @@ def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], f
         method_tags=families,
         keywords=tuple(display.keywords),
         specific_terms=tuple(display.specific_terms),
-        display_keywords=tuple(display.display_keywords),
+        display_keywords=tuple(display.display_keywords or display.keywords[:_LABEL_KEYWORDS]),
         code=_links(links.code),
         weights=_links(links.weights),
         access=_links(links.access),
@@ -612,6 +616,13 @@ def _place(nodes: dict[str, GraphNode], edges: list[GraphEdge], relations: list[
                 subtheme_key=chosen,
                 elsewhere=tuple(Membership(cluster, sub, topics[sub or cluster].label, len(works[cluster, sub])) for cluster, sub in others),
             )
+    waiting = sorted(key for key, node in nodes.items() if node.cluster is not None)
+    while waiting:  # downwards from the placed nodes, so a node no work reaches stands beside the one above it
+        parent = waiting.pop(0)
+        for child in sorted(children[parent]):
+            if nodes[child].cluster is None:
+                nodes[child] = dataclasses.replace(nodes[child], cluster=nodes[parent].cluster)
+                waiting.append(child)
 
 
 def _vocabulary(project: store.Project) -> Vocabulary:
@@ -694,6 +705,30 @@ def project_graph(project: store.Project) -> GraphData:
             )
         ),
         vocabulary=_vocabulary(project),
+    )
+
+
+def map_graph(graph: GraphData) -> GraphData:
+    """Return the projection as the map shows it: without the nodes no work reaches, their edges, relations and evidence."""
+    neighbours: defaultdict[str, set[str]] = defaultdict(set)
+    for edge in graph.edges:
+        neighbours[edge.source].add(edge.target)
+        neighbours[edge.target].add(edge.source)
+    waiting = [node.id for node in graph.nodes if node.kind == "work"]
+    reached = set(waiting)
+    while waiting:
+        new = neighbours[waiting.pop()] - reached
+        reached |= new
+        waiting += new
+    loose = {node.id: node.cluster for node in graph.nodes if node.id not in reached}
+    gone = Counter(loose.values())
+    return dataclasses.replace(
+        graph,
+        clusters=tuple(dataclasses.replace(cluster, size=cluster.size - gone[cluster.key]) for cluster in graph.clusters),
+        nodes=tuple(node for node in graph.nodes if node.id not in loose),
+        edges=tuple(edge for edge in graph.edges if edge.source not in loose),
+        relations=tuple(relation for relation in graph.relations if relation.owner not in loose),
+        evidence=tuple(item for item in graph.evidence if item.owner not in loose),
     )
 
 

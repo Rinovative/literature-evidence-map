@@ -1,4 +1,4 @@
-"""Write the works of a project without a PDF as a list for Zotero and as a page of links to click through.
+"""Write the works of a project a PDF is wanted for as a list for Zotero and as a page of links to click through.
 
 Responsibilities:
   - Add the arguments of `missing` and its handler to the parser `cli_main` gives

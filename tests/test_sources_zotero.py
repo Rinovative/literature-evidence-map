@@ -9,6 +9,7 @@ Responsibilities:
   - Check that `zotero-find` files the PDFs found, deletes only entries of its rule and only once their PDF is filed, adds what
     the collection lacks up to its bound, with fields the type has, leaves an entry alone that names two works, does nothing
     in a second call and says what to do next
+  - Check that it marks the entries of the works worth getting, keeps the marks current and leaves the user's tags and texts
   - Check that nothing is deleted in a personal library, nor after a change of the library that was not read, the
     collection's name included
   - Check that the key reaches only `api.zotero.org` and that no error text or `repr` holds it or a part of it
@@ -36,6 +37,8 @@ from test_project_update import SETTINGS, FakeApi, _pdf
 from test_sources_collect import HELD, _search, local_mounts, project  # noqa: F401 - the fixtures serve this module too
 
 from literature_evidence_map import cli
+from literature_evidence_map.common import common_paths as paths
+from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
 from literature_evidence_map.project import project_update as update
@@ -87,7 +90,7 @@ class FakeZotero:
         """Add an item of an author and an editor to a collection."""
         creators = [{"creatorType": "author", "firstName": "Ann", "lastName": "Kim"}, {"creatorType": "editor", "name": "Ed Itor"}]
         base = {"key": key, "itemType": "journalArticle", "title": title, "creators": creators, "date": "May 2020", "collections": [collection]}
-        self.objects[key] = base | fields
+        self.objects[key] = base | {"version": self.version} | fields
 
     def attachment(self, key: str, parent: str, data: bytes | None = PDF, **fields: object) -> None:
         """Add an attachment with its file, None for one the server does not have."""
@@ -126,14 +129,18 @@ class FakeZotero:
             case ["items", key, "file"]:
                 return answer(302, b"", location=f"{STORAGE}{key}{SIGNED}") if key in self.files else answer(404, b"Not found")
             case [kind] if request.get_method() == "POST":
-                return answer(200, self.create(kind, json.loads(request.data)))  # type: ignore[arg-type]
-            case ["items"] if request.get_method() == "DELETE":
-                return self.delete(urllib.parse.parse_qs(url.query)["itemKey"][0].split(","), int(request.headers["If-unmodified-since-version"]))
+                objects = json.loads(request.data)  # type: ignore[arg-type]
+                return answer(200, self.update(objects) if "key" in objects[0] else self.create(kind, objects))
+            case [("items" | "collections") as kind] if request.get_method() == "DELETE":
+                keys = urllib.parse.parse_qs(url.query)[f"{kind.removesuffix('s')}Key"][0].split(",")
+                return self.delete(kind, keys, int(request.headers["If-unmodified-since-version"]))
             case ["collections"]:
                 return self.page(list(self.collections.values()), url.query)
             case ["collections", key, "items"]:
                 own = {name for name, data in self.objects.items() if key in data.get("collections", [])}
                 return self.page([data for name, data in self.objects.items() if name in own or data.get("parentItem") in own], url.query)
+            case ["collections", key, "items", "top"]:
+                return self.page([data for data in self.objects.values() if key in data.get("collections", [])], url.query)
         raise AssertionError(url.path)
 
     def page(self, objects: list[dict[str, Any]], query: str) -> fetch.Response:
@@ -143,17 +150,31 @@ class FakeZotero:
         shown = [{"key": data["key"], "data": data} for data in objects[start : start + min(int(given["limit"][0]), 100)]]
         return answer(200, shown, **{"total-results": str(len(objects)), "last-modified-version": str(self.version)})
 
-    def delete(self, keys: list[str], version: int) -> fetch.Response:
-        """Delete the items and their children, or nothing when the library has a later version."""
+    def delete(self, kind: str, keys: list[str], version: int) -> fetch.Response:
+        """Delete the collections, or the items and their children, or nothing when the library has a later version."""
         assert len(keys) <= 50
         if self.changes:
             self.changes.pop(0)()
             self.version += 1
         if self.version > version:
             return answer(412, b"Library has been modified")
-        self.objects = {key: data for key, data in self.objects.items() if key not in keys and data.get("parentItem") not in keys}
+        if kind == "collections":
+            self.collections = {key: data for key, data in self.collections.items() if key not in keys}
+        else:
+            self.objects = {key: data for key, data in self.objects.items() if key not in keys and data.get("parentItem") not in keys}
         self.version += 1
         return answer(204, b"", **{"last-modified-version": str(self.version)})
+
+    def update(self, objects: list[dict[str, Any]]) -> dict[str, Any]:
+        """Change the given fields of items, but not of one that has a later version than given."""
+        assert len(objects) <= 50
+        self.version += 1
+        late = {str(place) for place, data in enumerate(objects) if self.objects[data["key"]]["version"] != data["version"]}
+        for place, data in enumerate(objects):
+            if str(place) not in late:
+                self.objects[data["key"]] |= data | {"version": self.version}
+        failed = {place: {"code": 412, "message": "Item has been modified since specified version"} for place in late}
+        return {"successful": {}, "unchanged": {}, "failed": failed}
 
     def create(self, kind: str, objects: list[dict[str, Any]]) -> dict[str, Any]:
         """Add new objects under keys of their own, all but one titled «Refused»."""
@@ -161,7 +182,9 @@ class FakeZotero:
         assert len(objects) <= 50
         assert not any("key" in data or "version" in data for data in objects)  # an object with a key would change one that exists
         held = self.collections if kind == "collections" else self.objects
-        made = {str(place): data | {"key": f"NEW{len(held) + place:05}"} for place, data in enumerate(objects) if data.get("title") != "Refused"}
+        own = {"version": self.version}
+        taken = [(place, data) for place, data in enumerate(objects) if data.get("title") != "Refused"]
+        made = {str(place): data | {"key": f"NEW{self.version:03}{place:02}"} | own for place, data in taken}
         held |= {data["key"]: data for data in made.values()}
         failed = {str(place): {"code": 400, "message": "bad item"} for place, data in enumerate(objects) if data.get("title") == "Refused"}
         return {"successful": {place: {"key": data["key"], "data": data} for place, data in made.items()}, "unchanged": {}, "failed": failed}
@@ -189,8 +212,8 @@ def _collect(folder: Path, server: FakeZotero, name: str = "Flows", env: Mapping
     return collect.collect(folder, sources, folder.parent / "cache", env=env, transport=api, zotero_transport=server)
 
 
-def _round(folder: Path, server: zotero.Transport, at_once: int = find.AT_ONCE) -> find.Round:
-    return find.find(folder, folder.parent / "cache", at_once=at_once, env=ENV, transport=FakeApi({}), zotero_transport=server)
+def _round(folder: Path, server: zotero.Transport, at_once: int = find.AT_ONCE, *, again: bool = False) -> find.Round:
+    return find.find(folder, folder.parent / "cache", at_once=at_once, again=again, env=ENV, transport=FakeApi({}), zotero_transport=server)
 
 
 def _entries(folder: Path) -> list[dict[str, Any]]:
@@ -322,15 +345,17 @@ def test_a_deletion_goes_in_batches_at_the_version_of_the_one_before_and_never_i
         server.item(key, "COLL0001", key)
     personal = _library(server)
     with pytest.raises(ValueError, match="nothing is deleted in the personal library"):
-        personal.delete(keys, personal.version())
+        personal.delete("items", keys, personal.version())
+    with pytest.raises(ValueError, match="nothing is changed in the personal library"):
+        personal.update([{"key": keys[0], "version": 5, "title": "x"}])
     assert server.sent("DELETE") == []
     server.open_group()
     library = _library(server)
-    assert library.delete(keys, library.version()) == 60
+    assert library.delete("items", keys, library.version()) == 60
     assert (len(server.sent("DELETE")), server.objects) == (2, {})
     server.failures = [answer(409, b"Library is locked")]
     with pytest.raises(http.SourceError, match="HTTP 409: Library is locked"):
-        library.delete(["ITEM0001"], "9")
+        library.delete("items", ["ITEM0001"], "9")
     server.failures = [answer(200, [])]
     with pytest.raises(http.SourceError, match="names no version"):
         library.version()
@@ -338,8 +363,8 @@ def test_a_deletion_goes_in_batches_at_the_version_of_the_one_before_and_never_i
 
 # ---------------------------------------------------------------- collect
 def test_works_that_need_a_pdf_get_it_once_and_store_takes_the_update_file(project: Path, server: FakeZotero, tmp_path: Path) -> None:  # noqa: F811
-    (project / "pdfs/01_C").mkdir(parents=True)
-    (project / "pdfs/01_C/2018_Lee_Filed.pdf").write_bytes(_pdf(["Filed"]))
+    (paths.pdfs(project) / "01_C").mkdir(parents=True)
+    (paths.pdfs(project) / "01_C/2018_Lee_Filed.pdf").write_bytes(_pdf(["Filed"]))
     metadata = {"title": "Filed", "authors": ["Kim Lee"], "year": 2018, "citation_label": "Lee (2018)", "doi": "10.1000/filed"}
     record = {"key": "2018_Lee_Filed", "legacy_id": "x", "metadata": metadata | {"pdf": {"name": "2018_Lee_Filed.pdf"}}}
     work = schema.Work.model_validate(record | {"classification": {"core": True}, "display": {"title": "Filed"}})
@@ -482,6 +507,7 @@ def test_only_the_missing_works_are_added_and_nothing_is_changed(project: Path, 
     assert (first.collection, first.added, first.searching, first.left) == (OWN, 3, 3, 0)
     (collection,) = [data for data in server.collections.values() if data["name"] == OWN]
     paper, untyped = (next(data for data in server.objects.values() if data["title"] == title) for title in ("Paper", "Untyped"))
+    assert paper["tags"] == [{"tag": find.WORTH}]
     assert {name: paper[name] for name in ("itemType", "proceedingsTitle", "DOI", "url", "date", "collections", "creators")} == {
         "itemType": "conferencePaper",
         "proceedingsTitle": "Proc. Flows",
@@ -500,6 +526,17 @@ def test_only_the_missing_works_are_added_and_nothing_is_changed(project: Path, 
     writes = [(request.get_method(), urllib.parse.urlsplit(request.full_url).path) for request in server.requests if request.data is not None]
     assert writes == [("POST", "/users/7/collections"), ("POST", "/users/7/items"), ("POST", "/users/7/items")]
     assert {request.get_method() for request in server.requests} == {"GET", "POST"}
+
+
+def test_the_entry_of_a_work_without_a_doi_leads_to_the_page_of_its_search_hit(project: Path, server: FakeZotero) -> None:  # noqa: F811
+    _missing(project, "2020_Kim_Thesis", "Thesis", openalex_id="W88")
+    place = {"landing_url": "https://archive.example.org/thesis/88", "is_oa": True}
+    hit = {"id": "W88", "title": "Thesis", "discoveries": [{"run": "q1", "route": "query", "query": "flows"}], "locations": [place]}
+    candidates.record(project, candidates.load(project, ()), schema.Candidate.model_validate(hit))
+    assert _round(project, server).added == 2  # with the work the project holds without a PDF
+    (entry,) = [data for data in server.objects.values() if data["title"] == "Thesis"]
+    assert entry["url"] == "https://archive.example.org/thesis/88"
+    assert _round(project, server).added == 0
 
 
 def test_a_round_without_a_new_work_creates_no_collection_and_a_refused_item_is_named(project: Path, server: FakeZotero) -> None:  # noqa: F811
@@ -530,8 +567,8 @@ def _found(folder: Path, server: FakeZotero, *titles: str) -> None:
 def _filed(folder: Path, title: str, data: bytes = PDF, **metadata: object) -> None:
     """Add a work with its PDF to the project."""
     name = f"2020_Kim_{title}.pdf"
-    (folder / "pdfs").mkdir(exist_ok=True)
-    (folder / "pdfs" / name).write_bytes(data)
+    paths.pdfs(folder).mkdir(exist_ok=True)
+    (paths.pdfs(folder) / name).write_bytes(data)
     _missing(folder, f"2020_Kim_{title}", title, pdf={"name": name, "sha256": hashlib.sha256(data).hexdigest()}, **metadata)
 
 
@@ -550,7 +587,7 @@ def test_a_round_files_the_finds_deletes_their_entries_and_puts_further_works_in
     for key, data in (("2020_Kim_Alfa", _pdf(["Alfa"])), ("2020_Kim_Beta", _pdf(["Beta"]))):
         pdf = works[key].metadata.pdf
         assert pdf is not None
-        assert [path.read_bytes() for path in (project / "pdfs").rglob(pdf.name)] == [data]
+        assert [path.read_bytes() for path in paths.pdfs(project).rglob(pdf.name)] == [data]
     assert list((project / "inbox/zotero").iterdir()) == []
     (deletion,) = server.sent("DELETE")
     assert set(urllib.parse.parse_qs(urllib.parse.urlsplit(deletion).query)["itemKey"][0].split(",")) == {"ITEMALFA", "ITEMBETA", "ITEMGONE"}
@@ -559,6 +596,113 @@ def test_a_round_files_the_finds_deletes_their_entries_and_puts_further_works_in
     assert (again.filed, again.deleted, again.added, again.searching, again.not_found, again.left) == ((), 0, 0, 2, 1, 2)
     assert {request.get_method() for request in server.requests[count:]} == {"GET"}
     assert not any(url.endswith("/file") or url.startswith(STORAGE) for url in server.sent("GET")[-(len(server.requests) - count) :])
+
+
+def test_a_further_search_puts_only_the_entries_without_a_find_in_anew(project: Path, server: FakeZotero) -> None:  # noqa: F811
+    _found(project, server)
+    tag = [{"tag": find.NOT_FOUND}]
+    for title in ("None", "Wait", "Both"):
+        _missing(project, f"2020_Kim_{title}", title)
+        server.item(f"ITEM{title.upper()}", "OWN00001", title, tags=[] if title == "Wait" else tag)
+    server.objects["ITEMBOTH"]["collections"].append("COLL0001")
+    server.item("ITEMUSER", "OWN00001", "A paper of the user", tags=tag)
+    assert _round(project, server).not_found == 3  # by itself no round searches them again
+    held = {key: dict(data) for key, data in server.objects.items() if key != "ITEMNONE"}
+    done = _round(project, server, again=True)
+    assert (done.deleted, done.added, done.searching, done.not_found) == (1, 1, 3, 2)
+    (anew,) = [data for data in server.objects.values() if data["title"] == "None"]
+    assert (anew["key"] != "ITEMNONE", anew["tags"]) == (True, [{"tag": find.WORTH}])
+    assert held.items() <= server.objects.items()
+
+
+def test_the_entries_say_which_works_are_worth_getting_and_keep_what_the_user_wrote(project: Path, server: FakeZotero) -> None:  # noqa: F811
+    _found(project, server)
+    cited = [
+        {
+            "id": "r1",
+            "role": "cites",
+            "target": "2020_Kim_Core",
+            "detail": "d",
+            "citing": {"status": "unverified", "source": {"artifact": "pdf", "ref": "x.pdf"}},
+        }
+    ]
+    for title in ("Core", "Aside", "Both", "Gone"):
+        _missing(project, f"2020_Kim_{title}", title)
+    _missing(project, "2020_Kim_Citing", "Citing", pdf={"name": "2020_Kim_Citing.pdf"})
+    path = project / "records/works/2020_Kim_Citing.yaml"
+    path.write_text(yaml.safe_dump(yaml.safe_load(path.read_text(encoding="utf-8")) | {"relations": cited}), encoding="utf-8")
+    store.write_record(
+        project / "records/exclusions.yaml",
+        [schema.Exclusion(id="2020_Kim_Aside", reason="not readable", until_pdf=True), schema.Exclusion(id="2020_Kim_Gone", reason="off topic")],
+    )
+    mine, not_found = {"tag": "for the library", "type": 1}, {"tag": find.NOT_FOUND}
+    server.item("ITEMCORE", "OWN00001", "Core", tags=[mine, not_found], extra="In the project: a note of mine\nIn the project: cited by 7 works")
+    server.item("ITEMASID", "OWN00001", "Aside", tags=[{"tag": find.WORTH}, mine])
+    server.item("ITEMBOTH", "OWN00001", "Both", collections=["OWN00001", "COLL0001"])
+    server.item("ITEMGONE", "OWN00001", "Gone", tags=[{"tag": find.WORTH}])  # its note keeps it
+    server.objects["NOTE0001"] = {"key": "NOTE0001", "itemType": "note", "parentItem": "ITEMGONE", "note": "ask the library"}
+    _round(project, server)
+    core, aside, both = (server.objects[key] for key in ("ITEMCORE", "ITEMASID", "ITEMBOTH"))
+    assert server.objects["ITEMGONE"]["tags"] == []
+    assert (core["tags"], core["extra"]) == (
+        [mine, not_found, {"tag": find.WORTH}],
+        "In the project: cited by 1 work\nIn the project: a note of mine",
+    )
+    assert (aside["tags"], aside["extra"]) == ([mine], "In the project: cited by 0 works")
+    assert "tags" not in both  # filed elsewhere by the user too
+    count = len(server.requests)
+    _round(project, server)
+    assert {request.get_method() for request in server.requests[count:]} == {"GET"}
+    server.objects["ITEMCORE"] |= {"extra": "", "version": server.version + 1}  # the user edits it while the round runs
+    library = _library(server)
+    library.update([{"key": "ITEMCORE", "version": server.version, "extra": "lost"}])
+    assert server.objects["ITEMCORE"]["extra"] == ""
+
+
+def test_the_entry_of_a_work_left_out_goes_and_one_with_a_pdf_or_a_note_is_named(project: Path, server: FakeZotero) -> None:  # noqa: F811
+    _found(project, server, "Kept")
+    for title in ("Drop", "Note"):
+        _missing(project, f"2020_Kim_{title}", title)
+        server.item(f"ITEM{title.upper()}", "OWN00001", title)
+    server.objects["ITEMKEPT"]["collections"].append("COLL0001")  # the user filed it elsewhere too
+    server.objects["NOTE0001"] = {"key": "NOTE0001", "itemType": "note", "parentItem": "ITEMNOTE", "note": "ask the library"}
+    left_out = [schema.Exclusion(id=f"2020_Kim_{title}", reason="no PDF") for title in ("Kept", "Drop", "Note")]
+    store.write_record(project / "records/exclusions.yaml", left_out)
+    done = _round(project, server)
+    (note,) = done.notes
+    assert (done.filed, done.deleted, done.open) == ((), 1, True)
+    assert {"ITEMDROP", "ITEMKEPT", "ITEMNOTE"} & server.objects.keys() == {"ITEMKEPT", "ITEMNOTE"}
+    assert note.endswith("records/exclusions.yaml leaves out: Kept (2020_Kim_Kept); Note (2020_Kim_Note)")
+
+
+def test_a_work_left_out_until_its_pdf_stands_in_the_collection_and_is_back_with_it(project: Path, server: FakeZotero) -> None:  # noqa: F811
+    _found(project, server, "Alfa")
+    _missing(project, "2020_Kim_Paywalled", "Paywalled")
+    left_out = [schema.Exclusion(id=f"2020_Kim_{title}", reason="not readable", until_pdf=True) for title in ("Alfa", "Paywalled")]
+    store.write_record(project / "records/exclusions.yaml", left_out)
+    done = _round(project, server)
+    assert (done.filed, done.deleted, done.notes) == (("2020_Kim_Alfa",), 1, ())
+    assert "Paywalled" in {data["title"] for data in server.objects.values()}
+    assert [item.id for item in store.load_project(project).exclusions] == ["2020_Kim_Paywalled"]
+
+
+def test_the_empty_collections_of_the_tool_go_and_every_other_stays(project: Path, server: FakeZotero) -> None:  # noqa: F811
+    _found(project, server, "Alfa")
+    _filed(project, "Held")
+    server.item("ITEMHELD", "OWN00001", "Held")
+    store.write_record(project / "records/exclusions.yaml", [schema.Exclusion(id=HELD, reason="off topic")])
+    ending = OWN.removeprefix("Demo")
+    server.collection("OLD00001", f"Former{ending}")
+    server.collection("OTHER001", f"Another project{ending}")
+    server.item("ITEMREST", "OTHER001", "Waiting there")
+    server.collection("PARENT01", f"Sorted by the user{ending}")
+    server.collection("CHILD001", "Theirs", "PARENT01")
+    server.changes = [lambda: None, lambda: None, lambda: None]  # both tries for the entries and the one for the collections come too late
+    assert (_round(project, server).filed, len(server.collections)) == (("2020_Kim_Alfa",), 6)
+    done = _round(project, server)
+    assert (done.deleted, done.added) == (2, 0)
+    assert server.collections.keys() == {"COLL0001", "OTHER001", "PARENT01", "CHILD001"}
+    assert done.notes == (f"collections deleted, since nothing is left in them: {OWN}; Former{ending}",)
 
 
 def test_a_pdf_without_the_title_is_held_until_the_caller_files_it(project: Path, server: FakeZotero) -> None:  # noqa: F811
@@ -575,7 +719,7 @@ def test_a_pdf_without_the_title_is_held_until_the_caller_files_it(project: Path
     path = project.parent / "update.yaml"
     path.write_text(yaml.safe_dump({"works": [{"key": "2020_Kim_Alfa", "pdf": str(held)}]}), encoding="utf-8")
     update.store_files(project, project.parent / "cache", [path], env={}, transport=FakeApi({}))
-    (filed,) = (project / "pdfs").rglob("2020_Kim_Alfa.pdf")
+    (filed,) = paths.pdfs(project).rglob("2020_Kim_Alfa.pdf")
     away = filed.rename(project.parent / "away.pdf")
     assert (_round(project, server).deleted, held.read_bytes()) == (0, other)  # the only copy left stays
     away.rename(filed)
@@ -623,7 +767,7 @@ def test_an_entry_goes_only_when_the_project_holds_its_pdf_and_every_file_on_it_
         server.item(f"ITEM{place:04}", "OWN00001", title)
         for number, fields in enumerate(files):
             server.attachment(f"FILE{place:02}{number:02}", f"ITEM{place:04}", **({"data": _pdf([title])} | fields))
-    (project / "pdfs/2020_Kim_Lost.pdf").unlink()
+    (paths.pdfs(project) / "2020_Kim_Lost.pdf").unlink()
     done = _round(project, server)
     assert (done.deleted, [url.partition("itemKey=")[2] for url in server.sent("DELETE")]) == (1, ["ITEM0000"])
     tables, book, linked, lost = done.notes
@@ -683,7 +827,7 @@ def test_a_library_that_changes_before_the_deletion_is_read_again_once(project: 
     server.changes = [lambda: None, lambda: None]
     done = _round(project, server)
     assert (done.filed, done.deleted, len(server.sent("DELETE"))) == (("2020_Kim_Tail",), 0, 4)
-    assert "changed again while entries were deleted: 1 whose PDF is filed" in done.notes[0]
+    assert "changed again while entries were deleted: 1 of them stay" in done.notes[0]
     assert _round(project, server).deleted == 1
 
 
@@ -745,7 +889,7 @@ def test_the_command_says_what_to_do_next_and_deletes_nothing_in_a_personal_libr
         "not put in yet: 0",
         f"collection: {OWN}",
     ]
-    assert "next: the user adds the PDFs of the 1 entries tagged no-pdf-found by hand" in by_hand
+    assert "next: the user saves the 1 papers tagged no-pdf-found, those tagged «worth getting» first, into this collection with" in by_hand
     server.attachment("FILE0001", "ITEM0001", _pdf(["Held Work"]))
     assert cli.main(call) == 0
     filed = capsys.readouterr().out

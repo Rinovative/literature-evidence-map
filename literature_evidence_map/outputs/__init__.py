@@ -23,8 +23,8 @@ Provides:
 - missing: `write_missing`, the works without a PDF as a `.bib` for a reference manager and as a page of links by publisher
 - report: `render_report` and `record_hashes`, the check report of a build: counts, open items, hints, 10 statements to
   check against the PDF and the works new or changed since the previous build
-- slides: `build_slides` and `has_texts`, the deck of a project from one template: overview tables, detail slides and
-  figure slides
+- slides: `build_slides` and `has_texts`, the deck of a project from one template: contents, topics by tier and per tier
+  an overview table, detail slides and figure slides
 - status: `project_status`, the counts of a project's state: works, evidence items by status and what is still open
 - xlsx: `build_xlsx`, the workbook of a project: works, matrices, methods, relations and implementations, unverified items marked
 """

@@ -160,6 +160,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "project"
     (folder / paths.RECORDS).mkdir(parents=True)
     (folder / paths.PROJECT_FILE).write_text("", encoding="utf-8")
+    paths.shared(folder).mkdir()
     mounts = tmp_path / "mounts"
     mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
     monkeypatch.setattr(locks, "MOUNTS", mounts)
@@ -172,13 +173,13 @@ def test_a_wildcard_is_refused_before_anything_is_written(project: Path, name: s
     (project.parent / name).write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="wildcard"):
         bib_subset.write_subset(project, project.parent / "demo.bib", project.parent / name, now=NOW)
-    assert not (project / "outputs").exists()
+    assert not paths.outputs(project).exists()
 
 
 def test_bib_subset_writes_the_known_entries_and_exits_1_on_an_unknown_key(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (project.parent / "paper.txt").write_text(f"{KEY} missing_key {KEY}", encoding="utf-8")
     assert cli.main(["bib-subset", "--project", str(project), str(project.parent / "demo.bib"), str(project.parent / "paper.txt")]) == 1
-    (written,) = (project / "outputs").iterdir()
+    (written,) = paths.outputs(project).iterdir()
     assert written.name == "demo-paper-cited.bib"
     text = written.read_text(encoding="utf-8")
     assert text == f"{bib.HEADER}\n\n{_text(_work()).split(chr(10) * 2)[1]}"

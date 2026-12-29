@@ -69,6 +69,7 @@ HintName = Literal[
     "clusters_without_first_tier",
     "tier_repeats_area",
     "works_without_link",
+    "resources_without_link",
     "no_code_or_weights_links",
     "unquoted_numbers",
 ]
@@ -312,6 +313,7 @@ def project_hints(project: store.Project) -> tuple[Hint, ...]:
         named("clusters_without_first_tier", without_first_tier),
         _tier_repeats_area(works),
         named("works_without_link", _without_link(works)),
+        named("resources_without_link", [item.name for item in shown.resources.values() if item.described_by is None and not item.work_links]),
         Hint("no_code_or_weights_links", len(works) if no_links else 0),
         named("unquoted_numbers", _unquoted_numbers(works)),
     ]

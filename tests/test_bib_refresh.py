@@ -161,6 +161,7 @@ def project(tmp_path: Path) -> Path:
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True)
     (tmp_path / "cache").mkdir()
+    common.paths.shared(folder).mkdir()
     store.write_record(folder / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS))
     store.write_record(folder / "records" / "exclusions.yaml", [])
     for name in TAXONOMY:

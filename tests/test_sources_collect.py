@@ -33,6 +33,7 @@ from test_project_update import SETTINGS, FakeApi, _pdf
 from test_sources_identify import TAXONOMY
 
 from literature_evidence_map import cli, common
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -56,6 +57,7 @@ def _project(folder: Path, works: list[dict[str, Any]], **settings: object) -> P
     """Write a project whose works are given by key, title, DOI and PDF name."""
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True)
+    paths.shared(folder).mkdir()
     store.write_record(folder / "records/project.yaml", schema.ProjectSettings.model_validate(SETTINGS | settings))
     store.write_record(folder / "records/exclusions.yaml", [])
     for name in TAXONOMY:
@@ -318,12 +320,12 @@ def test_another_project_gives_its_works_but_the_excluded_with_their_filed_pdfs(
         {"key": "2018_Lee_Out", "title": "Out", "openalex": "W4"},
     ]
     other = _project(tmp_path / "other", works)
-    (other / "pdfs/01_C").mkdir(parents=True)
-    (other / "pdfs/01_C/2018_Lee_Filed.pdf").write_bytes(_pdf(["Filed"]))
+    (paths.pdfs(other) / "01_C").mkdir(parents=True)
+    (paths.pdfs(other) / "01_C/2018_Lee_Filed.pdf").write_bytes(_pdf(["Filed"]))
     exclusion = tmp_path / "exclude.yaml"
     exclusion.write_text("exclude: [2018_Lee_Out]\n", encoding="utf-8")
     update.store_files(other, tmp_path / "cache", [exclusion], env={}, transport=FakeApi({}))
-    filed = next((other / "pdfs").rglob("*.pdf"))
+    filed = next(paths.pdfs(other).rglob("*.pdf"))
     before = {path: path.read_bytes() for path in other.rglob("*") if path.is_file()}
     collected = _collect(project, other)
     base = {"year": 2018, "authors": ["Kim Lee"]}

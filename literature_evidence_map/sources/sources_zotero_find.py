@@ -1,12 +1,21 @@
 """One round of finding the PDFs of a project's works through the user's Zotero library: take, clear, put.
 
 Responsibilities:
-  - Take: file the PDFs the project's collection holds for shown works without one, through the matching and the download of
-    `sources_collect` and the filing of `project_update.store_files`, and remove from `inbox/zotero/` what the project holds;
-    a PDF that does not show its work's title on its first pages is held there and named, for the caller to look at
-  - Clear: delete the entries of works that hold their PDF now from the collection, which frees the group's storage (module Notes)
-  - Put: create an item for further shown works without a PDF that the collection and its sub-collections do not hold yet
-    until enough entries wait for a search, and the collection first where the library has none
+  - Take: file the PDFs the project's collection holds for the works one is wanted for (`Project.wanted`), through the matching
+    and the download of `sources_collect` and the filing of `project_update.store_files`, and remove from `inbox/zotero/` what
+    the project holds; a PDF that does not show its work's title on its first pages is held there and named, for the caller to
+    look at
+  - Clear: delete the entries of works that hold their PDF now from the collection, which frees the group's storage, and those
+    of works the project left out since for another reason than the missing PDF (module Notes)
+  - Put: create an item for further wanted works that the collection and its sub-collections do not hold yet until enough
+    entries wait for a search, and the collection first where the library has none, so that the collection is the one list of
+    the PDFs the project misses
+  - Mark the entries, so that the user sees in Zotero which PDFs are worth getting: the tag `WORTH` on a work that stays in
+    the project without its PDF (one left out until its PDF has none), and in the field «Extra» how many works of the project
+    cite it and its tier; each call brings the marks up to date (module Notes)
+  - Remove the collections of the tool that hold nothing any more, this project's and those of every other (module Notes)
+  - On request (`again`) clear the entries a search found nothing for as well, so that the same call puts their works in anew,
+    without the tag, and Zotero searches them once more
   - Give each item the type of the stored publication data (`_kind`), title, authors, date, container, DOI and link
   - Count what the next call depends on: the entries still searched and those a search found nothing for (`NOT_FOUND`), and
     tell whether something else is left, which the notes name (`Round.open`)
@@ -24,7 +33,7 @@ Design principles:
   - Every item type used has the field `DOI` (the templates of `api.zotero.org/items/new`, seen 2026-12-23)
 
 This module does NOT:
-  - Search for a PDF (Zotero does, on the user's computer), set or remove a tag, or wait for a result
+  - Search for a PDF (Zotero does, on the user's computer), set or remove the tag `NOT_FOUND`, or wait for a result
   - Add a work to the project or look one up (`sources_collect`)
 
 Notes:
@@ -33,15 +42,26 @@ Notes:
     find`, with an en dash, at the version the deletion carries; only an entry that names exactly one work of the project,
     that work's PDF lies in `pdfs/`, and the entry lies in no other collection, not even a sub-collection. Every file on
     the entry is that PDF (the same md5, stored in Zotero), a web page the browser connector saved or a link without a
-    file. A note names each entry that another file or a PDF missing in `pdfs/` keeps. Zotero deletes the notes and
-    attachments of an entry with it. When the library changes between the reading and the deletion, the collection's name
-    and its entries are read again and it is tried once more.
+    file. Also an entry without a file and without a note of the user whose work has no PDF and is excluded for good (not
+    `until_pdf`), or, with `again`, whose entry has the tag `NOT_FOUND`. A note names each entry that another file or a PDF missing in `pdfs/`
+    keeps, and in every library each that stays with a PDF or a note though its work is excluded without a PDF, since
+    the user may want that work back. Zotero deletes the notes and attachments of an
+    entry with it. When the library changes between the reading and the deletion, the collection's name and its entries are
+    read again and it is tried once more.
+  Changed entries:
+    only in a group library, only the tag `WORTH` and the one line of «Extra» that begins with `_STANDING`, and only of an entry
+    that names exactly one work of the project and lies in no other collection; every other tag and line stays. An entry the user
+    changes meanwhile is left for the next call.
+  Deleted collections:
+    only in a group library, and only one whose name ends as the tool names its collections and that holds no item and no
+    sub-collection; a library that changes meanwhile keeps them until the next call. A call that needs one makes it anew.
 
 """
 
 import hashlib
 import os
 import tempfile
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,6 +71,7 @@ from typing import Any
 import yaml
 
 from literature_evidence_map import common, evidence
+from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_keys as keys
 from literature_evidence_map.project import project_pdfs
 from literature_evidence_map.project import project_schema as schema
@@ -65,9 +86,11 @@ from . import sources_import as importer
 from . import sources_zotero as zotero
 
 NOT_FOUND = "no-pdf-found"  # the tag the Zotero plugin gives an entry its search finds nothing for
+WORTH = "worth getting"  # the tag of a work that stays in the project without its PDF
 AT_ONCE = 40  # entries that wait for a search at a time; a group's free storage holds about 60 PDFs
 _ATTEMPTS = 2  # readings of a library that changes while its entries are deleted
 _COLLECTION = "{} \N{EN DASH} PDFs to find"  # the name of the tool's collection by the project's title
+_STANDING = "In the project: cited by "  # begins the tool's own line in the field «Extra» of an entry
 _HELD = "another writer of the project runs"
 _KINDS: Mapping[str, str] = MappingProxyType(  # by the types of Crossref and OpenAlex; OpenAlex's `article` depends on its container
     {
@@ -138,42 +161,62 @@ def _creators(metadata: schema.Metadata) -> list[dict[str, str]]:
     return [{"creatorType": "author", "firstName": given, "lastName": family} for family, given in names]
 
 
-def _item(work: schema.Work, collection: str) -> dict[str, Any]:
-    """Return the new Zotero item of a work, in the collection with this key."""
+def _marks(project: store.Project) -> dict[str, tuple[bool, str]]:
+    """Return for each work whether its PDF is missing and worth getting, and the line on its standing (module Responsibilities)."""
+    excluded = {exclusion.id for exclusion in project.exclusions}
+    tiers = {tier.key: tier.label for tier in project.settings.tiers}
+    linked = ({link.target for link in work.relations if link.role != "uses_block"} for key, work in project.works.items() if key not in excluded)
+    citing = Counter(target for targets in linked for target in targets)
+    marks: dict[str, tuple[bool, str]] = {}
+    for key, work in project.works.items():
+        cited = f"{_STANDING}{citing[key]} work{'' if citing[key] == 1 else 's'}"
+        marks[key] = work.metadata.pdf is None and key not in excluded, ", ".join(filter(None, (cited, tiers.get(work.classification.tier or ""))))
+    return marks
+
+
+def _marked(tags: Sequence[Mapping[str, Any]], extra: str, mark: tuple[bool, str]) -> dict[str, Any]:
+    """Return the tags and the field «Extra» of an entry with the marks of its work, all else in them as it is."""
+    (worth, standing), lines = mark, extra.splitlines()
+    others = [tag for tag in tags if tag.get("tag") != WORTH]
+    own = [line for line in lines if line.startswith(_STANDING)]
+    return {
+        "tags": list(tags) if worth == (len(others) < len(tags)) else [*others, *([{"tag": WORTH}] if worth else [])],
+        "extra": extra if own == [standing] else "\n".join([standing, *(line for line in lines if line not in own)]),
+    }
+
+
+def _item(work: schema.Work, collection: str, pages: Mapping[str, str], mark: tuple[bool, str]) -> dict[str, Any]:
+    """Return the new Zotero item of a work, in the collection with this key; `pages` as `candidates.hit_pages` gives them.
+
+    Zotero opens and searches its address, so that is a page of the work or none, never a web search.
+    """
     metadata, publication = work.metadata, work.metadata.publication
     kind = _kind(publication)
-    doi = schema.normalize_doi(metadata.doi or "")
     fields: dict[str, str | None] = {
         "title": metadata.title,
         "date": metadata.publication_date or str(metadata.year or ""),
-        "DOI": doi,
-        "url": f"https://doi.org/{doi}" if doi else "",
+        "DOI": schema.normalize_doi(metadata.doi or ""),
+        "url": candidates.address(work, pages),
     }
     if publication is not None and kind in _CONTAINERS:
         fields[_CONTAINERS[kind]] = publication.container
     filled = {name: value for name, value in fields.items() if value}
-    return {"itemType": kind, **filled, "creators": _creators(metadata), "tags": [], "collections": [collection], "relations": {}}
+    return {"itemType": kind, **filled, "creators": _creators(metadata), **_marked([], "", mark), "collections": [collection], "relations": {}}
 
 
 # ---------------------------------------------------------------- the parts of a round
-def _shown(project: store.Project) -> dict[str, schema.Work]:
-    """Return the works the project did not exclude and that have no PDF, by key."""
-    excluded = {exclusion.id for exclusion in project.exclusions}
-    return {key: work for key, work in project.works.items() if key not in excluded and work.metadata.pdf is None}
-
-
 def _matched(project: store.Project, items: Sequence[zotero.Item]) -> list[tuple[zotero.Item, str]]:
     """Return the items that name exactly one work of the project, each with its key."""
     return [(item, min(names)) for item, names in collect.matches(project.works, items) if len(names) == 1]
 
 
 def _take(folder: Path, project: store.Project, library: zotero.Library, items: Sequence[zotero.Item]) -> tuple[dict[str, Path], list[str]]:
-    """Download a PDF for each shown work without one that an item has; return them by work key and why others are not taken."""
-    shown = _shown(project)
+    """Download a PDF for each work one is wanted for that an item has; return them by work key and why others are not taken."""
+    wanted = project.wanted
     works: dict[str, collect.Entry] = {}
     for item, key in _matched(project, [item for item in items if item.attachments]):
-        if key in shown:
-            work = works.setdefault(key, collect.Entry([0], shown[key].metadata.title, []))
+        if key in wanted:
+            work = works.setdefault(key, collect.Entry([0], wanted[key].metadata.title, []))
             work.attachments += [(0, attachment) for attachment in item.attachments]
     source = collect.Source(Path())
     collect._download_pdfs(folder, library, works.values(), [source])  # noqa: SLF001 - the one download of a work's PDF from Zotero
@@ -239,14 +282,18 @@ def _is_accounted(file: Mapping[str, Any], digest: str) -> bool:
     return False
 
 
-def _clearable(folder: Path, project: store.Project, items: Sequence[zotero.Item], collection: str) -> tuple[list[str], list[str]]:
+def _clearable(folder: Path, project: store.Project, items: Sequence[zotero.Item], collection: str, *, again: bool) -> tuple[list[str], list[str]]:
     """Return the keys of the entries to delete (module Notes: deleted entries), and a note for each that a file or a missing PDF keeps."""
-    files = project_pdfs.pdf_files(folder)
+    files, wanted = project_pdfs.pdf_files(folder), project.wanted
     gone: list[str] = []
     notes: list[str] = []
     for item, key in _matched(project, items):
         pdf = project.works[key].metadata.pdf
-        if pdf is None or item.data.get("collections") != [collection]:
+        if item.data.get("collections") != [collection]:
+            continue
+        if pdf is None:
+            if not (item.has_file or item.has_note) and (key not in wanted or (again and _is_tagged(item))):
+                gone.append(item.data["key"])
             continue
         path = files.get(pdf.name)
         digest = hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest() if path else ""
@@ -260,23 +307,44 @@ def _clearable(folder: Path, project: store.Project, items: Sequence[zotero.Item
     return gone, notes
 
 
-def _clear(folder: Path, project: store.Project, library: zotero.Library, name: str) -> tuple[int, tuple[str, ...], list[zotero.Item], list[str]]:
+def _clear(
+    folder: Path, project: store.Project, library: zotero.Library, name: str, *, again: bool
+) -> tuple[int, tuple[str, ...], list[zotero.Item], list[str]]:
     """Delete the entries that are done; return their number, the collection of this name with its sub-collections, the items left and the notes."""
     deleted = 0
     for attempt in range(1, _ATTEMPTS + 1):
         version = library.version()  # before the name and the entries are read, so a change of either stops the deletion too
         collections = library.collection(name, exact=True)
         items, loose = library.items(collections)
-        gone, notes = _clearable(folder, project, items, collections[0]) if items and library.is_group else ([], [])
-        count = library.delete(gone, version) if gone else 0
+        gone, notes = _clearable(folder, project, items, collections[0], again=again) if items and library.is_group else ([], [])
+        count = library.delete("items", gone, version) if gone else 0
         deleted += count
         if count == len(gone) or attempt == _ATTEMPTS:
             break
     if count < len(gone):
-        notes.append(f"the library changed again while entries were deleted: {len(gone) - count} whose PDF is filed stay until the next call")
+        notes.append(f"the library changed again while entries were deleted: {len(gone) - count} of them stay until the next call")
     if loose:
         notes.append(f"PDFs without an item are left out («Create Parent Item» in Zotero gives them one): {'; '.join(loose)}")
     return deleted, collections, [item for item in items if item.data["key"] not in gone[:count]], notes
+
+
+def _mark(library: zotero.Library, named: Sequence[tuple[zotero.Item, set[str]]], collection: str, marks: Mapping[str, tuple[bool, str]]) -> None:
+    """Bring the marks of the entries, each with the works it names, up to date (module Notes: changed entries)."""
+    changes: list[dict[str, Any]] = []
+    for item, names in named:
+        if len(names) == 1 and item.data.get("collections") == [collection]:
+            held: dict[str, Any] = {"tags": item.data.get("tags") or [], "extra": item.data.get("extra") or ""}
+            if (fields := _marked(held["tags"], held["extra"], marks[min(names)])) != held:
+                changes.append({"key": item.data["key"], "version": item.data["version"], **fields})
+    library.update(changes)
+
+
+def _remove_empty(library: zotero.Library) -> list[str]:
+    """Delete the empty collections of the tool (module Notes: deleted collections) and return a note that names them."""
+    version = library.version()
+    empty = library.empty_collections(_COLLECTION.format(""))
+    count = library.delete("collections", list(empty), version) if empty else 0
+    return [f"collections deleted, since nothing is left in them: {'; '.join(list(empty.values())[:count])}"] if count else []
 
 
 def _is_tagged(item: zotero.Item) -> bool:
@@ -289,6 +357,7 @@ def find(  # noqa: PLR0913 - the project, the cache, the bound, the keys' enviro
     cache: Path,
     *,
     at_once: int = AT_ONCE,
+    again: bool = False,
     env: Mapping[str, str] = os.environ,
     transport: http.Transport = http.fetch,
     zotero_transport: zotero.Transport = fetch.send,
@@ -303,6 +372,8 @@ def find(  # noqa: PLR0913 - the project, the cache, the bound, the keys' enviro
         Existing cache folder outside every project folder, for the page texts of the filed PDFs.
     at_once : int
         Entries that wait for a search at most; those found nothing for do not count.
+    again : bool
+        Whether the works a search found nothing for are searched once more; only in a group library.
     env : Mapping[str, str]
         Environment that holds `ZOTERO_API_KEY`, a key with write access.
     transport, zotero_transport : http.Transport, zotero.Transport
@@ -330,22 +401,34 @@ def find(  # noqa: PLR0913 - the project, the cache, the bound, the keys' enviro
         project = store.load_project(folder)
         name = _COLLECTION.format(project.settings.title)
         filed = _filed(folder, project, taken)
-        deleted, collections, items, kept = _clear(folder, project, library, name)
+        deleted, collections, items, kept = _clear(folder, project, library, name, again=again)
         notes += kept
         if not library.is_group:
-            notes.append(f"nothing is deleted in {library.name}, only in a group: entries whose PDF is filed stay there")
+            notes.append(f"nothing is deleted in {library.name}, only in a group: the entries stay as they are")
         bare = [item for item in items if not item.attachments]
         tagged = sum(map(_is_tagged, bare))
         waiting = sum(not item.has_file and not _is_tagged(item) for item in bare)
         if other := [str(item.data.get("title")) for item in bare if item.has_file and not _is_tagged(item)]:
             notes.append(f"entries with another file than a PDF, which Zotero does not search again: {'; '.join(other)}")
-        shown, named = _shown(project), collect.matches(project.works, items)
-        unfiled = [(item, names) for item, names in named if item.has_file and names & shown.keys()]  # with a file, their work still without PDF
+        wanted, named = project.wanted, collect.matches(project.works, items)
+        unfiled = [(item, names) for item, names in named if item.has_file and names & wanted.keys()]  # with a file, their work still without PDF
         if several := [f"{item.data.get('title')} ({', '.join(sorted(names))})" for item, names in unfiled if len(names) > 1]:
             notes.append(f"entries that name several works are left alone; file the PDF with the right one by `store`: {'; '.join(several)}")
-        new = [work for key, work in shown.items() if not any(key in names for _, names in named)]
+        left_out = {key for key, work in project.works.items() if work.metadata.pdf is None} - wanted.keys()
+        kept_for = [(item, names) for item, names in named if names and names <= left_out and (item.attachments or item.has_note)]
+        if back := sorted(f"{item.data.get('title')} ({', '.join(sorted(names))})" for item, names in kept_for):
+            notes.append(f"entries with a PDF or a note whose work {common.paths.EXCLUSIONS_FILE} leaves out: {'; '.join(back)}")
+        marks = _marks(project)
+        if library.is_group and collections:
+            _mark(library, named, collections[0], marks)
+        new = [work for key, work in wanted.items() if not any(key in names for _, names in named)]
         added = new[: max(0, at_once - waiting)]
         if added:
             target = collections[0] if collections else library.create("collections", [{"name": name}])[0]
-            library.create("items", [_item(work, target) for work in added])
-    return Round(name, tuple(filed), deleted, len(added), waiting + len(added), tagged, len(new) - len(added), bool(unfiled or kept), tuple(notes))
+            pages = candidates.hit_pages(folder, project)
+            library.create("items", [_item(work, target, pages, marks[work.key]) for work in added])
+        if library.is_group:
+            notes += _remove_empty(library)
+    return Round(
+        name, tuple(filed), deleted, len(added), waiting + len(added), tagged, len(new) - len(added), bool(unfiled or kept or back), tuple(notes)
+    )

@@ -1,12 +1,14 @@
 """Tests of a project's optional architecture extension (`project_architecture.load`) and the test-owned architecture.
 
 Responsibilities:
-  - Provide the small test-owned architecture (`write`): two stages, three modules in two sections with one module's
-    two variants, one route, a lane diagram with two parts and one figure that both stages name
-  - Check that `load` reads the document, the figure of each stage and the lane diagram, and that a shape violation, a
-    missing figure file, a signal colour that lacks a value, a signal key off its pattern and a signal reference to an
-    undefined family are each reported with their field and yield no extension, and that a figure path naming an
-    existing file outside `records/architecture/` (absolute or through `..`) is refused with its field
+  - Provide the small test-owned architecture (`write`): two stages and the overall view, three modules in two sections
+    with one module's two variants, one route, a lane diagram with two parts and one figure that all three views name
+  - Check that `load` reads the document, the figure of each stage and of the overall view and the lane diagram, and that
+    a shape violation, a missing figure file, a signal colour that lacks a value, a signal key off its pattern, a signal
+    reference to an undefined family, a section without a family, a module that no stage adds, a module or variant with
+    works but no template and a template its variant does not link are each reported with their field and yield no
+    extension, and that a figure path naming an existing file outside `records/architecture/` (absolute or through `..`)
+    is refused with its field
 
 Design principles:
   - The document is built as data and written as JSON, so a test changes one field of it without a fixture file
@@ -35,7 +37,7 @@ LANES = (
 
 
 def document(works: Sequence[str]) -> dict[str, Any]:
-    """Return the test-owned architecture linking the first work to every module and the second to the second variant."""
+    """Return the test-owned architecture linking the first work to every module and the second to the second variant, the first to none."""
     first, second = works[0], works[-1]
 
     def master(width: float) -> dict[str, Any]:
@@ -71,16 +73,16 @@ def document(works: Sequence[str]) -> dict[str, Any]:
         },
         "core": ["M1"],
         "requires": {"M3": ["M2"]},
-        "variants": {"M2": [["A", "Variante A", [first]], ["B", "Variante B", [second]]]},
+        "variants": {"M2": [["A", "Variante A", []], ["B", "Variante B", [second]]]},
         "sections": [
             {
                 "title": "Grundgerüst",
                 "optional": False,
                 "modules": ["M1", "M2"],
-                "signal": "data",
+                "signals": ["data", "clock"],
                 "arrows": [{"from": "M1", "to": "M2", "title": "Kern zu Wahl", "signal": "data"}],
             },
-            {"title": "Ergänzung", "optional": True, "modules": ["M3"]},
+            {"title": "Ergänzung", "optional": True, "modules": ["M3"], "signals": ["clock"]},
         ],
         "stages": [
             {
@@ -104,15 +106,19 @@ def document(works: Sequence[str]) -> dict[str, Any]:
                 "copy": "Der Zusatz ergänzt.",
             },
         ],
-        "all_description": "Alles.",
+        "overall": {"description": "Alles.", "copy": "Kern, Wahl und Zusatz zusammen.", "figure": "architecture/figures/S.svg"},
         "base": {"copy": "Grundpfad.", "scopes": ["M1"]},
-        "basis": {"M1": {first: "Vorlage des Kerns."}},
+        "basis": {
+            "M1": {first: "Vorlage des Kerns."},
+            "M2-1": {second: "Vorlage von B."},
+            "M3": {first: "Vorlage des Zusatzes."},
+        },
         "project": {"M3": "Im Projekt später."},
         "routes": [{"from": 0, "to": 1, "source": "M2", "target": "M3", "title": "Wahl zu Zusatz", "main": True, "signal": "clock"}],
         "masters": {"desktop": master(600), "portrait": master(580)},
         "signals": {  # test-owned keys and colours, none of them the first project's
-            "data": {"name": "Daten", "colour": {"light": "#0b5d8c", "dark": "#8fd3ff"}},
-            "clock": {"name": "Takt", "colour": {"light": "#7a3e9d", "dark": "#e0b8ff"}},
+            "data": {"name": "Daten", "colour": {"light": "#0b5d8c", "dark": "#8fd3ff"}, "glyph": '<path d="M1 8H15"/>'},
+            "clock": {"name": "Takt", "colour": {"light": "#7a3e9d", "dark": "#e0b8ff"}, "glyph": '<circle cx="8" cy="8" r="6"/>'},
         },
     }
 
@@ -134,7 +140,7 @@ def test_load_reads_the_document_each_stage_figure_and_the_lanes(tmp_path: Path)
     assert errors == []
     assert extension is not None
     assert [stage.id for stage in extension.document.stages] == ["S1", "S2"]
-    assert extension.figures == {"S1": FIGURE, "S2": FIGURE}
+    assert extension.figures == {"S1": FIGURE, "S2": FIGURE, "all": FIGURE}
     assert extension.lanes == LANES
 
 
@@ -155,19 +161,57 @@ def test_load_reads_the_document_each_stage_figure_and_the_lanes(tmp_path: Path)
             "records/architecture.json: signals.Audio.[key]: String should match pattern '^[a-z][a-z0-9_-]{0,31}$'",
         ),
         (
-            lambda data: data["sections"][0].update(signal="audio"),
-            "records/architecture.json: sections[0].signal: 'audio' is not a signal family",
+            lambda data: data["sections"][0].update(signals=["data", "audio"]),
+            "records/architecture.json: sections[0].signals: 'audio' is not a signal family",
+        ),
+        (
+            lambda data: data["sections"][1].update(signals=[]),
+            "records/architecture.json: sections.1.signals: Tuple should have at least 1 item after validation, not 0",
+        ),
+        (
+            lambda data: data["stages"][1].update(added=[]),
+            "records/architecture.json: stages: 'M3' is added by no stage",
+        ),
+        (
+            lambda data: data["stages"][1].update(id="all"),
+            "records/architecture.json: stages[1].id: 'all' is the id of the overall view",
         ),
         (
             lambda data: data["sections"][0]["arrows"][0].update(signal="audio"),
             "records/architecture.json: sections[0].arrows[0].signal: 'audio' is not a signal family",
         ),
         (
+            lambda data: data["basis"].pop("M3"),
+            "records/architecture.json: basis: 'M3' links works but names none of them as its implementation template",
+        ),
+        (
+            lambda data: data["variants"]["M2"][0][2].append("w1"),
+            "records/architecture.json: basis: 'M2-0' links works but names none of them as its implementation template",
+        ),
+        (
+            lambda data: data["basis"].update({"M2-1": {"w1": "Vorlage einer anderen Variante."}}),
+            "records/architecture.json: basis.M2-1: 'w1' is not a work its module and it link",
+        ),
+        (
             lambda data: data["routes"][0].update(signal="audio"),
             "records/architecture.json: routes[0].signal: 'audio' is not a signal family",
         ),
     ],
-    ids=["shape", "figure", "colour", "key", "section-signal", "arrow-signal", "route-signal"],
+    ids=[
+        "shape",
+        "figure",
+        "colour",
+        "key",
+        "section-signal",
+        "section-without-signal",
+        "module-without-stage",
+        "stage-named-overall",
+        "arrow-signal",
+        "module-without-template",
+        "variant-without-template",
+        "template-not-linked",
+        "route-signal",
+    ],
 )
 def test_a_violation_is_reported_with_its_field_and_yields_no_extension(
     tmp_path: Path, change: Callable[[dict[str, Any]], None], message: str
@@ -178,7 +222,7 @@ def test_a_violation_is_reported_with_its_field_and_yields_no_extension(
     assert errors == [message]
 
 
-@pytest.mark.parametrize("where", ["stages[1].figure", "manual_figures.M1"])
+@pytest.mark.parametrize("where", ["stages[1].figure", "overall.figure"])
 @pytest.mark.parametrize("kind", ["absolute", "parent"])
 def test_a_figure_outside_the_architecture_folder_is_reported_like_a_missing_one(tmp_path: Path, where: str, kind: str) -> None:
     folder = tmp_path / "project"
@@ -189,7 +233,7 @@ def test_a_figure_outside_the_architecture_folder_is_reported_like_a_missing_one
         if where.startswith("stages"):
             data["stages"][1]["figure"] = named
         else:
-            data["manual_figures"] = {"M1": named}
+            data["overall"]["figure"] = named
 
     write(folder, ["w1", "w2"], change)
     outside.write_text(FIGURE, encoding="utf-8")

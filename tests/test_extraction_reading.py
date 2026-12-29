@@ -32,6 +32,7 @@ import yaml
 from test_project_update import SETTINGS, FakeApi, _pdf
 
 from literature_evidence_map import cli, common
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.extraction import extraction_reading as reading
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -75,7 +76,7 @@ def _taxonomy(folder: Path, name: str, entries: list[dict[str, Any]]) -> None:
 def project(tmp_path: Path) -> Path:
     """Return a project with two readable works, one without a text layer and one without PDF, and a cache folder beside it."""
     folder = tmp_path / "project"
-    for name in ("records/taxonomy", "records/works", "records/resources", "pdfs"):
+    for name in ("records/taxonomy", "records/works", "records/resources", f"{folder.name}/pdfs"):
         (folder / name).mkdir(parents=True)
     (tmp_path / "cache/pages").mkdir(parents=True)
     store.write_record(folder / "records/project.yaml", schema.ProjectSettings.model_validate(SETTINGS | {"tiers": TIERS, "matrices": MATRICES}))
@@ -86,7 +87,7 @@ def project(tmp_path: Path) -> Path:
         metadata: dict[str, Any] = {"title": key.split("_")[2], "citation_label": f"Kim ({key[:4]})"}
         if pages:
             data = _pdf(pages)
-            (folder / f"pdfs/{key}.pdf").write_bytes(data)
+            (paths.pdfs(folder) / f"{key}.pdf").write_bytes(data)
             metadata["pdf"] = {"name": f"{key}.pdf", "sha256": hashlib.sha256(data).hexdigest()}
         record = {"key": key, "legacy_id": key, "metadata": metadata, "classification": {"core": True}, "display": {"title": metadata["title"]}}
         store.write_record(folder / f"records/works/{key}.yaml", schema.Work.model_validate(record))
@@ -158,7 +159,7 @@ def test_an_update_file_not_filed_yet_an_unknown_key_and_a_linked_folder_refuse_
 
 
 def test_the_missing_pdf_of_a_named_work_is_its_reason(project: Path) -> None:
-    (project / f"pdfs/{ALPHA}.pdf").unlink()
+    (paths.pdfs(project) / f"{ALPHA}.pdf").unlink()
     result = reading.write_texts(project, project.parent / "cache", [ALPHA, BARE])
     assert (dict(result.works), set(result.skipped)) == ({}, {ALPHA, BARE})
     assert "is missing" in result.skipped[ALPHA]
@@ -227,7 +228,7 @@ def test_the_example_of_the_reading_order_has_the_shape_store_takes(project: Pat
     assert len(work.claims.result.supporting) == 1
     assert [(item.name, len(item.assignments)) for item in work.implementations] == [("Filed before", 0), ("Short name of the approach", 1)]
     assert [(item.block, item.question) for item in work.implementations[-1].assignments] == [("B1", "Q1")]
-    assert [(relation.role, relation.target) for relation in work.relations] == [("extends", BARE)]
+    assert [(relation.role, relation.target, len(relation.supporting)) for relation in work.relations] == [("extends", BARE, 1)]
 
 
 def test_a_project_without_lists_gets_an_example_without_their_sections(project: Path) -> None:
@@ -236,7 +237,7 @@ def test_a_project_without_lists_gets_an_example_without_their_sections(project:
         _taxonomy(project, name, [])
     (entry,) = reading.example(store.load_project(project))["works"]
     assert set(entry) == {"key", "classification", "display", "claims", "links", "add_relations"}
-    assert entry["classification"] == {"contribution": "procedure", "core": False}
+    assert entry["classification"] == {"contribution": "procedure", "core": True}
 
 
 def test_the_reader_agent_of_the_plugin_only_reads_and_writes() -> None:

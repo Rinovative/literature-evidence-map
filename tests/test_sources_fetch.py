@@ -73,7 +73,6 @@ from literature_evidence_map.sources import sources_search as search
 TAXONOMY = ("guiding_questions", "topic_clusters", "method_groups", "building_blocks", "method_families", "aspects", "keywords")
 SETTINGS: dict[str, Any] = {
     "schema_version": 3,
-    "name": "demo",
     "title": "Demo",
     "language": "de",
     "search_allowed": True,
@@ -242,6 +241,7 @@ def make_project(folder: Path) -> Path:
     """Write a project with four works: W11 and W13 without PDF, W12 with one, and one without OpenAlex id or DOI; no candidates."""
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True)
+    common.paths.shared(folder).mkdir()
     store.write_record(folder / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS))
     store.write_record(folder / "records" / "exclusions.yaml", [])
     for name in TAXONOMY:

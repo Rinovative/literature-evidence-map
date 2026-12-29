@@ -413,7 +413,6 @@ function resourceIcon(k){
 
 const papers=Object.fromEntries(entities.map(p=>[p.id,p])),ideas=Object.fromEntries(D.ideas.map(i=>[i.id,i]));
 const methodNames=D.methodNames;
-const methodChoice=tag=>{const name=methodNames[tag].split(' (')[0];return (' '+name+' ').toLowerCase().includes(' '+tag.toLowerCase()+' ')?name:tag+' · '+name}; // a code with its name, the name alone where the code is a word of it
 const paperTags=id=>papers[id]?papers[id].tags:[];
 // Keep the three most recent bibliographic years separate. Adjacent older
 // cohorts are grouped, retaining a single consistent light-to-dark sequence.
@@ -607,7 +606,7 @@ function componentParents(id){
 const relationOrder=Object.keys(kind);
 // The project's start colouring (year or tier): the state a click on that colouring's legend switch would leave.
 const startPaperMode=U.paperColors;
-const S={check:'all',paperColorMode:startPaperMode,localMode:false,localCompact:false,localAnchor:null,topic:null,topicPapers:false,nodeKinds:new Set([...paperModeKeys[startPaperMode],'approach','methodGroup','topic',...activeResourceKinds]),sel:null,edge:null,hover:null,hoverEdge:null,expanded:new Set(),activeGroups:new Set(),compare:new Set(),hintVariant:null,types:new Set(Object.keys(kind)),tags:new Set(),allProof:false,zoom:1,cam:null,fit:null,pointer:null,focusDepth:0};
+const S={check:'all',paperColorMode:startPaperMode,localMode:false,localCompact:false,localAnchor:null,topic:null,topicPapers:false,nodeKinds:new Set([...paperModeKeys[startPaperMode],'approach','methodGroup','topic',...activeResourceKinds]),place:null,sel:null,edge:null,hover:null,hoverEdge:null,expanded:new Set(),activeGroups:new Set(),compare:new Set(),hintVariant:null,types:new Set(Object.keys(kind)),tags:new Set(),allProof:false,zoom:1,cam:null,fit:null,pointer:null,focusDepth:0};
 let coordinates;
 const clusterAtlas=GRAPH.atlas;
 const bakedPaths=GRAPH.paths;
@@ -618,13 +617,11 @@ function bakedRoute(p,rev){
  const angle=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;
  return {d,points:pts,label:{x:m[0],y:m[1],angle},mx:m[0],my:m[1],angle};
 }
-function bakedWires(){
- for(const n of scene.nodes){const q=clusterAtlas.positions[n.id];if(!q||Math.abs(q[0]-n.x)>.5||Math.abs(q[1]-n.y)>.5)return null}
- const cache=new Map();
+function bakedWires(){ // of the edges whose ends both stand at their computed places
+ const cache=new Map(),placed=new Set(scene.nodes.filter(n=>{const q=clusterAtlas.positions[n.id];return q&&q[0]===n.x&&q[1]===n.y}).map(n=>n.id));
  for(const e of scene.edges){
   const f=bakedPaths[e.a+'|'+e.b],r=f?null:bakedPaths[e.b+'|'+e.a];
-  if(!f&&!r)return null;
-  cache.set(e.id,bakedRoute(f||r,!f));
+  if((f||r)&&placed.has(e.a)&&placed.has(e.b))cache.set(e.id,bakedRoute(f||r,!f));
  }
  return cache;
 }
@@ -676,7 +673,7 @@ function matrixTable({columns,names}){
  const codes=Object.keys(names).filter(code=>!code.includes('+')); // a combined cell matches each of its codes
  return '<table><thead><tr><th scope="col"></th>'+codes.map(code=>'<th scope="col" title="'+esc(names[code])+'">'+esc(shortCode(code))+'</th>').join('')+'</tr></thead><tbody>'+columns.map(([column,name])=>'<tr><th scope="row">'+esc(name)+'</th>'+codes.map(code=>'<td><label><input type="checkbox" data-matrix-column="'+esc(column)+'" data-name="'+esc(name+' · '+names[code])+'" value="'+esc(code)+'"></label></td>').join('')+'</tr>').join('')+'</tbody></table>';
 }
-$('#keywordDrop').insertAdjacentHTML('beforebegin',matrices.map((matrix,i)=>'<details class="drop facetDrop matrixDrop" id="matrixDrop'+i+'"'+(D.papers.some(p=>isRated(matrix,p))?'':' hidden')+'><summary></summary><div class="popover facetMenu"><strong>'+esc(matrix.label)+'</strong><p>Pro Zeile genügt einer der markierten Nachweise.</p><div class="matrixChoices">'+matrixTable(matrix)+'</div>'+evidenceKeyMarkup(matrix)+'<div class="facetFoot"><span data-facet-result aria-live="polite"></span><button type="button">Zurücksetzen</button></div></div></details>').join(''));
+$('#keywordDrop').insertAdjacentHTML('beforebegin',matrices.map((matrix,i)=>'<details class="drop facetDrop matrixDrop" id="matrixDrop'+i+'"'+(D.papers.some(p=>isRated(matrix,p))?'':' hidden')+'><summary></summary><div class="popover facetMenu"><strong>'+esc(matrix.label)+'</strong><p>Pro Zeile genügt einer der markierten Nachweise.</p><div class="matrixChoices">'+matrixTable(matrix)+'</div>'+keyMarkup(matrixCodes(matrix))+'<div class="facetFoot"><span data-facet-result aria-live="polite"></span><button type="button">Zurücksetzen</button></div></div></details>').join(''));
 $('#keywordDrop').insertAdjacentHTML('beforebegin',termMenus.map(({name,words},i)=>'<details class="drop facetDrop termDrop" id="termDrop'+i+'"><summary title="'+esc(name)+'"><span></span></summary><div class="popover facetMenu"><strong>'+esc(name)+'</strong><div class="termChoices" role="group" aria-label="'+esc(name)+'">'+termOptions(words)+'</div><div class="facetFoot"><span data-facet-result aria-live="polite"></span><button type="button">Zurücksetzen</button></div></div></details>').join(''));
 for(const e of resourceEdges){
  if(!accessUsers.has(e.resourceId))accessUsers.set(e.resourceId,new Set());
@@ -779,7 +776,8 @@ function initPaperFacets(){
  $('#keywordChoices').innerHTML=offered.map(([name,words])=>'<fieldset><legend>'+esc(name)+'</legend>'+termOptions(words)+'</fieldset>').join('');
  // The same holds for the methods and the availability choices; the note speaks of public links only.
  $('#tagDrop').hidden=!methodMenu.options.size;
- $('#tags .tagList').innerHTML=[...methodMenu.options].map(tag=>'<label title="'+esc(methodNames[tag])+'"><input type="checkbox" value="'+esc(tag)+'"><span>'+esc(methodChoice(tag))+' (<span class="tagCount"></span>)</span></label>').join('');
+ $('#tags .tagList').innerHTML=[...methodMenu.options].map(tag=>'<label title="'+esc(methodNames[tag])+'"><input type="checkbox" value="'+esc(tag)+'"><span>'+esc(tag)+' <small class="tagCount"></small></span></label>').join('');
+ $('#tags .tagList').insertAdjacentHTML('afterend',codesMarkup([...methodMenu.options].map(tag=>[tag,methodNames[tag]])));
  for(const input of $('#availabilityChoices').querySelectorAll('input'))if(!availabilityMenu.options.has(input.value))input.closest('label').remove();
  $('#availabilityDrop').hidden=!availabilityMenu.options.size;
  $('#availabilityDrop .facetNote').hidden=!$('#availabilityChoices').querySelector('input:not([value=noPdf])');
@@ -850,9 +848,9 @@ function paperTerms(p,info){
  const filters=buttons.length?'<div class="paperKeywords paperTermFilters" role="group" aria-label="Methoden und Schlagwörter">'+buttons.join('')+'</div>':'';
  return filters+(specific.length?'<p class="paperSpecific">'+esc(specific.join(' · '))+'</p>':'');
 }
-function evidenceKeyMarkup({names}){
- return '<div class="evidenceKey">'+Object.entries(names).map(([code,label])=>'<span><b>'+esc(shortCode(code))+'</b> '+esc(label)+'</span>').join('')+'</div>';
-}
+function keyMarkup(pairs){return '<div class="evidenceKey">'+pairs.map(([code,label])=>'<span><b>'+esc(code)+'</b> '+esc(label)+'</span>').join('')+'</div>'}
+function codesMarkup(pairs){return '<details class="evidenceCodes"><summary>Kürzel erklären</summary>'+keyMarkup(pairs)+'</details>'}
+function matrixCodes({names}){return Object.entries(names).filter(([code])=>!code.includes('+')).map(([code,label])=>[shortCode(code),label])} // a combined code reads from its parts
 function paperEvidenceBlock(id){
  const [first]=matrices.filter(matrix=>matrix.columns.length);
  if(!first)return ''; // a project without a matrix shows no rating line, as it hides the matrix filter
@@ -866,7 +864,7 @@ function matrixCard(matrix,p,scope){
   const tint=Object.hasOwn(matrix.codeColours,code)?matrix.codeColours[code]:null; // a code the project coloured: light and dark value, switched by the theme
   return '<div title="'+esc(label)+'"><dt>'+esc(name)+'</dt><dd><abbr title="'+esc(label)+'"'+(tint?' data-coloured style="--code-light:'+esc(tint.light)+';--code-dark:'+esc(tint.dark)+'"':'')+'>'+esc(shortCode(code))+'</abbr></dd></div>';
  }).join('');
- return '<section class="matrixCard" aria-label="'+esc(matrix.label)+'"><div class="matrixCaption">'+esc(matrix.label)+'</div><dl class="compactMatrix">'+cells+'</dl>'+(scope?'<p class="scopeNote">'+esc(scope)+'</p>':'')+'<details class="evidenceCodes"><summary>Kürzel erklären</summary>'+evidenceKeyMarkup(matrix)+'</details></section>';
+ return '<section class="matrixCard" aria-label="'+esc(matrix.label)+'"><div class="matrixCaption">'+esc(matrix.label)+'</div><dl class="compactMatrix">'+cells+'</dl>'+(scope?'<p class="scopeNote">'+esc(scope)+'</p>':'')+codesMarkup(matrixCodes(matrix))+'</section>';
 }
 // Evidence status: the map stays unmarked; the details list every item with its status and locators,
 // and the legend filter dims what does not match. Missing is counted apart from unverified.
@@ -923,10 +921,14 @@ function statusPanel(id){
  const values=p?[[U.check.area,p.area],[U.check.contribution,p.contribution],[U.check.method,p.method]].filter(([,v])=>v).map(([k,v])=>'<span>'+esc(k)+': '+esc(v)+'</span>').join(' · '):'';
  const bundle=p?(values?'<p class="checkBundle" data-check-classification><b>'+esc(U.check.classification)+'</b> '+values+'</p>':'')+
   (p.bibliographyFound?'':'<p class="checkBundle" data-check-bibliography="not-found"><b>'+esc(U.check.bibliography)+'</b> <span class="checkNote">'+esc(U.check.notFound)+'</span></p>'):'';
- const rows=items.map(i=>'<li data-check-item="'+esc(id+'/'+i.path)+'" data-status="'+esc(i.status)+'">'+statusChip(i.status)+' <b>'+esc(i.label)+'</b>'+
-  (i.text&&i.text!==i.label?' <span class="checkText">'+esc(i.text)+'</span>':'')+checkLocators(i)+'</li>').join('');
- return '<details class="checkPanel" data-check-panel'+branchAttributes('check/'+id,false)+'><summary>'+esc(U.check.title)+' '+statusChip(counts.missing?'missing':counts.unverified?'unverified':'verified')+'</summary>'+
-  summary+(items.length?'<p class="checkNote" data-check-meaning>'+esc(U.check.meaning)+'</p>':'')+bundle+(rows?'<ul class="checkItems">'+rows+'</ul>':'')+'</details>';
+ const worst=list=>['missing','unverified'].find(s=>list.some(i=>i.status===s))||'verified';
+ const row=i=>'<li data-check-item="'+esc(id+'/'+i.path)+'" data-status="'+esc(i.status)+'">'+statusChip(i.status)+' <b>'+esc(i.label)+'</b>'+
+  (i.text&&i.text!==i.label?' <span class="checkText">'+esc(i.text)+'</span>':'')+checkLocators(i)+'</li>';
+ const groups=U.evidenceGroups.map(([key,title])=>({key,title,held:items.filter(i=>i.group===key)})).filter(g=>g.held.length);
+ const sections=groups.map(({key,title,held})=>'<details class="checkGroup" data-check-group="'+esc(key)+'"'+branchAttributes('check/'+id+'/'+key,groups.length===1)+'><summary>'+esc(title)+' <span class="branchCount">'+held.length+'</span>'+
+  (worst(held)==='verified'?'':' '+statusChip(worst(held)))+'</summary><ul class="checkItems">'+held.map(row).join('')+'</ul></details>').join('');
+ return '<details class="checkPanel" data-check-panel'+branchAttributes('check/'+id,false)+'><summary>'+esc(U.check.title)+' '+statusChip(worst(items))+'</summary>'+
+  summary+(items.length?'<p class="checkNote" data-check-meaning>'+esc(U.check.meaning)+'</p>':'')+bundle+sections+'</details>';
 }
 
 function groupPaperCount(g){return [...g.allPapers].filter(id=>tagMatches(id)).length}
@@ -1042,7 +1044,7 @@ function paperStatus(id){return resourceById[id]?.kind || (S.paperColorMode==='t
 const paperR=id=>Math.min(12,8+Math.sqrt(incoming.get(id)||0)*.9); // grows from the first one, up to 20
 const rad=id=>methodGroups.has(id)?13:topics.has(id)?15:(papers[id]?paperR(id):8.5);
 function node(id){const pos=coordinates.get(id);return {id,x:pos.x,y:pos.y,r:rad(id)}}
-let scene={ids:[],edges:[],nodes:[],wires:[],idSet:new Set()},paintRaf=0;
+let scene={ids:[],edges:[],nodes:[],wires:[],idSet:new Set()};
 // Keep an unisolated copy of the active, filtered scene. Incident links determine
 // membership; the induced subgraph keeps documented links among the neighbours.
 // The filtered (unisolated) network is the source for cluster isolation and breadth-first neighbourhoods.
@@ -1219,7 +1221,7 @@ function initDepthInput(){
 }
 
 function releaseToNetwork(event){
- if(!networkCarry&&!clusterScope&&!S.localMode&&!S.sel&&!S.edge&&!S.hover&&!S.hoverEdge)return;
+ if(!networkCarry&&!clusterScope&&!S.localMode&&!S.place&&!S.sel&&!S.edge&&!S.hover&&!S.hoverEdge)return;
  const previous=S.sel;
  clusterScope='';clearSelection();
  dismissedNode=previous;
@@ -1389,9 +1391,9 @@ function visibleMethodWorks(){
  }
  return map;
 }
-function relatedPaperButton(id){
+function relatedPaperButton(id,where=''){ // `where`: markup of a further line
  const label=D.paperLabels[id],paper=originalWorks[id];
- return '<button type="button" class="byAuthor guidePaper" data-cmd="paper" data-val="'+esc(id)+'" title="'+esc(paper.title)+'"><b>'+esc(label.title)+'</b><small>'+esc(paper.cite)+'</small></button>';
+ return '<button type="button" class="byAuthor guidePaper" data-cmd="paper" data-val="'+esc(id)+'" title="'+esc(paper.title)+'"><b>'+esc(label.title)+'</b><small>'+esc(paper.cite)+'</small>'+where+'</button>';
 }
 function workPassage(paper,entry){
  const v=entry.variant,u=entry.use;
@@ -1638,7 +1640,7 @@ $('#info').addEventListener('keydown',e=>{
  }
 });
 function appendNodeDegree(container,id,pair=nodeDegrees(id)){
- container.querySelector('.focusedEvidence h2').insertAdjacentHTML('afterend',nodeDegreeMarkup(id,true,pair));
+ container.querySelector('.focusedEvidence h2').insertAdjacentHTML('afterend',nodeDegreeMarkup(id,true,pair)+authorGroupsMarkup(id));
  appendNeighbourhood(container,id);
 }
 
@@ -1650,7 +1652,7 @@ function updateDetail(){
  syncSelectionBadge(architecture);
  const edge=architecture?archEvidence.get(openArchEdge):S.edge&&scene.edges.find(e=>e.id===S.edge);
  const el=$('#info');rememberBranches(el);syncGuideMenus();
- const context=architecture&&architectureBlock?{key:architectureBlock,choice:activeVariant}:!architecture?networkCarry:null;
+ const context=architecture&&architectureBlock?{key:architectureBlock,choice:activeVariant}:!architecture&&!S.place?networkCarry:null;
  if(context&&!id&&!edge){el.hidden=false;el.innerHTML=blockCard(context.key,context.choice,architecture);return}
  el.hidden=architecture&&!id&&!edge;
  if(el.hidden){el.textContent='';return}
@@ -1687,8 +1689,8 @@ function updateDetail(){
   }else appendNodeDegree(el,id);
   return;
  }
- el.innerHTML='<details class="evidence globalEvidence"'+branchAttributes('all',false)+'><summary>Verbindungen im sichtbaren Netz <span class="branchCount">'+scene.edges.length+'</span></summary><div class="groupsBody"></div></details>';
- fillOnOpen(el.firstElementChild,()=>byType(scene.edges,null,'all'));
+ el.innerHTML=(S.place?placeInfo(places.get(S.place)):'')+'<details class="evidence globalEvidence"'+branchAttributes('all',false)+'><summary>Verbindungen im sichtbaren Netz <span class="branchCount">'+scene.edges.length+'</span></summary><div class="groupsBody"></div></details>';
+ fillOnOpen(el.lastElementChild,()=>byType(scene.edges,null,'all'));
  const rows=usedWorks();if(!rows.length)return;
  el.insertAdjacentHTML('beforeend','<details class="evidence globalEvidence usedWorks"'+branchAttributes('used',false)+'><summary>Meistgenutzte Arbeiten <span class="branchCount">'+rows.length+'</span></summary><div class="groupsBody"></div></details>');
  const used=el.lastElementChild;
@@ -1716,13 +1718,24 @@ const authorNames=new Map(D.papers.map(p=>[p.id,p.authors.map(name=>norm(name).t
  ({surname:words.at(-1).replace(/[^\p{L}\p{N}]/gu,''),given:words[0].split(/[^\p{L}\p{N}]+/u).find(Boolean)||''}))]));
 const sameAuthor=(x,y)=>x.surname===y.surname&&(x.given===y.given||Math.min(x.given.length,y.given.length)===1&&x.given[0]===y.given[0]);
 const shareAuthor=(a,b)=>authorNames.get(a).some(x=>authorNames.get(b).some(y=>sameAuthor(x,y)));
+// How many author groups stand behind the works of others that build on a work, in the whole project whatever the filters show: a group
+// is a set of works linked by common authors, also over a third work. Shown only when there are fewer groups than works.
+function authorGroupsMarkup(id){
+ const others=[...literaturePairs.values()].map(pair=>visiblePaperRelation(pair,new Set(['extends']))).filter(e=>e?.b===id&&!shareAuthor(e.a,id)).map(e=>e.a);
+ let sets=[];
+ for(const work of others){
+  const near=sets.filter(set=>set.some(other=>shareAuthor(work,other)));
+  sets=[...sets.filter(set=>!near.includes(set)),[work,...near.flat()]];
+ }
+ return sets.length===others.length?'':'<div class="nodeDegreeDetail" data-author-groups><span>'+others.length+' fremde Arbeiten bauen darauf auf, aus '+sets.length+(sets.length===1?' Autorengruppe':' Autorengruppen')+'</span></div>';
+}
 function usedWorks(){
  const rows=new Map();
  for(const {a,b,t} of scene.edges){
   if(!papersLegend.includes(t))continue;
   if(!rows.has(b)){
    const p=originalWorks[b],tier=tierDefinitions.findIndex(d=>d.code===D.paperTiers[b]);
-   rows.set(b,{id:b,title:shortTitle(b),cite:p.cite,year:Number(p.year)||0,tier:tier<0?tierDefinitions.length:tier,theme:clusterAtlas.sub[b]||clusterInfo(b).label,extends:0,compares:0,cites:0,own:{extends:0,compares:0,cites:0}});
+   rows.set(b,{id:b,title:shortTitle(b),cite:p.cite,year:Number(p.year)||0,tier:tier<0?tierDefinitions.length:tier,theme:places.get(clusterAtlas.sub[b])?.label||clusterInfo(b).label,extends:0,compares:0,cites:0,own:{extends:0,compares:0,cites:0}});
   }
   const row=rows.get(b);
   (shareAuthor(a,b)?row.own:row)[t]++;
@@ -1789,19 +1802,60 @@ const clusterEvidence=id=>clusterOf(id)===U.unassignedKey?'Der Knoten hat keine 
 // A node stands in one place; its further sub-themes and themes are rows [cluster, sub-theme or null, label, works or null]:
 // a work's as recorded, every other node's with the number of its linked works there.
 const furtherPlaces=id=>clusterAtlas.also[id]||[];
+// Every theme and sub-theme by its key: the nodes that stand there and the works that name it as a further place, a theme also
+// through its sub-themes. The derived places of other nodes do not count: with them, half the blocks would belong everywhere.
+const places=new Map();
+{
+ const add=(key,label,theme=null)=>{if(!places.has(key))places.set(key,{key,label,theme,here:[],further:new Set()})};
+ for(const g of groupCircles)add(g.key,g.label);
+ for(const s of Object.values(clusterAtlas.subregions))add(s.key,s.label,s.cluster);
+ for(const [id,theme] of Object.entries(clusterAtlas.of))for(const key of [theme,clusterAtlas.sub[id]])places.get(key)?.here.push(id);
+ const rows=D.papers.flatMap(p=>furtherPlaces(p.id).map(row=>[p.id,...row]));
+ for(const [id,theme,sub,label] of rows){ // also a place where no node stands
+  add(theme,clusterAtlas.themes[theme]);
+  if(sub){add(sub,label,theme);places.get(sub).further.add(id)}
+  if(clusterOf(id)!==theme)places.get(theme).further.add(id);
+ }
+ for(const place of places.values()){place.works=place.here.filter(id=>originalWorks[id]);place.members=new Set([...place.here,...place.further])}
+}
+// S.place is the theme or sub-theme the reader chose. A node or an edge under the pointer takes its turn on the map, and an isolated
+// theme fills the map by itself.
+const shownPlace=()=>S.hover||S.hoverEdge?null:places.get(S.place)||null;
+const litPlace=()=>S.place===clusterScope?null:shownPlace();
+const placeCount=({works,further})=>works.length+' '+(works.length===1?'Arbeit':'Arbeiten')+' hier'+(further.size?', '+further.size+' weitere':'');
+function placeInfo(place){
+ const theme=places.get(place.theme),dot=clusterAtlas.groups[place.theme||place.key],parts=[...places.values()].filter(p=>p.theme===place.key);
+ const list=(title,ids,where)=>'<h3>'+title+' <span class="branchCount">'+ids.length+'</span></h3><div>'+ids.sort(orderPapers).map(id=>relatedPaperButton(id,where?.(id))).join('')+'</div>';
+ const stands=id=>{const c=clusterInfo(id),sub=places.get(clusterAtlas.sub[id]);return '<small>'+groupSwatch(c)+esc(sub?c.short+' › '+sub.label:c.label)+'</small>'};
+ return '<section class="infobox" data-place="'+esc(place.key)+'"><h2>'+(dot?groupSwatch(dot):'')+(theme?btn(theme.label,'place',theme.key,'byAuthor')+' › ':'')+esc(place.label)+'</h2>'+
+  (parts.length?'<h3>Unterthemen</h3><div>'+parts.map(p=>'<button type="button" class="byAuthor guidePaper" data-cmd="place" data-val="'+esc(p.key)+'"><b>'+esc(p.label)+'</b><small>'+placeCount(p)+'</small></button>').join('')+'</div>':'')+
+  list('Hier',[...place.works])+(place.further.size?list('Gehört auch dazu',[...place.further],stands):'')+'</section>';
+}
+function showPlace(key){ // the shown one again: its end
+ const next=S.place===key?null:key;
+ clearSelection();S.place=next;closeSearch();setHash(null,'');
+ if(next&&clusterScope&&![next,places.get(next).theme].includes(clusterScope))clusterScope='';
+ makeScene();if(next)framePlace(places.get(next));paintNetwork();updateDetail();
+}
+function framePlace({members}){ // the camera moves only when a member lies outside the view
+ const nodes=scene.nodes.filter(n=>members.has(n.id)),view=cameraView();
+ if(nodes.every(n=>n.x-n.r>=view.x&&n.x+n.r<=view.x+view.width&&n.y-n.r>=view.y&&n.y+n.r<=view.y+view.height))return;
+ const box=outlineBox(nodes.map(n=>[n.x,n.y])),v=viewport(),margin=60;
+ cameraTo(nativeZoom()*Math.min(1,v.w/(2*(box.rx+margin)),v.h/(2*(box.ry+margin))),box.x,box.y);
+}
 function syncClusterContext(){
  const box=$('#clusterContext'),id=S.sel;
  if(!id||!clusterAtlas.of[id]){box.hidden=true;return}
  const c=clusterInfo(id),further=furtherPlaces(id);
  box.hidden=false;
- const sub=clusterAtlas.sub[id]?' › '+esc(clusterAtlas.sub[id]):'';
- const places=further.map(([key,subtheme,label,works])=>{
+ const own=places.get(clusterAtlas.sub[id]),sub=own?' › '+btn(own.label,'place',own.key,'byAuthor'):'';
+ const others=further.map(([key,subtheme,label,works])=>{
   const g=clusterAtlas.groups[key],theme=subtheme&&g&&g!==c?g.short+' › ':'';
-  return '<span class="furtherPlace">'+(g?groupSwatch(g):'')+esc(theme+label)+(works?' ('+works+')':'')+'</span>';
+  return '<span class="furtherPlace">'+(g?groupSwatch(g):'')+btn(theme+label,'place',subtheme||key,'byAuthor')+(works?' ('+works+')':'')+'</span>';
  });
  const head=originalWorks[id]?'Auch in:':'Auch in (Zahl der verknüpften Arbeiten):';
- box.innerHTML=groupSwatch(c)+'<strong>'+esc(c.label)+'</strong>'+sub+' · '+esc(clusterEvidence(id))+
-  (places.length?'<div class="furtherPlaces">'+esc(head)+' '+places.join(' ')+'</div>':'');
+ box.innerHTML=groupSwatch(c)+'<strong>'+btn(c.label,'place',c.key,'byAuthor')+'</strong>'+sub+' · '+esc(clusterEvidence(id))+
+  (others.length?'<div class="furtherPlaces">'+esc(head)+' '+others.join(' ')+'</div>':'');
 }
 function activeRegions(){
  if(mapLayoutMode==='radial'&&!(S.localMode&&S.localCompact))return [];
@@ -1830,6 +1884,7 @@ function settleCompactCaptions(holder){
  const nodeRoot=$('#nodes');
  if(!nodeRoot.firstElementChild)return;
  holder.compactCaptionNodes=nodeRoot.firstElementChild;
+ for(const label of nodeRoot.querySelectorAll('.r2lodHidden')){label.classList.remove('r2lodHidden');label.previousElementSibling.style.display=''} // a name clears every label, also one this scale hides
  const inset=4,gap=3,frame=svg.getBoundingClientRect();
  const titles=Array.from(holder.querySelectorAll('g[data-region]>text'));
  for(const title of titles){title.removeAttribute('transform');title.style.display=''}
@@ -1879,6 +1934,7 @@ function settleCompactCaptions(holder){
   if(m&&m.a&&m.d)title.setAttribute('transform','translate('+((x-box.left)/m.a)+' '+((y-box.top)/m.d)+')');
   obstacles.push({left:x,top:y,right:x+w,bottom:y+h,width:w,height:h});
  }
+ r2Labels();
 }
 function drawClusterRegions(){
  if(mapLayoutMode==='radial'&&!(S.localMode&&S.localCompact)){radialBackground();return}
@@ -1961,7 +2017,7 @@ function isolateCluster(key){
  const next=key===clusterScope?'':key;
  if(S.localMode)exitLocalView();
  if(next&&S.sel&&clusterOf(S.sel)!==next){clearSelection();setHash(null,'')}
- clusterScope=next;S.edge=S.hover=S.hoverEdge=null;
+ clusterScope=next;S.edge=S.hover=S.hoverEdge=null;S.place=S.sel?null:next||null; // a node selected in the theme keeps its card
  makeScene();
  if(next&&scene.nodes.length)frameLocalNodes(1);else if(!next)fitAll();
  paintNetwork();updateDetail();
@@ -2001,7 +2057,8 @@ function syncClusterNav(){
  return true;
 }
 
-function viewport(){const b=svg.getBoundingClientRect();return {w:b.width||1280,h:b.height||630}}
+const mapFrame=()=>visual.getBoundingClientRect(); // the map's window; the svg itself moves with the camera (moveCamera)
+function viewport(){const b=mapFrame();return {w:b.width||1280,h:b.height||630}}
 function fitBounds(){
  const ns=scene.nodes.length?scene.nodes:[{x:NetLayout.base.width/2,y:NetLayout.base.height/2}];
  const labels=labelPositions(scene.nodes),bounds=ns.map(n=>{
@@ -2021,20 +2078,38 @@ function fitBounds(){
 let lastReadingCenter=null;
 function physicalScale(){return S.cameraScale||1}
 function nativeZoom(){return S.fit?S.fit.w/viewport().w:1}
-function cameraTo(z,x,y){
- const nz=nativeZoom();S.zoom=cap(z,.45,Math.max(18,4.5*nz));S.cameraScale=S.zoom/nz;S.cam={x,y};applyCamera();
+function cameraTo(z,x,y,draw=applyCamera){
+ const nz=nativeZoom();S.zoom=cap(z,.45,Math.max(18,4.5*nz));S.cameraScale=S.zoom/nz;S.cam={x,y};draw();
+}
+function cameraView(){const v=viewport(),k=physicalScale(),width=v.w/k,height=v.h/k;return {x:S.cam.x-width/2,y:S.cam.y-height/2,width,height}}
+// While the camera moves, the painted map moves as one layer, which costs no repaint. The camera that rests for CAMERA_REST ms is
+// drawn: the view box takes it over, with everything that depends on the scale or the frame.
+const CAMERA_REST=160,mapLayer=$('#mapLayer');
+let cameraRest=0,drawnCamera=null;
+function moveCamera(){
+ const k=physicalScale(),grown=k/drawnCamera?.k;
+ if(!(grown>.7&&grown<2)){applyCamera();return} // too coarse to look at, or too much newly in view to paint at the drawn scale
+ const at=v=>grown===1?Math.round(v*k):v*k; // a pan by whole pixels keeps the picture sharp
+ mapLayer.style.transform='translate('+at(drawnCamera.x-S.cam.x)+'px,'+at(drawnCamera.y-S.cam.y)+'px) scale('+grown+')';
+ nameBoxes=null;clearTimeout(cameraRest);cameraRest=setTimeout(applyCamera,CAMERA_REST);syncMapScroll();
 }
 function applyCamera(){
+ clearTimeout(cameraRest);cameraRest=0;
  if(!S.fit)return;
- const v=viewport(),k=physicalScale(),w=v.w/k,h=v.h/k;
- S.zoom=S.fit.w/w;
- S.fit.h=S.fit.w*v.h/v.w;
- svg.setAttribute('viewBox',[S.cam.x-w/2,S.cam.y-h/2,w,h].join(' '));const scale=physicalScale();if(scale>=.79)lastReadingCenter={x:S.cam.x,y:S.cam.y};syncMapScroll();syncClusterNav()}
+ const scale=physicalScale(),view=cameraView(),rescaled=r2Walked?.els!==nodeEls||Math.abs(scale-r2Walked.px)>1e-9*r2Walked.px;
+ S.zoom=S.fit.w/view.width;
+ S.fit.h=S.fit.w*view.height/view.width;
+ mapLayer.style.transform='';drawnCamera={...S.cam,k:scale};nameBoxes=null;
+ for(const sheet of mapLayer.children)sheet.setAttribute('viewBox',[view.x,view.y,view.width,view.height].join(' '));
+ if(scale>=.79)lastReadingCenter={x:S.cam.x,y:S.cam.y};
+ if(rescaled){syncEdgeZoom();syncNodeZoom()}
+ syncMapScroll();syncClusterNav();if(rescaled)r2Labels();
+}
 // A fit first sizes the map window to the page as it stands (the first camera fills the cluster strip above the map):
 // a later resize keeps the centre and scale and would cut the edges of a frame fitted to the older window.
 function fitAll(){sizeMapWindow();if((S.localMode||clusterScope)&&S.fit){frameLocalNodes(1);return}fitBounds();cameraTo(1,S.fit.x,S.fit.y)}
 function world(clientX,clientY){const rect=svg.getBoundingClientRect(),v=svg.viewBox.baseVal;return {x:v.x+(clientX-rect.left)*v.width/rect.width,y:v.y+(clientY-rect.top)*v.height/rect.height}}
-function scaleAt(f,px,py){if(!S.cam)return;const z=cap(S.zoom*f,.45,Math.max(18,4.5*nativeZoom())),r=S.zoom/z;cameraTo(z,px+(S.cam.x-px)*r,py+(S.cam.y-py)*r);schedulePaint()}
+function scaleAt(f,px,py,draw){if(!S.cam)return;const z=cap(S.zoom*f,.45,Math.max(18,4.5*nativeZoom())),r=S.zoom/z;cameraTo(z,px+(S.cam.x-px)*r,py+(S.cam.y-py)*r,draw)}
 
 function intersection(a,b){return Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y))}
 const labelCanvas=document.createElement('canvas').getContext('2d');
@@ -2460,8 +2535,7 @@ function nodeShape(n,r,shape){
  return '<path class="nshape" d="M'+points.join('L')+'Z"';
 }
 function shapeOf(id){return resourceById[id]?resourceTypes[resourceById[id].kind].shape:papers[id]?'circle':groups.has(id)?'diamond':methodGroups.has(id)?'methodGroupBox':'hexagon'}
-function diagramNodes(){
- const scale=physicalScale();
+function diagramNodes(){ // without the sizes that follow the scale (syncNodeZoom)
  return scene.nodes.map(n=>{
   const id=n.id,g=groups.get(id),m=methodGroups.get(id),p=papers[id],t=topics.get(id),focus=id===S.sel,lab=scene.labelMap.get(id),r=nodeR(id),stat=p&&statusInfo[paperStatus(id)];
   const count=g?groupPaperCount(g):0;
@@ -2472,69 +2546,133 @@ function diagramNodes(){
   const categoryKey=t?'topic':p?paperStatus(id):'';
   const tier=p&&!resourceById[id]?D.paperTiers[id]:null;
   const ring=tierStatus['tier'+tier]?.index; // the first two tiers keep a ring under the year colours
-  const ringR=r+Math.min(18,1.8/scale),turn=2*Math.PI*ringR*scale,dash=turn/Math.max(6,Math.round(turn/4.6)); // whole dashes, at least six, in screen pixels
   const yearTierRing=S.paperColorMode==='year'&&ring<2?
-   '<circle class="yearTierRing" aria-hidden="true" pointer-events="none" data-tier="'+esc(tier)+'" cx="'+n.x+'" cy="'+n.y+'" r="'+ringR+'" fill="none" stroke="'+tierStatus['tier'+tier].stroke+'" stroke-width="1.55" '+(ring===1?'stroke-dasharray="'+.6*dash+' '+.4*dash+'" ':'')+'vector-effect="non-scaling-stroke"/>':'';
-  const categoryMark=r*scale>=6?nodeCategoryMark(categoryKey,n.x,n.y,r,lacksPdf(id)&&stat.ink):'';
-  const selectionRing=focus?'<circle cx="'+n.x+'" cy="'+n.y+'" class="selectionRing" r="'+(r+Math.max(4,2.8/scale))+'" fill="none" stroke="var(--graph-selection)" stroke-width="1.65" vector-effect="non-scaling-stroke"/>':'';
+   '<circle class="yearTierRing'+(ring===1?' dashed':'')+'" aria-hidden="true" pointer-events="none" data-tier="'+esc(tier)+'" cx="'+n.x+'" cy="'+n.y+'" fill="none" stroke="'+tierStatus['tier'+tier].stroke+'" stroke-width="1.55" vector-effect="non-scaling-stroke"/>':'';
+  const categoryMark=nodeCategoryMark(categoryKey,n.x,n.y,r,lacksPdf(id)&&stat.ink);
+  const selectionRing=focus?'<circle cx="'+n.x+'" cy="'+n.y+'" class="selectionRing" fill="none" stroke="var(--graph-selection)" stroke-width="1.65" vector-effect="non-scaling-stroke"/>':'';
   // The label comes first, so the halo behind its text never covers its own node's shape or rings.
   const label='<rect class="labelhit" x="'+lab.box.x+'" y="'+lab.box.y+'" width="'+lab.w+'" height="'+lab.h+'" fill="transparent"/><text class="nlabel"'+(lab.align==='end'?' text-anchor="end"':lab.align==='middle'?' text-anchor="middle"':'')+' fill="'+ink+'" font-size="'+lab.size+'" font-weight="'+lab.weight+'">'+spans+'</text>';
   return '<g class="node '+(focus?'active':'')+'"'+(facetOutsideId===id?' data-filter-exception="true"':'')+' data-id="'+esc(id)+'" data-node="'+esc(id)+'" data-kind="'+(t?'topic':m?'methodGroup':g?'approach':resourceById[id]?'resource':'paper')+'"'+meta+' role="button" tabindex="0" aria-label="'+esc(title+' · '+degreeText(nodeDegrees(id)))+'" aria-pressed="'+focus+'"><title>'+esc(title)+' · '+esc(degreeText(nodeDegrees(id)))+'</title>'+label+selectionRing+yearTierRing+
-   '<circle fill="transparent" cx="'+n.x+'" cy="'+n.y+'" r="'+Math.max(r+3,5.1/scale)+'"/>'+nodeShape(n,r,shapeOf(id))+' fill="'+fill+'"'+paleDisc(id,fill)+' stroke="'+stroke+'"/>'+categoryMark+'</g>';
+   '<circle class="nodeHit" fill="transparent" cx="'+n.x+'" cy="'+n.y+'"/>'+nodeShape(n,r,shapeOf(id))+' fill="'+fill+'"'+paleDisc(id,fill)+' stroke="'+stroke+'"/>'+categoryMark+'</g>';
  }).join('');
 }
+// What follows the scale at a node: its hit area, its rings, and its category mark, which shows from a radius of 6 px on.
+function syncNodeZoom(){
+ const scale=physicalScale();
+ for(const [id,el] of nodeEls){
+  const r=nodeR(id),part=name=>el.querySelector('.'+name),ring=part('yearTierRing'),mark=part('nodeCategoryMark');
+  part('nodeHit').setAttribute('r',Math.max(r+3,5.1/scale));
+  part('selectionRing')?.setAttribute('r',r+Math.max(4,2.8/scale));
+  if(mark)mark.style.display=r*scale>=6?'':'none';
+  if(!ring)continue;
+  const ringR=r+Math.min(18,1.8/scale),turn=2*Math.PI*ringR*scale,dash=turn/Math.max(6,Math.round(turn/4.6)); // whole dashes, at least six, in screen pixels
+  ring.setAttribute('r',ringR);
+  if(ring.classList.contains('dashed'))ring.setAttribute('stroke-dasharray',.6*dash+' '+.4*dash);
+ }
+}
 let pathEls=new Map(),nodeEls=new Map(),wireCache=new Map(),lastGeometry='';
-const mainWireHistory={clusters:new Map(),radial:new Map()};
+const radialWires=new Map(); // the routes of the radial map by its last few signatures
+// The cluster map's edges at a dragged node: edge id -> [places of its two ends, route]. The others keep their prepared routes.
+const draggedEdges=new Map();
 function wireGeometry(){
  const signature=scene.nodes.map(n=>{const lb=scene.labelMap.get(n.id);return n.id+'/'+n.x.toFixed(1)+'/'+n.y.toFixed(1)+'/'+[lb.box.x,lb.box.y,lb.box.w,lb.box.h].map(x=>x.toFixed(1)).join(',')}).join(',')+'#'+scene.edges.map(e=>e.id+'/'+e.t).join(',');
- if(signature===lastGeometry){scene.wires=scene.edges.map(e=>({e,route:wireCache.get(e.id)}));return false}
- if(mapLayoutMode==='clusters'&&!S.localMode){const baked=bakedWires();if(baked){wireCache=baked;scene.wires=scene.edges.map(e=>({e,route:wireCache.get(e.id)}));lastGeometry=signature;return true}}
- if(S.localMode&&S.localCompact){const r2=r2CompactWires();if(r2){wireCache=r2;scene.wires=scene.edges.map(e=>({e,route:wireCache.get(e.id)}));lastGeometry=signature;return true}}
- const modeRoutes=mainWireHistory[mapLayoutMode];
- if(!S.localMode&&modeRoutes.has(signature)){
-  wireCache=modeRoutes.get(signature);scene.wires=scene.edges.map(e=>({e,route:wireCache.get(e.id)}));lastGeometry=signature;return true;
- }
+ const settle=changed=>{scene.wires=scene.edges.map(e=>({e,route:wireCache.get(e.id)}));lastGeometry=signature;return changed};
+ if(signature===lastGeometry)return settle(false);
+ const prepared=mapLayoutMode==='clusters'&&!S.localMode?bakedWires():S.localMode&&S.localCompact?r2CompactWires():null;
+ if(prepared&&scene.edges.every(e=>prepared.has(e.id))){wireCache=prepared;return settle(true)}
+ if(!prepared&&!S.localMode&&radialWires.has(signature)){wireCache=radialWires.get(signature);return settle(true)}
  const obstacle=scene.nodes.map(n=>{const lb=scene.labelMap.get(n.id);return {id:n.id,x:n.x,y:n.y,r:nodeR(n.id),shape:shapeOf(n.id),box:lb.noObstacle?null:lb.box}}),byId=new Map(obstacle.map(n=>[n.id,n]));
- if(NetLayout.prepare)NetLayout.prepare(obstacle,scene.edges);
- wireCache=new Map();
- scene.wires=scene.edges.map(e=>{const route=NetLayout.route(byId.get(e.a),byId.get(e.b),obstacle,{id:e.id,radial:mapLayoutMode==="radial"&&!S.localMode&&scene.nodes.length>70});wireCache.set(e.id,route);return {e,route}});
- if(!S.localMode){
-  if(modeRoutes.size>=4)modeRoutes.delete(modeRoutes.keys().next().value);
-  modeRoutes.set(signature,wireCache);
+ if(!prepared)NetLayout.prepare(obstacle,scene.edges);
+ const find=e=>NetLayout.route(byId.get(e.a),byId.get(e.b),obstacle,{id:e.id,radial:!S.localMode&&scene.nodes.length>70});
+ const dragged=e=>{
+  const a=byId.get(e.a),b=byId.get(e.b),places=[a.x,a.y,b.x,b.y].join(),known=draggedEdges.get(e.id);
+  if(known?.[0]===places)return known[1];
+  const route=find(e);draggedEdges.set(e.id,[places,route]);return route;
+ };
+ wireCache=new Map(scene.edges.map(e=>[e.id,prepared?prepared.get(e.id)||dragged(e):find(e)]));
+ if(!prepared&&!S.localMode){
+  if(radialWires.size>=4)radialWires.delete(radialWires.keys().next().value);
+  radialWires.set(signature,wireCache);
  }
- lastGeometry=signature;return true;
+ return settle(true);
 }
-function drawPaths(){
- $('#paths').innerHTML=scene.wires.map(({e,route})=>'<path class="netedge" data-id="'+esc(e.id)+'" data-from="'+esc(e.a)+'" data-to="'+esc(e.b)+'" data-rel="'+e.t+'" d="'+route.d+'" fill="none" stroke="'+kind[e.t].c+'"'+(kind[e.t].d?' stroke-dasharray="'+kind[e.t].d+'"':'')+marker(e.t)+'/>').join('');
+let wiresDrawn=0; // how often the wires changed: the pictures of the edges (drawEdges) belong to one of these states
+// The browser gathers scattered shapes into one layer only when something already spans them, so each picture starts with an
+// invisible ground over all wires. Without it, every shape becomes a layer.
+let edgeGround='';
+function drawWires(){
+ wiresDrawn++;
+ let x0=0,y0=0,x1=1,y1=1;
+ for(const {route} of scene.wires)for(const [x,y] of route.points){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+ edgeGround='<rect x="'+(x0-400)+'" y="'+(y0-400)+'" width="'+(x1-x0+800)+'" height="'+(y1-y0+800)+'" fill-opacity=".001" pointer-events="none"/>';
  $('#wires').innerHTML=scene.wires.map(({e,route})=>'<path class="link-hit" data-edge="'+esc(e.id)+'" d="'+route.d+'" fill="none" stroke="transparent" stroke-width="11" pointer-events="stroke"/>').join('');
- pathEls=new Map(Array.from($('#paths').children).map(el=>[el.dataset.id,el]));
 }
-const EDGE_REST=.8; // resting edges a fifth quieter than their base (here and in the cluster map's weight strengths); a selection's emphasis and dimming keep their values
+// A picture of edges, each in its look [opacity, units, px] (edgeRest); an edge the Prüfstand filter does not match is dimmed in
+// every picture, also under a legend preview (class checkDim).
+function drawEdges(holder,wires,look){
+ holder.innerHTML=edgeGround+wires.map(({e,route})=>{
+  const [opacity,units,px]=look(e.t),fits=edgeChecks(e);
+  return '<path class="netedge'+(fits?'':' checkDim')+'" data-id="'+esc(e.id)+'" data-from="'+esc(e.a)+'" data-to="'+esc(e.b)+'" data-rel="'+e.t+'" d="'+route.d+'" fill="none" stroke="'+kind[e.t].c+'"'+(kind[e.t].d?' stroke-dasharray="'+kind[e.t].d+'"':'')+marker(e.t)+
+   ' style="opacity:'+(fits?opacity:.04)+';--edge-units:'+units+';--edge-px:'+px+'"/>';
+ }).join('');
+}
+function keepEdges(holder,look,...state){ // the picture of every edge, drawn anew only in another state of the page
+ const key=[wiresDrawn,mapLayoutMode,S.localMode,S.check,...state].join('|');
+ if(holder.drawnState===key)return false;
+ holder.drawnState=key;drawEdges(holder,scene.wires,look);return true;
+}
+const EDGE_REST=.8; // resting edges a fifth quieter than their base; a selection's emphasis and dimming keep their values
+// The many edges of the whole network rest quietly while the map is drawn small and gain strength with its scale, up to `near` at a
+// scale of 1, so the fitted view of a small network shows them clearly. An edge is `units` of the map wide and never thinner than `px` on the screen. The zoom reaches both through two
+// properties of the edges (`--edge-near`, `--map-px`: map units per pixel), so a camera change touches no edge by itself.
+const edgeRest=(far,near)=>'calc('+far.toFixed(3)+' + '+(near-far).toFixed(3)+'*var(--edge-near,0))';
+function syncEdgeZoom(){
+ const scale=physicalScale();
+ for(const {style} of [$('#paths'),$('#quietPaths'),$('#litPaths')]){style.setProperty('--edge-near',Math.min(1,scale).toFixed(2));style.setProperty('--map-px',(1/scale).toFixed(3))}
+}
+const edgeBase=t=>t==='task'?.75:t==='belongs'?.41:t==='cites'?.24:t==='extends'||t==='compares'?.32:.5;
+const edgeSize=t=>t==='belongs'||t==='cites'?[1.3,.5]:[2,.6];
+function restingEdge(t){ // on the whole topic-cluster map an edge takes its type weight
+ if(S.localMode)return [EDGE_REST*edgeBase(t),...edgeSize(t)];
+ if(mapLayoutMode==='radial')return [edgeRest(['cites','compares','extends'].includes(t)?.06:t==='task'?.3:.17,EDGE_REST*edgeBase(t)),...edgeSize(t)];
+ const weight=U.weights[t]||1;
+ return weight>=3?[edgeRest(.18,.48),2.2,1.1]:weight>=2?[edgeRest(.11,.24),1.6,.6]:[edgeRest(.035,.08),1,.35];
+}
 function highlight(){
- const chosen=S.hover||S.sel,edgeFocus=S.hoverEdge||S.edge,direct=scene.edges.find(e=>e.id===edgeFocus),near=new Set(),lit=new Set();
+ if(cameraRest)applyCamera();
+ const chosen=S.hover||S.sel,edgeFocus=S.hoverEdge||S.edge,direct=scene.edges.find(e=>e.id===edgeFocus),near=[],place=litPlace(),lit=new Set(place?.members);
  if(chosen)lit.add(chosen);
 
- for(const e of scene.edges)if(e.id===edgeFocus||(!edgeFocus&&chosen&&(e.a===chosen||e.b===chosen))){near.add(e.id);lit.add(e.a);lit.add(e.b)}
- const active=Boolean(direct||chosen),scale=physicalScale(),small=scale<.48;
- for(const w of scene.wires){const el=pathEls.get(w.e.id),t=w.e.t,strong=near.has(w.e.id);if(!el)continue;
-  const quietLiterature=mapLayoutMode==='radial'&&!S.localMode&&['cites','compares','extends'].includes(t);
-  const base=quietLiterature?.065:t==='task'?.75:t==='belongs'?.41:t==='cites'?.24:t==='extends'||t==='compares'?.32:.5;
-  el.style.opacity=active?(strong?1:S.localMode&&!edgeFocus?Math.max(.28,base):.075):EDGE_REST*base;
-  el.setAttribute('stroke-width',strong?Math.max(2.8,1.6/scale):t==='belongs'||t==='cites'?(small?1.8:1.3):2.0);
+ for(const w of scene.wires){const {e}=w;if(place?lit.has(e.a)&&lit.has(e.b):e.id===edgeFocus||(!edgeFocus&&chosen&&(e.a===chosen||e.b===chosen))){near.push(w);lit.add(e.a);lit.add(e.b)}}
+ const active=Boolean(direct||chosen||place),focused=active&&!legendPeek,halo=r2Halo(); // a legend preview stands on the resting picture
+ if(focused){
+  const neighbours=S.localMode&&!edgeFocus;
+  keepEdges($('#quietPaths'),t=>[neighbours?Math.max(.28,edgeBase(t)):.075,...edgeSize(t)],neighbours);
+ }else if(keepEdges($('#paths'),restingEdge))pathEls=new Map([...$('#paths').querySelectorAll('.netedge')].map(el=>[el.dataset.id,el]));
+ if(focused&&S.localMode){ // here the quiet edges are strong enough to show in the gaps of a lit dashed one
+  const own=new Set(near.map(({e})=>e.id));
+  for(const el of $('#quietPaths').querySelectorAll('.netedge'))el.style.display=own.has(el.dataset.id)?'none':'';
  }
- for(const n of scene.nodes){const el=nodeEls.get(n.id);if(!el)continue;el.style.opacity=active&&!lit.has(n.id)&&(!S.localMode||edgeFocus)?.60:1;
+ drawEdges($('#litPaths'),focused?near.filter(({e})=>edgeChecks(e)):[],()=>[1,2.8,1.6]);
+ mapLayer.classList.toggle('focused',focused);mapLayer.classList.toggle('placed',Boolean(place));svg.classList.toggle('r2halo',halo);svg.dataset.check=S.check;
+ for(const [id,el] of nodeEls){
+  const fails=!nodeChecks(id),dim=!fails&&active&&!lit.has(id)&&(!S.localMode||Boolean(edgeFocus)),opacity=fails?'0.16':dim&&!halo?(place?'0.2':'0.6'):'';
+  el.classList.toggle('checkDim',fails);el.classList.toggle('r2dim',dim&&halo);el.classList.toggle('further',Boolean(place?.further.has(id)));
+  if(el.style.opacity!==opacity)el.style.opacity=opacity;
  }
- const note=direct?sentence(direct):chosen?longName(chosen):'';
- const go=Boolean((S.sel||S.edge)&&(!S.hover||S.hover===S.sel)&&(!S.hoverEdge||S.hoverEdge===S.edge));
+ r2Labels();
+ const named=shownPlace(),note=direct?sentence(direct):chosen?longName(chosen):named?named.label+' · '+placeCount(named):'';
+ const go=Boolean(named||(S.sel||S.edge)&&(!S.hover||S.hover===S.sel)&&(!S.hoverEdge||S.hoverEdge===S.edge));
  $('#readout').innerHTML=esc(note)+(chosen&&chosen===facetOutsideId&&!direct?' · ausserhalb der Filter':'')+(chosen&&!direct?nodeDegreeMarkup(chosen):'')+(go?' <button class="jumpDetail" data-show-detail>Details</button>':'');showLegendEmphasis();
- if(mapLayoutMode==='clusters'||(S.localMode&&S.localCompact))drawClusterRegions(); // the regions lit for the selection
+ if(mapLayoutMode==='clusters'||(S.localMode&&S.localCompact)||radialLit!==place?.key)drawClusterRegions(); // the regions lit for the selection or the chosen place
 }
 function paintNetwork(){
  if($('#panel').classList.contains('archActive')){legendOnly();renderArchitecture();return}
  if(typeof edgeTooltip!=='undefined'&&tipEdge)cancelEdgeTip();
- makeScene();if(!S.fit)fitAll();scene.labelMap=labelPositions(scene.nodes);const changed=wireGeometry();if(changed)drawPaths();if(S.localCompact&&typeof showNeighborEllipse==='function')showNeighborEllipse(S.localAnchor,localPositions);
+ makeScene();if(!S.fit)fitAll();scene.labelMap=labelPositions(scene.nodes);if(wireGeometry())drawWires();if(S.localCompact&&typeof showNeighborEllipse==='function')showNeighborEllipse(S.localAnchor,localPositions);
  $('#nodes').innerHTML=diagramNodes();
- for(const span of $('#nodes').querySelectorAll('tspan[data-budget]'))if(span.getComputedTextLength()>Number(span.dataset.budget)){span.setAttribute('textLength',span.dataset.budget);span.setAttribute('lengthAdjust','spacingAndGlyphs')}
+ const tooLong=[...$('#nodes').querySelectorAll('tspan[data-budget]')].filter(span=>span.getComputedTextLength()>Number(span.dataset.budget)); // all lengths first: a change in between lays the text out again
+ for(const span of tooLong){span.setAttribute('textLength',span.dataset.budget);span.setAttribute('lengthAdjust','spacingAndGlyphs')}
  nodeEls=new Map(Array.from($('#nodes').children).map(el=>[el.dataset.id,el]));applyCamera();legendOnly();highlight();
  const matchedNodes=facetOutsideId?scene.nodes.filter(n=>n.id!==facetOutsideId):scene.nodes;
  const nt=matchedNodes.filter(n=>topics.has(n.id)).length;
@@ -2545,7 +2683,6 @@ function paintNetwork(){
  const used=[topics.size,methodGroups.size,groups.size,1,D.resources.length,1]; // a kind the project does not use is not named
  $('#count').textContent=totals.filter((_,i)=>used[i]).map(([n,one,many])=>n+' '+(n===1?one:many)).join(' · ');
 }
-function schedulePaint(){if(paintRaf)return;paintRaf=requestAnimationFrame(()=>{paintRaf=0;paintNetwork()})}
 
 const legendNodeKinds=['topic','methodGroup','approach',...periodKeys,...tierKeys,...activeResourceKinds];
 const legendNodeText={topic:'Leitfragen',methodGroup:'Methodengruppen',approach:'Bausteine',...Object.fromEntries(activePeriods.map(p=>[p.key,p.label])),...Object.fromEntries(tierKeys.map(k=>[k,tierStatus[k].text])),...Object.fromEntries(Object.entries(resourceTypes).map(([k,r])=>[k,r.plural]))};
@@ -2610,8 +2747,9 @@ function legendKindOf(id){
  return papers[id]?paperStatus(id):topics.has(id)?'topic':methodGroups.has(id)?'methodGroup':'approach';
 }
 function peekExtra(peek){
- if(!peek)return false;
- return !(peek.dim==='node'?S.nodeKinds:S.types).has(peek.key);
+ if(!peek||peek.dim==='signal')return false;
+ const shown=peek.dim==='node'?S.nodeKinds:peek.dim==='role'?archPaperRoles:$('#panel').classList.contains('archActive')?archEdgeSelection:S.types;
+ return !shown.has(peek.key);
 }
 let compactBeforePeek=null;
 function preserveCompactForPeek(){
@@ -2658,12 +2796,12 @@ function clearLegendEmphasis(){
   el.classList.remove('legendHit');
   if(el.classList.contains('netedge'))for(const p of ['stroke','stroke-dasharray','marker-end','stroke-width'])el.style.removeProperty(p);
  }
- legendPreviewMarks=[];svg.removeAttribute('data-legend-preview');
+ legendPreviewMarks=[];mapLayer.removeAttribute('data-legend-preview');
 }
 function showLegendEmphasis(){
  clearLegendEmphasis();
  const peek=legendPeek;if(!peek)return;
- svg.setAttribute('data-legend-preview',peek.dim+':'+peek.key);
+ mapLayer.setAttribute('data-legend-preview',peek.dim+':'+peek.key);
  const isNode=peek.dim==='node',hits=new Set();let edgeCount=0;
  if(isNode){
   for(const id of scene.ids)if(legendKindOf(id)===peek.key)hits.add(id);
@@ -2675,7 +2813,7 @@ function showLegendEmphasis(){
   const style=kind[peek.key];el.classList.add('legendHit');legendPreviewMarks.push(el);
   el.style.setProperty('stroke',style.c);el.style.setProperty('stroke-dasharray',style.d||'none');
   el.style.setProperty('marker-end',directional(peek.key)?'url(#tip-'+peek.key+')':'none');
-  el.style.setProperty('stroke-width',String(Math.max(2.35,1.6/physicalScale())));
+  el.style.setProperty('stroke-width','max(2.35px,1.6px*var(--map-px,1))');
   hits.add(e.a);hits.add(e.b);edgeCount++;
  }
  for(const id of hits){const el=nodeEls.get(id);if(el){el.classList.add('legendHit');legendPreviewMarks.push(el)}}
@@ -2685,12 +2823,18 @@ function showLegendEmphasis(){
  const note=hidden&&hits.size?' · Temporär eingeblendet':'';
  $('#readout').textContent='Vorschau · '+title+' · '+unit+note;
 }
+// What a legend entry previews: node types and relations on the map, in the architecture also the roles in a block and the signal families.
+function peekOf({dataset}){
+ return dataset.legendNode?{dim:'node',key:dataset.legendNode}:dataset.legendRel?{dim:'rel',key:dataset.legendRel}:
+  dataset.archRole?{dim:'role',key:dataset.archRole}:{dim:'signal',key:dataset.signalKey};
+}
 function setLegendPeek(button){
  clearTimeout(legendPreviewTimer);legendPreviewTimer=0;
- if(button===legendMuted||$('#panel').classList.contains('archActive'))button=null;
+ if(button===legendMuted)button=null;
  if(button&&paperModeOf(button.dataset.legendNode)&&paperModeOf(button.dataset.legendNode)!==S.paperColorMode)button=null;
- const next=button?{dim:button.hasAttribute('data-legend-node')?'node':'rel',key:button.dataset.legendNode||button.dataset.legendRel}:null;
+ const next=button?peekOf(button):null;
  if(legendPeek?.dim===next?.dim&&legendPeek?.key===next?.key)return;
+ if($('#panel').classList.contains('archActive')){legendPeek=next;showArchPeek();return}
  const needsPaint=peekExtra(legendPeek)||peekExtra(next);
  legendPeek=next;
  if(needsPaint){paintNetwork()}else{highlight()}
@@ -2698,8 +2842,7 @@ function setLegendPeek(button){
 function queueLegendPeek(button){
  clearTimeout(legendPreviewTimer);legendPreviewTimer=0;
  if(!button||button===legendMuted){setLegendPeek(null);return}
- const dim=button.hasAttribute('data-legend-node')?'node':'rel',key=button.dataset.legendNode||button.dataset.legendRel;
- if(peekExtra({dim,key})){
+ if(peekExtra(peekOf(button))){
   // Avoid repeatedly routing the full diagram when the pointer sweeps across hidden types.
   legendPreviewTimer=setTimeout(()=>{setLegendPeek(button)},95);
  }else setLegendPeek(button);
@@ -2708,15 +2851,15 @@ function activeLegendButton(){
  return legendPointerOn||legendFocusOn;
 }
 function initLegendPreview(){
- const keys=$('#mapKeys');
- const buttonFor=element=>$('#panel').classList.contains('archActive')?null:element?.closest?.('[data-legend-node],[data-legend-rel]')||null;
- const isInside=el=>el&&keys.contains(el);
- keys.addEventListener('pointerover',e=>{
+ const areas=[$('#mapKeys'),$('#archSignalFamilies')];
+ const buttonFor=element=>element?.closest?.('[data-legend-node],[data-legend-rel],.archActive [data-arch-role],[data-signal-key]')||null;
+ const isInside=el=>areas.some(area=>area.contains(el));
+ for(const keys of areas)keys.addEventListener('pointerover',e=>{
   if(e.pointerType==='touch')return;
   const b=buttonFor(e.target);if(!b||legendPointerOn===b)return;
   legendPointerOn=b;legendMuted=null;queueLegendPeek(activeLegendButton());
  });
- keys.addEventListener('pointerout',e=>{
+ for(const keys of areas)keys.addEventListener('pointerout',e=>{
   if(e.pointerType==='touch')return;
   const from=buttonFor(e.target),next=buttonFor(e.relatedTarget);
   if(!from||from===next)return;
@@ -2729,17 +2872,17 @@ function initLegendPreview(){
  },true);
  document.addEventListener('keydown',e=>{
   if(e.key==='Tab'||e.key.startsWith('Arrow')){legendKeyboard=true;legendPointerOn=null;legendMuted=null}
-  if(e.key==='Escape'&&keys.contains(document.activeElement)){
+  if(e.key==='Escape'&&isInside(document.activeElement)){
    const active=Boolean(legendPeek||legendPreviewTimer);legendMuted=buttonFor(document.activeElement);setLegendPeek(null);
    if(active){e.preventDefault();e.stopImmediatePropagation()}
   }
  },true);
- keys.addEventListener('focusin',e=>{
+ for(const keys of areas)keys.addEventListener('focusin',e=>{
   const button=buttonFor(e.target);
   if(!legendKeyboard||!button)return;
   legendFocusOn=button;legendMuted=null;queueLegendPeek(activeLegendButton());
  });
- keys.addEventListener('focusout',e=>{
+ for(const keys of areas)keys.addEventListener('focusout',e=>{
   if(legendMuted===buttonFor(e.target))legendMuted=null;
   legendFocusOn=null;queueLegendPeek(activeLegendButton());
  });
@@ -2946,7 +3089,7 @@ function updateMiniMap(){
   ctx.stroke();ctx.globalAlpha=1;
   for(const n of scene.nodes){ctx.fillStyle=miniColor(clusterInfo(n.id).color);ctx.fillRect(n.x*k+dx-.6,n.y*k+dy-.6,1.2,1.2)}
  }
- const {k,dx,dy}=miniTransform,view=svg.viewBox.baseVal,ctx=miniCanvas.getContext('2d');
+ const {k,dx,dy}=miniTransform,view=cameraView(),ctx=miniCanvas.getContext('2d');
  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(miniBackground,0,0);ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
  const x=Math.max(.8,view.x*k+dx),y=Math.max(.8,view.y*k+dy);
  const right=Math.min(w-.8,(view.x+view.width)*k+dx),bottom=Math.min(h-.8,(view.y+view.height)*k+dy);
@@ -2957,7 +3100,7 @@ function navigateMini(event){
  const r=miniCanvas.getBoundingClientRect(),m=miniTransform;
  const x=(event.clientX-r.left-m.dx)/m.k,y=(event.clientY-r.top-m.dy)/m.k;
  const newZoom=S.zoom<=1.02?nativeZoom()*.80:S.zoom;
- cameraTo(newZoom,x,y);lastReadingCenter={x,y};
+ cameraTo(newZoom,x,y,newZoom===S.zoom?moveCamera:applyCamera);lastReadingCenter={x,y};
 }
 miniMap.addEventListener('pointerdown',e=>{if(e.button!==0)return;miniActivePointer=e.pointerId;try{miniMap.setPointerCapture(e.pointerId)}catch(_){}navigateMini(e);e.preventDefault()});
 miniMap.addEventListener('pointermove',e=>{if(miniActivePointer===e.pointerId)navigateMini(e)});
@@ -2966,7 +3109,7 @@ miniMap.addEventListener('pointercancel',()=>{miniActivePointer=null});
 miniMap.addEventListener('keydown',e=>{
  if(e.key==='Enter'||e.key===' '){e.preventDefault();fitAll();paintNetwork();return}
  const delta={ArrowLeft:[-.6,0],ArrowRight:[.6,0],ArrowUp:[0,-.6],ArrowDown:[0,.6]}[e.key];
- if(delta&&S.cam){e.preventDefault();const v=svg.viewBox.baseVal;cameraTo(S.zoom,S.cam.x+delta[0]*v.width,S.cam.y+delta[1]*v.height)}
+ if(delta&&S.cam){e.preventDefault();const v=cameraView();cameraTo(S.zoom,S.cam.x+delta[0]*v.width,S.cam.y+delta[1]*v.height)}
 });
 
 const mapBar=document.getElementById('mapScroll'),mapBarInner=document.getElementById('mapScrollWidth');
@@ -2990,7 +3133,7 @@ mapBar.addEventListener('scroll',()=>{
  if(Math.abs(offset-scrollOffsetForCamera)<1||!S.cam)return;
  scrollOffsetForCamera=offset;
  const x=Number(mapBar.dataset.left)+(offset+mapBar.clientWidth/2)/physicalScale();
- S.cam={x,y:S.cam.y};applyCamera();
+ S.cam={x,y:S.cam.y};moveCamera();
 });
 let footerWidth=-1,footerSpace=0;
 function sizeMapWindow(){
@@ -3176,7 +3319,7 @@ function chooseTopic(id,center=true){
 
 function closeSearch(){guidePicker.close();$('#matches').innerHTML='';$('#search').value='';$('#tagDrop').open=false}
 function setHash(key,value){const next=key?'#'+key+'='+encodeURIComponent(value):location.pathname+location.search;try{history.replaceState(null,'',next)}catch(error){}}
-function clearSelection(retainLocal=false,keepFacetFocus=false){networkCarry=null;if(!keepFacetFocus){retainedFacetFocus=null;facetOutsideId=null}if(!retainLocal)exitLocalView();S.sel=S.hover=S.edge=S.hoverEdge=S.hintVariant=null;S.expanded.clear();S.activeGroups.clear();S.compare.clear();S.allProof=false}
+function clearSelection(retainLocal=false,keepFacetFocus=false){networkCarry=null;if(!keepFacetFocus){retainedFacetFocus=null;facetOutsideId=null}if(!retainLocal)exitLocalView();S.place=S.sel=S.hover=S.edge=S.hoverEdge=S.hintVariant=null;S.expanded.clear();S.activeGroups.clear();S.compare.clear();S.allProof=false}
 function showAround(id){if(S.localMode&&S.localCompact){frameLocalNodes(1);return}const q=coordinates.get(id);if(q&&S.fit)cameraTo(S.localMode?S.zoom:nativeZoom(),q.x,q.y)}
 function selectPaper(id,opts={}){
  if(!papers[id])return;const same=S.sel===id;clearSelection(!same||opts.force,same&&opts.force);
@@ -3243,6 +3386,7 @@ function clickItem(cmd,id,fromSearch=false){
  if(['archBlock','archChoice','archPaper'].includes(cmd)){openArchResult(cmd,id);return}
  if(cmd==='resource')cmd='paper';
  if(cmd==='topic'){chooseTopic(id);return}
+ if(cmd==='place'){showPlace(id);return}
  if(['paper','approach','idea'].includes(cmd))revealIfHidden(id);
  if(cmd==='paper'){selectPaper(id,{force:fromSearch,center:true});return}
  if(cmd==='approach'){selectApproach(id,{force:fromSearch,center:true});return}
@@ -3326,9 +3470,19 @@ function edgeAtPointer(ev){
  return {id:first.id,others};
 }
 let pendingEdgeTarget=null,restX=0,restY=0;
+// The names of themes and sub-themes take no pointer events, because their sheets lie under the nodes: their boxes on the screen are
+// read once per drawn state (null: anew), so a pointer move costs no layout.
+let nameBoxes=null;
+function nameAt({clientX:x,clientY:y}){ // the key of the place whose name lies there
+ if(S.localMode)return null;
+ nameBoxes??=[...mapLayer.querySelectorAll('[data-region]>text,[data-radial-title],[data-subregion-caption]')].map(el=>
+  ({key:el.dataset.subregionCaption||el.dataset.radialTitle||el.parentElement.dataset.region,box:el.getBoundingClientRect()}));
+ return nameBoxes.find(({box})=>x>=box.left&&x<=box.right&&y>=box.top&&y<=box.bottom)?.key||null;
+}
 function hoverAtPointer(e){
  if(S.pointer||e.pointerType==='touch')return;
- const node=e.target.closest('[data-node]'),wire=node?null:e.target.closest('[data-edge]');
+ const node=e.target.closest('[data-node]'),named=!node&&nameAt(e),wire=node||named?null:e.target.closest('[data-edge]');
+ visual.classList.toggle('overName',Boolean(named));
  if(node){
   const x=e.clientX,y=e.clientY,id=node.dataset.node;
   if(pendingEdgeTarget===node&&(tipTimer||S.hover===id)&&Math.hypot(x-restX,y-restY)<=5)return;
@@ -3418,14 +3572,31 @@ document.addEventListener('click',ev=>{const t=ev.target,find=t.closest('[data-f
  if(!t.closest('#tagDrop'))$('#tagDrop').open=false;
  if(find){clickItem(find.dataset.kind,find.dataset.find,true);return}if(call){clickItem(call.dataset.cmd,call.dataset.val);return}if(!t.closest('.searchWrap'))$('#matches').innerHTML='';
 });
+// While the selected node is dragged, its picture and its edges follow the pointer, the edges straight; the drop paints the map anew.
+let dragFrame=0;
+const holdsNode=d=>S.pointer===d&&d.map===coordinates&&d.id===S.sel&&nodeEls.has(d.id); // Escape or a new layout ends a drag
+function followDrag(id){
+ const at=coordinates.get(id),places=new Map(scene.nodes.map(n=>[n.id,n])),drawn=places.get(id),q=CSS.escape(id);
+ places.set(id,at);nodeEls.get(id).setAttribute('transform','translate('+(at.x-drawn.x)+' '+(at.y-drawn.y)+')');
+ for(const el of $('#litPaths').querySelectorAll('.netedge')){
+  const {from,to}=el.dataset,[a,b]=[from,to].map(k=>[places.get(k).x,places.get(k).y]);
+  el.setAttribute('d',bakedRoute({points:r2Trim([a,b],nodeR(from)+1,nodeR(to)+2)},false).d);
+ }
+ for(const el of $('#quietPaths').querySelectorAll('[data-from="'+q+'"],[data-to="'+q+'"]'))el.style.display='none';
+}
+function dropNode(d){
+ if(!d?.moved||!d.pos)return;
+ cancelAnimationFrame(dragFrame);dragFrame=0;lastGeometry='';paintNetwork();
+}
+// Dragging moves the map; only the selected node moves instead, so a node under the pointer is not carried off by accident.
 svg.addEventListener('pointerdown',e=>{
  if(e.button!==0)return;cancelEdgeTip();const n=e.target.closest('[data-node]'),edge=n?null:edgeAtPointer(e),id=n?n.getAttribute('data-node'):null;
- S.pointer={id,edge:edge?.id||null,startX:e.clientX,startY:e.clientY,world:world(e.clientX,e.clientY),pos:id?Object.assign({},coordinates.get(id)):null,cam:Object.assign({},S.cam),moved:false};
+ S.pointer={id,edge:edge?.id||null,startX:e.clientX,startY:e.clientY,world:world(e.clientX,e.clientY),pos:id&&id===S.sel?Object.assign({},coordinates.get(id)):null,cam:Object.assign({},S.cam),map:coordinates,moved:false};
  if(svg.setPointerCapture){try{svg.setPointerCapture(e.pointerId)}catch(err){}}
 });
 svg.addEventListener('pointerover',hoverAtPointer);
 svg.addEventListener('pointerleave',()=>{cancelEdgeTip();if(!S.pointer)highlightOn(null,null)});
-window.addEventListener('scroll',cancelEdgeTip,{passive:true,capture:true});
+window.addEventListener('scroll',()=>{cancelEdgeTip();nameBoxes=null},{passive:true,capture:true});
 svg.addEventListener('wheel',cancelEdgeTip,{passive:true});
 svg.addEventListener('pointermove',e=>{
  if(suppressHoverAt&&Math.hypot(e.clientX-suppressHoverAt.x,e.clientY-suppressHoverAt.y)>1){
@@ -3433,16 +3604,20 @@ svg.addEventListener('pointermove',e=>{
 
  }
  const d=S.pointer;if(!d){hoverAtPointer(e);return}const dx=e.clientX-d.startX,dy=e.clientY-d.startY;if(!d.moved&&Math.hypot(dx,dy)<4)return;
+ if(d.pos&&!holdsNode(d)){endGesture();return}
  d.moved=true;visual.classList.add('dragging');const rect=svg.getBoundingClientRect(),vr=svg.viewBox.baseVal;
  const wx=dx*vr.width/rect.width,wy=dy*vr.height/rect.height;
- if(d.id){coordinates.set(d.id,{x:d.pos.x+wx,y:d.pos.y+wy});schedulePaint()}
- else{S.cam={x:d.cam.x-wx,y:d.cam.y-wy};applyCamera()}
+ if(d.pos){coordinates.set(d.id,{x:d.pos.x+wx,y:d.pos.y+wy});if(!dragFrame)dragFrame=requestAnimationFrame(()=>{dragFrame=0;if(holdsNode(d))followDrag(d.id)})}
+ else{S.cam={x:d.cam.x-wx,y:d.cam.y-wy};moveCamera()}
 });
 svg.addEventListener('pointerup',e=>{const d=S.pointer;if(!d)return;S.pointer=null;visual.classList.remove('dragging');if(svg.hasPointerCapture&&svg.hasPointerCapture(e.pointerId))try{svg.releasePointerCapture(e.pointerId)}catch(err){}
- if(d.moved){if(!d.id)lastReadingCenter={x:S.cam.x,y:S.cam.y};return}if(d.id){onNode(d.id,e);return}if(d.edge)selectEdge(d.edge);else releaseToNetwork(e);
+ if(d.moved){if(d.pos)dropNode(d);else lastReadingCenter={x:S.cam.x,y:S.cam.y};return}if(d.id){onNode(d.id,e);return}
+ nameBoxes=null;const name=nameAt(e);
+ if(name)showPlace(name);else if(d.edge)selectEdge(d.edge);else releaseToNetwork(e);
 });
-svg.addEventListener('pointercancel',()=>{S.pointer=null;visual.classList.remove('dragging')});
-svg.addEventListener('wheel',e=>{if(!(e.ctrlKey||e.metaKey)||!e.deltaY)return;e.preventDefault();const a=world(e.clientX,e.clientY);scaleAt(e.deltaY>0?1/1.14:1.14,a.x,a.y)},{passive:false});
+function endGesture(){const d=S.pointer;S.pointer=null;visual.classList.remove('dragging');dropNode(d)}
+svg.addEventListener('pointercancel',endGesture);svg.addEventListener('lostpointercapture',endGesture);
+svg.addEventListener('wheel',e=>{if(!(e.ctrlKey||e.metaKey)||!e.deltaY)return;e.preventDefault();const a=world(e.clientX,e.clientY);scaleAt(e.deltaY>0?1/1.14:1.14,a.x,a.y,moveCamera)},{passive:false});
 svg.addEventListener('focusin',e=>{const n=e.target.closest('[data-node]');if(n)highlightOn(n.dataset.node,null)});
 svg.addEventListener('focusout',()=>highlightOn(null,null));
 svg.addEventListener('keydown',e=>{const n=e.target.closest('[data-node]');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onNode(n.dataset.node)}});
@@ -3569,21 +3744,22 @@ function radialLocations(nodes){
  }
  return out;
 }
-let radialBackgroundKey='';
+let radialBackgroundKey='',radialLit; // the drawn state, and the place lit in it
 function radialBackground(){
  const a=radialAtlas(),layer=$('#clusterBands'),scale=physicalScale(),R=a.radius,stretch=a.stretch;
  const visible=new Set(scene.ids.map(clusterOf)),overview=scale<.36&&!clusterScope&&!S.localMode;
+ radialLit=litPlace()?.key;
  const size=clusterNameSize(scale);
  const view=svg.viewBox.baseVal,wide=viewport().w>=740;
- const key=[R,Math.round(scale*1000),wide,Math.round(view.x*scale),Math.round(view.y*scale),Math.round(view.width*scale),Math.round(view.height*scale),[...visible].join('/')].join('|');
+ const key=[R,Math.round(scale*1000),wide,Math.round(view.x*scale),Math.round(view.y*scale),Math.round(view.width*scale),Math.round(view.height*scale),[...visible].join('/'),radialLit].join('|');
  if(key===radialBackgroundKey&&layer.getAttribute('data-radial')==='true')return;
- radialBackgroundKey=key;clusterDrawKey='';layer.setAttribute('data-radial','true');
+ nameBoxes=null;radialBackgroundKey=key;clusterDrawKey='';layer.setAttribute('data-radial','true');
  const xy=(r,ang)=>[stretch*r*Math.cos(ang),r*Math.sin(ang)];
  const sectors=a.sectors.filter(s=>visible.has(s.key)),out=[];
  const outer=R*1.147;
  for(const s of sectors){
   const b=xy(outer,s.start),e=xy(outer,s.end);
-  out.push('<path data-radial-sector="'+esc(s.key)+'" d="M0 0L'+b.join(' ')+'A'+outer*stretch+' '+outer+' 0 0 1 '+e.join(' ')+'Z" fill="'+s.color+'" fill-opacity=".048" stroke="'+s.color+'" stroke-opacity=".22" stroke-width=".8" vector-effect="non-scaling-stroke"/>');
+  out.push('<path data-radial-sector="'+esc(s.key)+'"'+(radialLit===s.key?' data-lit':'')+' d="M0 0L'+b.join(' ')+'A'+outer*stretch+' '+outer+' 0 0 1 '+e.join(' ')+'Z" fill="'+s.color+'" fill-opacity=".048" stroke="'+s.color+'" stroke-opacity=".22" stroke-width=".8" vector-effect="non-scaling-stroke"/>');
  }
  for(const [i,end] of a.bands.slice(1).map((range,i)=>[i,(range[0]+a.bands[i][1])/2])){ // the outer edge of band i
   out.push('<ellipse data-radial-ring="'+a.ringKinds[i]+'" cx="0" cy="0" rx="'+R*end*stretch+'" ry="'+R*end+'" fill="none" stroke="var(--graph-radial-ring)" stroke-opacity=".38" stroke-width=".65" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"/>');
@@ -3626,14 +3802,14 @@ function radialBackground(){
    `<module>-<index>`, sections `section<i>`; a `when` holds when its modules show and its choices are chosen
    (project_architecture). Project texts and the SVG labels stay as authored. */
 const ARCH=GRAPH.architecture;
-const archDoc=ARCH||{modules:{},core:[],requires:{},choice_requires:{},variants:{},sections:[],stages:[],manual_only:[],basis:{},project:{}};
+const archDoc=ARCH||{modules:{},core:[],requires:{},choice_requires:{},variants:{},sections:[],stages:[],basis:{},project:{}};
 const archModules=archDoc.modules,archVariants=archDoc.variants,archSections=archDoc.sections;
-const archStageConfig={core:archDoc.core,requires:archDoc.requires,stages:archDoc.stages,manual_only:archDoc.manual_only,
+const archStageConfig={core:archDoc.core,requires:archDoc.requires,stages:archDoc.stages,
  groups:archSections.map(s=>({title:s.menu||s.title,ids:s.modules}))};
-const archDetailCopy={base:archDoc.base?.copy,...archDoc.manual_copy,...Object.fromEntries(archDoc.stages.map(s=>[s.id,s.copy]))};
+const archDetailCopy={base:archDoc.base?.copy,all:archDoc.overall?.copy,...Object.fromEntries(archDoc.stages.map(s=>[s.id,s.copy]))};
 const archRoot=$('#architectureView');
 let architectureBlock=null,openPublication=null,retainedArchPaper=null;
-let archPaperFilters={year:new Set(periodKeys),tier:new Set(tierKeys.filter(k=>tierStatus[k].core||k==='tier'))};
+let archPaperFilters={year:new Set(periodKeys),tier:new Set(tierKeys)};
 let networkFilters=null;
 function readPaperFilters(){
  const modes={year:new Set(savedPaperSelections.year),tier:new Set(savedPaperSelections.tier)};
@@ -3656,7 +3832,7 @@ const archStageIds=Object.keys(archModules);
 const archStageChoices=Object.entries(archVariants).flatMap(([key,vs])=>vs.map((v,i)=>key+'-'+i));
 const archStagePresets=[...archStageConfig.stages,{
  id:'all',label:'Gesamtansicht',ids:archStageIds,visible_choices:archStageChoices,
- added:archStageConfig.manual_only.slice(),added_choices:[],description:archDoc.all_description
+ added:[],added_choices:[],description:archDoc.overall?.description
 }];
 const archStageState={base:'all',modules:new Set(archStageIds),choices:new Set(archStageChoices)};
 
@@ -3759,7 +3935,7 @@ function measureFixedArchHeader(){
  header.style.minHeight=Math.ceil(header.getBoundingClientRect().height)+'px';
 }
 
-const archSignalsByScope=Object.fromEntries(archStageConfig.manual_only.map(id=>[id,id]));
+const archSignalsByScope={};
 for(const stage of archStageConfig.stages){
  for(const key of [...stage.added,...stage.added_choices])archSignalsByScope[key]=stage.id;
 }
@@ -3824,11 +4000,11 @@ function renderArchStageSummary(preset,matching){
  root.dataset.base=preset.id;
  const title=document.getElementById('archStageDetailsTitle'),content=document.getElementById('archStageDetailsBody');
  const baseName=all?'Gesamtansicht':preset.id+' · '+preset.label;
- title.textContent=matching?baseName:'Eigene Auswahl · Basis '+baseName;title.hidden=false;
+ title.textContent=matching?baseName:'Eigene Auswahl · Basis '+baseName;
  let overview=document.getElementById('builtDiagram');
  if(!overview){
-  overview=document.createElement('div');overview.id='builtDiagram';root.insertBefore(overview,title);
-  overview.innerHTML='<h2>Architektur im Aufbau</h2><div class="builtScroll"></div>';overview.lastElementChild.innerHTML=ARCH.lanes.svg;
+  overview=document.createElement('div');overview.id='builtDiagram';root.prepend(overview);
+  overview.innerHTML='<h2><button type="button" class="partToggle" data-arch-part="lanes" aria-expanded="true">Architektur im Aufbau</button></h2><div class="builtScroll"></div>';overview.lastElementChild.innerHTML=ARCH.lanes.svg;
  }
  for(const [id,texts] of Object.entries(ARCH.lanes.titles)){
   const label=archPick(texts,'text'),text=overview.querySelector('.node[data-parts="'+id+'"] text');
@@ -3841,12 +4017,8 @@ function renderArchStageSummary(preset,matching){
   part.classList.toggle('fresh',matching&&ids.some(id=>(preset.added||[]).includes(id)||(ids.length===1&&(preset.added_choices||[]).some(v=>v.split('-')[0]===id))));
  }
  for(const c of overview.querySelectorAll('.cluster'))c.classList.toggle('ghost',!c.dataset.members.split(' ').some(archStageHas));
- if(matching&&!all){
-  content.innerHTML=archDetailRow(preset.id,preset);
-  return;
- }
  if(matching){
-  content.innerHTML=archStageConfig.manual_only.map(id=>archDetailRow(id)).join('');title.hidden=!content.innerHTML; // no heading over nothing
+  content.innerHTML=archDetailRow(preset.id,preset);
   return;
  }
  const refsByFlow=new Map();
@@ -3860,12 +4032,11 @@ function renderArchStageSummary(preset,matching){
   // An edited preset may remove the selected experiment entirely. The mechanical
   // base remains available and supplies a true path for such subtractive edits.
   const refs=archDetailStageScopes(preset).filter(scope=>scope.includes('-')?archStageChoiceHas(scope):archStageHas(scope));
-  if(!all&&refs.length&&refs.some(archDetailActiveFlow)&&!(preset.added||[]).some(scope=>!archStageHas(scope))){
+  if(refs.length&&refs.some(archDetailActiveFlow)&&!(preset.added||[]).some(scope=>!archStageHas(scope))){
    const usable=refs.map(archDetailActiveFlow).filter(Boolean);
    const id=usable.includes(preset.id)?preset.id:usable[0];
    refsByFlow.set(id,refs);
   }
-  else if(all&&refs.some(ref=>archStageConfig.manual_only.includes(ref)))for(const ref of refs.filter(r=>archStageConfig.manual_only.includes(r)))refsByFlow.set(ref,[ref]);
   else refsByFlow.set('base',archDoc.base.scopes.filter(archStageHas));
  }
  const rows=[...refsByFlow.keys()].map(id=>archDetailRow(id));
@@ -3940,7 +4111,19 @@ function selectArchStage(id){
  archStageState.choices=new Set(archStageChoices.filter(c=>!archStageHas(c.split('-')[0])||preset.visible_choices.includes(c)));
  applyArchStageChange();
 }
+// Each part of the tab folds at its heading and stays as the reader left it, whatever the stage: the diagram with its papers and
+// legend (`map`), the lane diagram (`lanes`), the stage's figure and text (`stage`) and the card below (`card`).
+function initArchParts(){
+ document.addEventListener('click',e=>{
+  const button=e.target.closest?.('[data-arch-part]');if(!button)return;
+  const open=button.getAttribute('aria-expanded')!=='true';
+  button.setAttribute('aria-expanded',String(open));
+  document.querySelector('main').classList.toggle('folded-'+button.dataset.archPart,!open);
+  if(button.dataset.archPart==='map'&&open){sizeMapWindow();renderArchitecture()}
+ });
+}
 function initArchStageControls(){
+ initArchParts();
  const panel=document.getElementById('archStageControls'),picker=document.getElementById('archStageSelect');
  picker.innerHTML=archStagePresets.map(p=>'<option value="'+esc(p.id)+'">'+esc(archStagePresetLabel(p))+'</option>').join('')+
   '<option value="custom" disabled hidden>Eigene Auswahl</option>';
@@ -3950,7 +4133,7 @@ function initArchStageControls(){
   const span=document.createElement('span');span.textContent=label;sizer.append(span);
  }
  picker.parentElement.append(sizer);
- $('#archSignalFamilies').insertAdjacentHTML('beforeend',Object.entries(ARCH.signals).map(([family,signal])=>'<span><svg class="archSignalLineSample" viewBox="0 0 28 12" aria-hidden="true" focusable="false"><path d="M1 6H21" fill="none" stroke="var(--arch-signal-'+family+')" stroke-width="2"/><path d="M20 2L27 6l-7 4Z" fill="var(--arch-signal-'+family+')"/></svg>'+esc(signal.name)+'</span>').join(''));
+ $('#archSignalFamilies').insertAdjacentHTML('beforeend',Object.entries(ARCH.signals).map(([family,signal])=>'<span data-signal-key="'+family+'" tabindex="0" title="Zeigen hebt die Pfade hervor">'+archGlyph(family,'style="color:var(--arch-signal-'+family+')"')+esc(signal.name)+'</span>').join(''));
  const groups=document.getElementById('archModuleGroups');
  groups.innerHTML=archStageConfig.groups.map((group,i)=>{
   const opt=archStageGroupOptions(group),title=esc(group.title);
@@ -4008,7 +4191,7 @@ function initArchStageControls(){
 
 const architectureSections=Object.fromEntries(archSections.map((_,i)=>['section'+i,true]));
 const archRoleNames={core:'Umsetzungsvorlagen',other:'Weitere Literatur'};
-const archPaperRoles=new Set(Object.keys(archRoleNames));
+const archPaperRoles=new Set(['core']); // the further literature of a block waits behind its legend entry
 let shownCore=new Map();
 let networkCarry=null,archCarryNode=null;
 
@@ -4068,9 +4251,7 @@ function basisForScope(key,choice){
  const keys=architectureSections[key]?archSections[Number(key.slice(7))].modules.filter(archStageHas):[key];
  for(const block of keys){
   const allowed=new Set(scopedBlock(block,choice).papers);
-  const visible=stageScopesForBlock(block);
-  const changed=visible.length!==(archVariants[block]||[]).length;
-  const scopes=choice?[choice]:changed?[block,...visible]:[block];
+  const scopes=choice?[choice]:[block,...stageScopesForBlock(block)]; // with the templates of the variants shown
   for(const scope of scopes)for(const [id,reason] of Object.entries(archDoc.basis[scope]||{})){
    if(!allowed.has(id))continue;
    const reasons=basis.get(id)||[],description=keys.length>1?archSemanticLabel(block)+' · '+reason:reason;
@@ -4234,13 +4415,17 @@ function architectureDiagram(){
  archFrame.splice(0,4,...template.frame);
  stageDiagramParts=template.sections.map(fixedArchSection);
  const wires=fixedArchWires(template);
- const groups=stageDiagramParts.filter(Boolean).map(g=>'<g transform="translate('+g.x+' '+g.y+')" data-section="'+g.i+'" class="systemGroup '+(g.optional?'extra':'')+'"><g data-block="section'+g.i+'" role="button" tabindex="0" aria-label="'+esc(g.title+' · Literatur anzeigen')+'" aria-controls="archBoard"><rect class="systemBox" pointer-events="none" width="'+g.w+'" height="'+g.h+'" rx="9"/><text class="systemTitle" x="12" y="22"'+archTitleStyle(g.title,g.w-42)+'>'+esc(g.title)+'</text></g>'+stageInnerArrows(g)+g.items.map(diagramBlock).join('')+g.variants.map(fixedArchChoice).join('')+'</g>').join('');
+ const groups=stageDiagramParts.filter(Boolean).map(g=>'<g transform="translate('+g.x+' '+g.y+')" data-section="'+g.i+'" class="systemGroup '+(g.optional?'extra':'')+'"><g data-block="section'+g.i+'" role="button" tabindex="0" aria-label="'+esc(g.title+' · Literatur anzeigen')+'" aria-controls="archBoard"><rect class="systemBox" pointer-events="none" width="'+g.w+'" height="'+g.h+'" rx="9"/><text class="systemTitle" x="12" y="22"'+archTitleStyle(g.title,g.w-24-(ARCH_GLYPH+3)*archSections[g.i].signals.length)+'>'+esc(g.title)+'</text></g>'+stageInnerArrows(g)+g.items.map(diagramBlock).join('')+g.variants.map(fixedArchChoice).join('')+'</g>').join('');
  const empty=groups?'':'<text class="flowLabel" x="'+archFrame[2]/2+'" y="'+archFrame[3]/2+'">Keine Architekturbausteine eingeblendet.</text>';
  return '<svg class="archCanvas" data-surface="map" data-bounds="'+archFrame.join(' ')+'" viewBox="'+archFrame.join(' ')+'" tabindex="0" role="group" aria-label="Zusammenarbeit der Architekturbausteine"><defs>'+marker+'</defs>'+wires+groups+empty+'</svg>';
 }
 
-function architectureMatches(id){
- return !!originalWorks[id]&&paperFits(id)&&S.nodeKinds.has(paperStatus(id));
+function architectureMatches(id,peek=null){ // with the node type a legend entry previews
+ return !!originalWorks[id]&&paperFits(id)&&(S.nodeKinds.has(paperStatus(id))||peek?.dim==='node'&&peek.key===paperStatus(id));
+}
+function archRoleShown(id,peek=null){
+ const role=shownCore.has(id)?'core':'other';
+ return archPaperRoles.has(role)||peek?.dim==='role'&&peek.key===role;
 }
 
 const archMeasure=document.createElement('canvas').getContext('2d');
@@ -4411,12 +4596,13 @@ function drawEdgePapers(svg,anchor,ids,edges){
 }
 
 let archEvidence=new Map();
-function paperRelations(ids){
- const active=new Set(ids),edges=[];
+function paperRelations(ids){ // of the types switched on, with the one previewed by its legend entry
+ const active=new Set(ids),edges=[],peeked=new Set(legendPeek?.dim==='rel'?[legendPeek.key]:[]);
+ if(!active.size||!archEdgeSelection.size&&!peeked.size)return edges;
  for(const pair of literaturePairs.values()){
   const base=pair.base||pair.transfers[0];
   if(!active.has(base.a)||!active.has(base.b))continue;
-  const e=visiblePaperRelation(pair,archEdgeSelection);if(e)edges.push(e);
+  const e=visiblePaperRelation(pair,peeked)||visiblePaperRelation(pair,archEdgeSelection);if(e)edges.push(e);
  }
  return edges;
 }
@@ -4438,8 +4624,8 @@ function drawPaperRelations(nodes,edges){
   return '<g class="archRelation" tabindex="0" role="button" data-relation="'+esc(e.id)+'" aria-label="'+esc(title)+'"><title>'+esc(title)+'</title><path class="archRelationStroke" d="'+path+'" stroke="'+kind[e.t].c+'" '+(kind[e.t].d?'stroke-dasharray="'+kind[e.t].d+'" ':'')+'marker-end="url(#arch-'+e.t+')"/><path class="archRelationHit" d="'+path+'"/></g>';
  }).join('');
 }
-function updateArchInfo(){
- updateDetail();
+function updateArchInfo(){updateDetail();markArchChoice()}
+function markArchChoice(){
  for(const el of archRoot.querySelectorAll('[data-arch-paper]'))el.setAttribute('aria-pressed',String(el.dataset.archPaper===openPublication));
  for(const el of archRoot.querySelectorAll('[data-relation]')){
   const e=archEvidence.get(el.dataset.relation);
@@ -4462,11 +4648,10 @@ function markStageAdditions(scene){
  if(!stage)return;
  const modules=new Set(stage.added||[]);
  const variants=new Set((stage.added_choices||[]).filter(id=>!modules.has(id.split('-')[0])));
- const last=archStageConfig.stages.at(-1).id;
  for(const item of scene.querySelectorAll('.component[data-block],.variant[data-choice]')){
   if(!modules.has(item.dataset.block)&&!variants.has(item.dataset.choice))continue;
   item.setAttribute('data-stage-added','');
-  item.setAttribute('aria-description',stage.id==='all'?'Zusätzlich gegenüber '+last:'Neu in '+stage.id);
+  item.setAttribute('aria-description','Neu in '+stage.id);
   const width=item.querySelector('rect').width.baseVal.value;
   const x=Math.max(1,width-28);
   item.insertAdjacentHTML('beforeend','<g class="stageNewBadge" transform="translate('+x+' -4)" aria-hidden="true" pointer-events="none"><rect width="24" height="10" rx="3"/><text x="12" y="7.6">NEU</text></g>');
@@ -4485,8 +4670,13 @@ function markStageAdditions(scene){
  }
 }
 
-// The signal family and kind of a route or inner arrow by its modules `<source>-<target>`.
+// The symbol of a signal family, in a section's head and in the legend.
+function archGlyph(family,attributes){
+ return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" '+attributes+'>'+ARCH.signals[family].glyph+'</svg>';
+}
+// The signal family of a route or inner arrow by its modules `<source>-<target>`.
 const archSignalOf=new Map([...(archDoc.routes||[]).map(r=>[r.source+'-'+r.target,r]),...archSections.flatMap(s=>(s.arrows||[]).map(a=>[a.from+'-'+a.to,a]))]);
+const ARCH_GLYPH=13; // size of a signal family's symbol in a section's head
 function paintArchitectureSignals(svg){
  const ns='http://www.w3.org/2000/svg',defs=svg.querySelector('defs');
  const markers=document.createElementNS(ns,'g');
@@ -4494,28 +4684,21 @@ function paintArchitectureSignals(svg){
  defs.append(...markers.children);
  for(const path of svg.querySelectorAll('path.flowLine,path.innerArrow')){
   const from=path.dataset.sourceModule||path.dataset.flowFrom,to=path.dataset.targetModule||path.dataset.flowTo;
-  const signal=archSignalOf.get(from+'-'+to),family=signal?.signal;
+  const family=archSignalOf.get(from+'-'+to)?.signal;
   if(!family)continue;
-  const control=Boolean(signal.control);
-  path.dataset.signalFamily=family;path.dataset.signalKind=control?'control':'data';
+  path.dataset.signalFamily=family;
   path.setAttribute('marker-end','url(#archSignalHead-'+family+')');
   let title=path.querySelector('title');
   const original=path.getAttribute('aria-label')||title?.textContent||from+' → '+to;
-  const label=original+' · '+ARCH.signals[family].name+' · '+(control?'Steuersignal':'Datenpfad');
+  const label=original+' · '+ARCH.signals[family].name;
   if(!title){title=document.createElementNS(ns,'title');path.prepend(title);}
   title.textContent=label;path.setAttribute('aria-label',label);path.setAttribute('role','img');
  }
- for(const [i,section] of archSections.entries()){
-  const family=section.signal,glyphs=ARCH.signals[family]?.glyph;
+ for(const [i,section] of archSections.entries())for(const [place,family] of section.signals.entries()){
   const header=svg.querySelector('[data-block="section'+i+'"]'),rect=header?.querySelector('.systemBox');
-  if(!glyphs||!rect)continue;
-  const glyph=document.createElementNS(ns,'svg'),size=13;
-  glyph.setAttribute('x',Number(rect.getAttribute('width'))-size-6);glyph.setAttribute('y','10');
-  glyph.setAttribute('width',size);glyph.setAttribute('height',size);glyph.setAttribute('viewBox','0 0 16 16');
-  glyph.setAttribute('class','archGroupSignal');glyph.dataset.signalFamily=family;
-  glyph.setAttribute('fill','none');glyph.setAttribute('stroke','currentColor');glyph.setAttribute('stroke-width','1.8');
-  glyph.setAttribute('stroke-linecap','round');glyph.setAttribute('stroke-linejoin','round');
-  glyph.setAttribute('aria-hidden','true');glyph.innerHTML=glyphs;header.append(glyph);
+  if(!rect)continue;
+  const size=ARCH_GLYPH,x=Number(rect.getAttribute('width'))-6-(section.signals.length-place)*(size+3)+3;
+  header.insertAdjacentHTML('beforeend',archGlyph(family,'class="archGroupSignal" data-signal-family="'+family+'" x="'+x+'" y="10" width="'+size+'" height="'+size+'"'));
  }
 }
 
@@ -4528,8 +4711,7 @@ function renderArchitecture(){
  const block=architectureBlock?scopedBlock(architectureBlock,activeVariant):null;
  const allIds=block?.papers||[];
  shownCore=basisForScope(architectureBlock,activeVariant);
- const matched=allIds.filter(architectureMatches);
- const ids=matched.filter(id=>archPaperRoles.has(shownCore.has(id)?'core':'other'));
+ const ids=allIds.filter(id=>architectureMatches(id)&&archRoleShown(id));
  if(retainedArchPaper&&retainedArchPaper===openPublication&&allIds.includes(openPublication)&&!ids.includes(openPublication))ids.push(openPublication);
  if(block&&!ids.includes(openPublication))openPublication=null;
  if(openPublication!==retainedArchPaper||architectureMatches(retainedArchPaper))retainedArchPaper=null;
@@ -4544,16 +4726,27 @@ function renderArchitecture(){
  cards.hidden=!chosen.length;
  cards.innerHTML=chosen.length?'<h3>'+esc(card.title)+'</h3><div class="resMethods" style="--active-methods:'+chosen.length+'">'+
   card.items.map(([name,text],i)=>'<div'+(chosen.includes(architectureBlock+'-'+i)?'':' hidden')+'><strong>'+esc(name)+'</strong><p>'+esc(text)+'</p></div>').join('')+'</div><p>'+esc(card.note)+'</p>':'';
- const edges=block&&archEdgeSelection.size?paperRelations(ids):[];
- archEvidence=new Map(edges.map(e=>[e.id,e]));
+ markStageAdditions(nav.firstElementChild);
+ archBlockPapers=allIds;archShownPapers=ids;drawArchPapers();
  if(!archEvidence.has(openArchEdge))openArchEdge=null;
- $('#archEdgeCount').textContent=block?edges.length+(edges.length===1?' sichtbare Verbindung':' sichtbare Verbindungen'):'';
- const scene=nav.firstElementChild;
- markStageAdditions(scene);
- const anchor=selectedArchGeometry(scene);
- drawEdgePapers(scene,anchor,ids,edges);
  updateArchInfo();resizeArchitecture();
 }
+let archBlockPapers=[],archShownPapers=[];
+// Draws the papers of the chosen block with their relations. A legend entry pointed at lifts what it names, switched off or not,
+// and quiets the rest, as on the map.
+function drawArchPapers(){
+ const area=$('#archPhases'),scene=area.firstElementChild,peek=legendPeek;
+ const ids=archBlockPapers.filter(id=>archShownPapers.includes(id)||peekExtra(peek)&&architectureMatches(id,peek)&&archRoleShown(id,peek));
+ const edges=paperRelations(ids);
+ archEvidence=new Map(edges.map(e=>[e.id,e]));
+ $('#archEdgeCount').textContent=architectureBlock?edges.length+(edges.length===1?' sichtbare Verbindung':' sichtbare Verbindungen'):legendPeek?.dim==='rel'?'Zuerst einen Baustein wählen':'';
+ drawEdgePapers(scene,selectedArchGeometry(scene),ids,edges);
+ const named={signal:el=>el.dataset.signalFamily===peek.key,rel:el=>archEvidence.get(el.dataset.relation)?.t===peek.key,
+  node:el=>Boolean(el.dataset.archPaper)&&paperStatus(el.dataset.archPaper)===peek.key,role:el=>el.dataset.basis===String(peek.key==='core')};
+ if(peek)area.dataset.archPreview=peek.dim;else delete area.dataset.archPreview;
+ for(const el of area.querySelectorAll('[data-signal-family],[data-relation],[data-arch-paper]'))el.classList.toggle('peekHit',Boolean(peek&&named[peek.dim](el)));
+}
+function showArchPeek(){drawArchPapers();markArchChoice();resizeArchitecture()}
 function revealArchBlock(key,choice=null,paper=null,otherNode=null){
  if(key&&!stageScopeHas(key)){key=null;choice=null;paper=null}
  if(choice&&!archStageChoiceHas(choice))choice=null;
@@ -4749,11 +4942,13 @@ function alignMapToolbar(){
  if(bar.dataset.arrangement===layout)return;
  bar.dataset.arrangement=layout; // «Gesamtnetz» stays left of the neighbourhood controls in every arrangement
 }
-function fitSearchWidth(){ // the field ends a little after its placeholder, as the select boxes end after their text
+const archSearchHint='Baustein oder Paper suchen …';
+function fitSearchWidth(){ // the field ends a little after its longest placeholder and keeps that width on every view, so nothing beside it moves
  const input=$('#search'),css=getComputedStyle(input),pen=document.createElement('canvas').getContext('2d');
  pen.font=css.fontStyle+' '+css.fontWeight+' '+css.fontSize+' '+css.fontFamily;
  const frame=css.boxSizing==='border-box'?['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth'].reduce((sum,key)=>sum+parseFloat(css[key]),0):0;
- input.style.setProperty('--search-fit',Math.ceil(pen.measureText(input.placeholder).width+frame+6)+'px'); // the CSS keeps its narrow-screen caps
+ const longest=Math.max(...[input.placeholder,...(ARCH?[archSearchHint]:[])].map(hint=>pen.measureText(hint).width));
+ input.style.setProperty('--search-fit',Math.ceil(longest+frame+6)+'px'); // the CSS keeps its narrow-screen caps
 }
 { // the placeholder of the template names question, method and paper: a project without questions or methods drops their names
  const input=$('#search'),[lead,names]=input.placeholder.replace(' …','').split(': '),held=[topics.size,D.methodGroups.length+D.blocks.length,true];
@@ -4776,6 +4971,7 @@ function setMapLayout(mode){
  if(mode==='architecture'&&wasArch)return;
  if(mode!=='architecture'&&!wasArch&&mapLayoutMode===mode&&!S.localMode)return;
  const selected=S.sel,carried=networkCarry;
+ S.place=null;
  if(S.localMode)exitLocalView();
  closeSearch();
  for(const btn of document.querySelectorAll('[data-map-layout]'))btn.setAttribute('aria-pressed',String(btn.dataset.mapLayout===mode));
@@ -4787,7 +4983,7 @@ function setMapLayout(mode){
   }
   networkFilters={mode:S.paperColorMode,paper:readPaperFilters(),kinds:new Set(S.nodeKinds)};
   usePaperFilters(archPaperFilters,tierDefinitions.length?'tier':'year');
-  $('#search').placeholder='Baustein oder Paper suchen …';$('#search').setAttribute('aria-label','Baustein oder Paper suchen');fitSearchWidth();
+  $('#search').placeholder=archSearchHint;$('#search').setAttribute('aria-label','Baustein oder Paper suchen');
   panel.classList.add('archActive');legendOnly();
   if(carried){revealArchBlock(carried.key,carried.choice);return}
   if(selected&&originalWorks[selected]){openArchResult('archPaper',selected);return}
@@ -4796,7 +4992,7 @@ function setMapLayout(mode){
  if(wasArch){
   const paper=openPublication,node=archCarryNode,block=architectureBlock,choice=activeVariant;
   panel.classList.remove('archActive');
-  $('#search').placeholder=originalSearchHint;$('#search').setAttribute('aria-label',originalSearchLabel);fitSearchWidth();
+  $('#search').placeholder=originalSearchHint;$('#search').setAttribute('aria-label',originalSearchLabel);
   archPaperFilters=readPaperFilters();
   S.nodeKinds=new Set(networkFilters.kinds);
   usePaperFilters(networkFilters.paper,networkFilters.mode);
@@ -4824,9 +5020,8 @@ function setMapLayout(mode){
 
 if(ARCH)initArchStageControls();else document.querySelector('[data-map-layout="architecture"]').remove();
 for(const button of document.querySelectorAll('[data-map-layout]'))button.addEventListener('click',()=>setMapLayout(button.dataset.mapLayout));
-/* Map script: label halos and labels by zoom, overview edge strength by type weight, the build-time overview captions,
+/* Map script: label halos and labels by zoom, the build-time overview captions,
    and a radial compact neighbour view with annular theme wedges and bundled inter-sector edges. */
-const r2Weight=U.weights; // page edge type -> the project's edge type weight
 const r2LabelPx=8; // smallest on-screen label font size (px) that is drawn
 // Halos: a wide stroke in the map background colour (#f7faf5 light, --graph-bg dark) around the glyphs of each label,
 // opaque so edges and tinted cluster areas do not show between letters. A dimmed node keeps its halo opaque: its
@@ -4834,13 +5029,16 @@ const r2LabelPx=8; // smallest on-screen label font size (px) that is drawn
 // sets the group opacities itself, so r2dim rests while the preview lasts.
 document.head.insertAdjacentHTML('beforeend','<style>#network.r2halo .nlabel{paint-order:stroke fill;stroke:#f7faf5;stroke-opacity:1;stroke-width:9px;stroke-linejoin:round}'+
  ':root[data-theme="dark"] #network.r2halo .nlabel{stroke:var(--graph-bg)}#network .nlabel.r2lodHidden{display:none}'+
- '#network:not([data-legend-preview]) .node.r2dim :is(circle,path,polygon,rect:not(.labelhit)){opacity:.6}'+
- '#network:not([data-legend-preview]) .node.r2dim .nlabel{fill-opacity:.6}<\/style>');
+ '#mapLayer:not([data-legend-preview]) .node.r2dim :is(circle,path,polygon,rect:not(.labelhit)){opacity:.6}'+
+ '#mapLayer:not([data-legend-preview]) .node.r2dim .nlabel{fill-opacity:.6}'+
+ // the works of a chosen place stand scattered over the fitted map, without an edge to each other: the rest steps back further
+ '#mapLayer.placed:not([data-legend-preview]) .node.r2dim :is(circle,path,polygon,rect:not(.labelhit)){opacity:.2}'+
+ '#mapLayer.placed:not([data-legend-preview]) .node.r2dim .nlabel{fill-opacity:.35}<\/style>');
 
-// 1 + 2: halos and labels by zoom follow the topic-cluster map and the compact view; overview edges get their type weight.
-// Labels follow every highlight and every camera change (zoom buttons, wheel, minimap, fit button). A camera change
-// that keeps the scale over the same node elements skips the walk, so a pan stays cheap; the tolerance absorbs the
-// rounding by which cameraTo, deriving the scale from the zoom, can move an unchanged scale.
+// 1 + 2: halos and labels by zoom follow the topic-cluster map and the compact view.
+// Labels follow every highlight and every drawn camera (applyCamera). A camera that keeps the scale over the same node
+// elements skips the walk; the tolerance there absorbs the rounding by which cameraTo, deriving the scale from the zoom,
+// can move an unchanged scale.
 const r2Halo=()=>mapLayoutMode==='clusters'||Boolean(S.localMode&&S.localCompact);
 let r2Walked=null; // node elements and scale of the last label walk
 function r2Labels(){
@@ -4853,42 +5051,6 @@ function r2Labels(){
   text?.classList.toggle('r2lodHidden',hide);if(hit)hit.style.display=hide?'none':'';
  }
 }
-const r2BaseCamera=applyCamera;
-applyCamera=function(){
- r2BaseCamera();
- if(r2Walked?.els!==nodeEls||Math.abs(physicalScale()-r2Walked.px)>1e-9*r2Walked.px)r2Labels();
-};
-const r2BaseHighlight=highlight;
-highlight=function(){
- r2BaseHighlight();
- const halo=r2Halo(),edgeFocus=S.hoverEdge||S.edge;
- svg.classList.toggle('r2halo',halo);r2Labels();
- for(const el of nodeEls.values()){const dim=halo&&el.style.opacity==='0.6';el.classList.toggle('r2dim',dim);if(dim)el.style.opacity=''}
- if(mapLayoutMode!=='clusters'||S.localMode)return;
- if(S.hover||S.sel||scene.edges.some(e=>e.id===edgeFocus))return; // a selection keeps the page's full-strength focus
- const scale=physicalScale();
- for(const w of scene.wires){
-  const el=pathEls.get(w.e.id),k=r2Weight[w.e.t]||1;if(!el)continue;
-  el.style.opacity=EDGE_REST*(k>=3?.6:k>=2?.3:.09);
-  el.setAttribute('stroke-width',(k>=3?Math.max(2.2,1.1/scale):k>=2?Math.max(1.6,.6/scale):Math.max(1,.3/scale)).toFixed(2));
- }
-};
-// The Prüfstand filter dims, after every other emphasis, the nodes and edges whose items do not match; their class
-// checkDim keeps them dimmed under a legend preview.
-const checkBaseHighlight=highlight;
-highlight=function(){
- checkBaseHighlight();
- svg.dataset.check=S.check;
- for(const w of scene.wires){
-  const el=pathEls.get(w.e.id),dim=Boolean(el)&&!edgeChecks(w.e);
-  if(el)el.classList.toggle('checkDim',dim);
-  if(dim)el.style.opacity='.04';
- }
- for(const [id,el] of nodeEls){
-  const dim=!nodeChecks(id);el.classList.toggle('checkDim',dim);
-  if(dim){el.classList.remove('r2dim');el.style.opacity='.16'}
- }
-};
 
 // 3: on a map 740 px wide or wider, an overview caption stands at the centre of its caption box of the geometry (map
 // units) in the size clusterNameSize; the fitted overview frame holds every caption at that size. One under the bar of a
@@ -4961,7 +5123,7 @@ function r2PlacedCaptions(regions,scale,view,placed){
 }
 // Sub-theme regions: dashed outlines inside their cluster's outline with their name at a fixed screen size, drawn on
 // the topic-cluster map once the camera has zoomed in beyond the fitted overview (S.zoom 1). The further places of the
-// selected node are lit at every zoom, a theme by its own outline. The outlines belong to #clusterBands; the names to
+// selected node and the chosen place are lit at every zoom, a theme by its own outline. The outlines belong to #clusterBands; the names to
 // #subregionCaptions over edges and nodes.
 const SUBREGION_ZOOM=1.6,SUBREGION_CAPTION_PX=11;
 function r2Subregions(regions,scale,lit,placed,view){
@@ -5005,12 +5167,13 @@ function r2BarBox(scale,view){ // the readout bar over the map as a box in map u
  return rb.width&&rb.height&&fr.width?{x:view.x+(rb.left-fr.left)/scale,y:view.y+(rb.top-fr.top)/scale,w:rb.width/scale,h:rb.height/scale}:null;
 }
 function r2DrawOverview(holder,regions){
- const scale=physicalScale(),view=svg.viewBox.baseVal,narrow=r2Narrow(),lit=new Set(furtherPlaces(S.sel).map(([key,subtheme])=>subtheme||key));
- const bar=!narrow&&(S.sel||S.edge)?r2BarBox(scale,view):null; // the names give way to the bar of a selection where there is room
+ const scale=physicalScale(),view=svg.viewBox.baseVal,narrow=r2Narrow(),place=litPlace();
+ const lit=new Set(place?[place.key]:furtherPlaces(S.hover||S.sel).map(([key,subtheme])=>subtheme||key));
+ const bar=!narrow&&(S.sel||S.edge||S.place)?r2BarBox(scale,view):null; // the names give way to the bar of a selection where there is room
  const frame=narrow||bar?['n',lastGeometry,...[view.x,view.y,view.width,view.height,bar?.w,bar?.h].map(x=>Math.round(x*scale))]:[];
  const key=['o',scale.toPrecision(6),S.zoom>SUBREGION_ZOOM,[...lit].join('/'),...frame,...regions.map(c=>c.key)].join('|');
  if(key===clusterDrawKey)return;
- clusterDrawKey=key;
+ clusterDrawKey=key;nameBoxes=null;
  const placed=bar?[bar]:[],caption=narrow?r2PlacedCaptions(regions,scale,view,placed):c=>r2GeometryCaption(c,scale,placed,bar);
  const outlines=regions.map(c=>'<g data-region="'+esc(c.key)+'"'+(lit.has(c.key)?' data-lit':'')+' aria-label="'+esc(c.label)+'"><path d="'+outlinePath(c.outline)+'" fill="'+c.color+'" fill-opacity=".045" stroke="'+c.color+'" stroke-opacity=".62" stroke-width="1.15" vector-effect="non-scaling-stroke"/>'+
   caption(c)+'</g>').join('');
@@ -5092,7 +5255,7 @@ drawClusterRegions=function(){
 // units per pixel an item needs to stay inside the pane (half sizes W, H) and off the readout bar (above its top or
 // right of its right end, whichever allows more zoom); the zoom is the inverse of the largest need.
 function r2Bar(v){ // the selection readout over the map, in screen pixels relative to the pane's centre, with a margin
- const rb=$('#readout').getBoundingClientRect(),fr=svg.getBoundingClientRect();
+ const rb=$('#readout').getBoundingClientRect(),fr=mapFrame();
  return rb.width&&rb.height&&fr.width?[rb.left-fr.left-v.w/2-6,rb.right-fr.left-v.w/2+6,rb.top-fr.top-v.h/2-6,rb.bottom-fr.top-v.h/2+6]:null;
 }
 function r2Need([x0,x1,y0,y1,a,b,c,d],W,H,bar){
@@ -5285,7 +5448,6 @@ function r2Trim(pts,ra,rb){
 }
 function r2CompactWires(){
  const meta=neighborEllipseMaps.get(coordinates);if(!meta||!meta.r2)return null;
- for(const n of scene.nodes){const p=meta.initial.get(n.id);if(!p||Math.abs(p.x-n.x)>.5||Math.abs(p.y-n.y)>.5)return null}
  const z=meta.r2,c0=meta.initial.get(z.anchor),pos=new Map(scene.nodes.map(n=>[n.id,n])),cache=new Map();if(!c0)return null;
  const port=k=>{const s=z.sectors.get(k),r=s.rin*.9,t=(s.a0+s.a1)/2;return [c0.x+z.SX*r*Math.cos(t),c0.y+r*Math.sin(t)]};
  for(const e of scene.edges){

@@ -74,8 +74,8 @@ def bibliography_found(work: schema.Work) -> bool:
 def slide_statements(work: schema.Work) -> tuple[tuple[str, schema.Statement], ...]:
     """Return the item path `slide.<name>` and the statement of every statement the work's slide stores, in field order.
 
-    The set follows the schema: every field of `project_schema.Slide` that holds a statement, so the footnote (a plain
-    text) and the figures are none, and no second list of names can fall out of step with it.
+    The set follows the schema: every field of `project_schema.Slide` that holds a statement, so the figures are none,
+    and no second list of names can fall out of step with it.
     """
     slide = work.slide
     if slide is None:

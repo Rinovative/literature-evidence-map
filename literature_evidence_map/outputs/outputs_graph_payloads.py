@@ -27,14 +27,17 @@ Notes:
     2. Texts and titles are bare, without a status marker (` [unverified]`, the bibliography label); the status fields
       of `outputs_checks` carry the state: `bibliographyFound` and `contribution` on a
       paper, `item` (the evidence item id) on every relation, idea, use and resource connection row (`workItem` for a
-      resource's describing work), and `evidence` (owner -> items with path, label, text, status, locators and further passages `supporting`, each
-      passage with its stored status); a place equal to the store's fallback `page <page>` is sent empty; an idea's
-      `target` is its work's PDF, else the DOI page, labelled with the word of the project language.
+      resource's describing work), and `evidence` (owner -> items with path, group, label, text, status, locators and
+      further passages `supporting`, each passage with its stored status). `ui.evidenceGroups` lists the groups as
+      [key, title] in the panel's order: statements (claims and a product's setup), one per matrix (its cells, the scope
+      with the first), building blocks (implementations and used blocks), one per role of a relation to a work, and the
+      links to and from resources; a label leaves out what its group's title says. A place equal to the store's fallback
+      `page <page>` is sent empty; an idea's `target` is its work's PDF, else the DOI page, labelled with the word of the
+      project language.
     3. Matrices: a paper's `matrix` holds the cells of every matrix by column key, which only one matrix has; the empty
       cell keeps `EMPTY_CELL` with a label of the project language; `ui.matrices` lists the matrices in the order of the
       settings, each with its `label`, `columns`, `legend` (its own codes and combined cells) and `codeColours`, which
-      maps each code that has a colour to its `light` and `dark` value. The label of a cell's evidence item names the
-      matrix of its column, that of the scope the matrix only when the project has just one.
+      maps each code that has a colour to its `light` and `dark` value.
     4. Derived values: `dateKey` from the publication date (YYYYMMDD, YYYYMM00, else year * 10000,
       else 0), `dateRank` from the projection's chronology (newest first), `methodPaths` from the hierarchy relations
       (question <- guiding group that is no child of another of its groups, then child groups down to the member
@@ -54,18 +57,19 @@ Notes:
   Atlas: `groups` holds one entry per region of the geometry (page key: the cluster key, the Unassigned region under
   `outputs_graph_layout.unassigned_key`) with its centre (`x`, `y`, where the page moves its camera), its `outline`
   (list of [x, y]), its caption (lines and box; the page paints it at a fixed screen size) and the colour of its index
-  in the taxonomy order; `subregions` holds one entry per sub-theme region of the geometry by sub-theme key (label, the
+  in the taxonomy order; `themes` the label of every theme by its page key, also of one where no node stands;
+  `subregions` holds one entry per sub-theme region of the geometry by sub-theme key (label, the
   page key and colour of its cluster, the `outline`, the caption `anchor` [x, y] and its caption lines, which the page
   paints when zoomed in and, for the further places of the selected node, at every zoom, with the last line just above
   the anchor where that slot is free); `of` maps every node to its page key, `also` every node with further places to
   them, `[page key of the theme, sub-theme key or null (the theme itself), label, works or null]` in the order of
   `GraphNode.elsewhere` (the number of works that link a node other than a work there), `sub` every node of a sub-theme
-  to that sub-theme's label, `positions` every node to its centre, `labels` every labelled node to its label lines,
+  to that sub-theme's key, `positions` every node to its centre, `labels` every labelled node to its label lines,
   their roles and its box (`labelMetrics`: the font size, line height and halo of every role); `paths` are the
   geometry's routes by `<source>|<target>`.
-  Architecture: the document of `project_architecture` with its aliases, without unset (null) optional values, its figure
-  paths and `manual_figures`; module, variant and basis work links keep only the works the projection shows, so the
-  exclusions apply; `figures` maps each stage and manual-only module to its SVG text and `lanes.svg` holds the lane
+  Architecture: the document of `project_architecture` with its aliases, without unset (null) optional values and its
+  figure paths; module, variant and basis work links keep only the works the projection shows, so the
+  exclusions apply; `figures` maps each stage, and the overall view as `all`, to its SVG text and `lanes.svg` holds the lane
   diagram, both inline, so they take the page's palette offline. The geometry never sees the extension.
 
 """
@@ -137,14 +141,17 @@ _WORDS: Mapping[str, Mapping[str, Any]] = {
             "takeaway": "Fazit",
             "deck_use": "Folienverwendung",
         },
-        "relation": {
-            "cites": "verweist auf",
-            "compares": "vergleicht mit",
-            "uses": "verwendet",
-            "extends": "erweitert",
-            "adopts": "übernimmt aus",
-            "uses_block": "verwendet Baustein",
+        "groups": {  # of the status panel, in its order; the matrices follow the statements (module notes)
+            "statements": "Aussagen",
+            "blocks": "Bausteine",
+            "adopts": "Übernimmt aus",
+            "uses": "Verwendet",
+            "extends": "Erweitert",
+            "compares": "Vergleicht mit",
+            "cites": "Verweist auf",
+            "links": "Geräte, Daten und Software",
         },
+        "uses_block": "verwendet",
         "resource_link": {"describes": "beschrieben in", "uses": "genutzt in", "implements": "implementiert", "method_reference": "Methodenbezug zu"},
     },
     "en": {
@@ -184,14 +191,17 @@ _WORDS: Mapping[str, Mapping[str, Any]] = {
             "takeaway": "Takeaway",
             "deck_use": "Deck use",
         },
-        "relation": {
-            "cites": "cites",
-            "compares": "compares with",
-            "uses": "uses",
-            "extends": "extends",
-            "adopts": "adopts from",
-            "uses_block": "uses block",
+        "groups": {
+            "statements": "Statements",
+            "blocks": "Building blocks",
+            "adopts": "Adopts from",
+            "uses": "Uses",
+            "extends": "Extends",
+            "compares": "Compares with",
+            "cites": "Cites",
+            "links": "Devices, data and software",
         },
+        "uses_block": "uses",
         "resource_link": {"describes": "described in", "uses": "used in", "implements": "implements", "method_reference": "method reference to"},
     },
 }
@@ -225,7 +235,7 @@ class _Adapter:
         self.evidence = {item.id: item for item in graph.evidence}
         self.relations = {relation.id: relation for relation in graph.relations}
         self.loops = frozenset(graph.diagnostics.self_references)
-        self.columns = {key: f"{matrix.label} · {label}" for matrix in graph.vocabulary.matrices for key, label in matrix.columns}
+        self.columns = {key: (f"matrix:{i}", label) for i, matrix in enumerate(graph.vocabulary.matrices) for key, label in matrix.columns}
 
     def spot(self, view: graph_data.LocatorView) -> str:
         """Return the place beside a page link that shows a fixed text for an empty place: the store's fallback in the page's language."""
@@ -244,26 +254,32 @@ class _Adapter:
         path = self.pdf_paths.get(work.pdf) if work.pdf is not None else None
         return self.pdf_base + quote(path) if path is not None and self.pdf_base is not None else ""
 
-    def label(self, item: graph_data.EvidenceItem) -> str:
-        """Return the panel label of an evidence item: its record name, else the word of its path."""
-        if item.label is not None:
-            return item.label
+    def heading(self, item: graph_data.EvidenceItem) -> tuple[str, str]:
+        """Return the status panel's group of an evidence item and its label there, which leaves out what the group's title says."""
         words, path = self.words, item.path
         name = path.rsplit(".", 1)[-1]
         if path.startswith("claims."):
-            return words["claims"][name]
+            return "statements", words["claims"][name]
+        if path == "product.setup":
+            return "statements", words["paths"]["setup"]
         if path == "matrix.scope":
-            matrices, scope = self.graph.vocabulary.matrices, words["paths"]["scope"]
-            return f"{matrices[0].label} · {scope}" if len(matrices) == 1 else scope  # one scope for all matrices
+            return "matrix:0" if self.graph.vocabulary.matrices else "statements", words["paths"]["scope"]
         if path.startswith("matrix.cells."):
             return self.columns[name]
-        if path == "product.setup":
-            return words["paths"]["setup"]
-        relation = self.relations.get(item.id)
-        if relation is None:
-            return path
-        target = self.nodes.get(relation.target)
-        return f"{words[relation.kind][relation.role]} {target.label if target is not None else relation.target}"
+        if item.label is not None:  # an implementation's own name
+            return "blocks", item.label
+        relation = self.relations[item.id]  # every other item is a relation's own
+        node = self.nodes.get(relation.target)
+        target = node.label if node is not None else relation.target
+        if relation.kind == "resource_link":
+            return "links", f"{words['resource_link'][relation.role]} {target}"
+        return ("blocks", f"{words['uses_block']} {target}") if relation.role == "uses_block" else (relation.role, target)
+
+    def groups(self) -> list[list[str]]:
+        """Return key and title of every group of the status panel in its order (module notes)."""
+        statements, *others = self.words["groups"].items()
+        matrices = [(f"matrix:{i}", matrix.label) for i, matrix in enumerate(self.graph.vocabulary.matrices)]
+        return [list(pair) for pair in (statements, *matrices, *others)]
 
     def paper(self, node: graph_data.GraphNode, work: graph_data.WorkFacts, rank: int) -> dict[str, Any]:
         cells = {column: self.text(node.id, f"matrix.cells.{column}") or EMPTY_CELL for column in self.columns}
@@ -407,8 +423,9 @@ class _Adapter:
         for item in graph.evidence:
             locators = [{"page": view.page, "place": _place(view), "quote": view.quote} for view in item.locators]
             supporting = [{"page": view.page, "place": _place(view), "quote": view.quote, "status": view.status} for view in item.supporting]
-            entry = {"path": item.path, "label": self.label(item), "text": item.text, "status": item.status, "locators": locators}
-            evidence[item.owner].append(entry | {"supporting": supporting})
+            group, label = self.heading(item)
+            entry = {"path": item.path, "group": group, "label": label, "text": item.text, "status": item.status}
+            evidence[item.owner].append(entry | {"locators": locators, "supporting": supporting})
         labels: dict[str, Any] = {}
         for node, work in works:
             row = {"title": node.label, "keywords": list(work.keywords), "specificTerms": list(work.specific_terms)}
@@ -470,6 +487,7 @@ class _Adapter:
         }
         return {
             "groups": groups,
+            "themes": {page_key[cluster.key]: cluster.label for cluster in graph.clusters},
             "subregions": subregions,
             "of": {node.id: page_key[node.cluster] for node in graph.nodes},
             "also": {
@@ -477,7 +495,7 @@ class _Adapter:
                 for node in graph.nodes
                 if node.elsewhere
             },
-            "sub": {node.id: node.subtheme for node in graph.nodes if node.subtheme is not None},
+            "sub": {node.id: node.subtheme_key for node in graph.nodes if node.subtheme_key is not None},
             "positions": {key: [value.x, value.y] for key, value in sorted(geometry.nodes.items())},
             "labels": {
                 key: {"lines": list(value.lines), "roles": list(value.roles), "box": list(value.box)}
@@ -503,6 +521,7 @@ class _Adapter:
             "emptyCell": EMPTY_CELL,
             "emptyShort": words["empty"][1],
             "weights": {kind: weights[key] for kind, key in _PAGE_WEIGHTS.items()},
+            "evidenceGroups": self.groups(),
             "check": copy.deepcopy(words["check"]),  # the build's own words: a caller may change them
         }
 
@@ -517,9 +536,8 @@ def _architecture(extension: architecture_module.Extension, shown: Collection[st
         for key, entries in data["variants"].items()
     }
     data["basis"] = {scope: {key: reason for key, reason in reasons.items() if key in shown} for scope, reasons in data["basis"].items()}
-    for stage in data["stages"]:
-        del stage["figure"]
-    del data["manual_figures"]
+    for view in (*data["stages"], data["overall"]):
+        del view["figure"]
     return data | {"figures": dict(extension.figures), "lanes": data["lanes"] | {"svg": extension.lanes}}
 
 

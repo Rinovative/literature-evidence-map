@@ -8,16 +8,18 @@ Responsibilities:
     all its attachments
   - Download the PDF of an attachment (`Library.download`): a body over `sources_fetch.MAX_BYTES`, without the `%PDF-` header or
     with another md5 than the item gives, or a file Zotero's server does not have, is answered with the reason
-  - Create a collection and items (`Library.create`), and delete items of a group library (`Library.delete`)
+  - Create a collection and items (`Library.create`), and change fields of items (`Library.update`) and delete items and
+    collections (`Library.delete`) of a group library
 
 Design principles:
   - The key goes only to `api.zotero.org`, in a header: the transport follows no redirect, and the one of a download is
     followed once, https only, by a new request without the key; no error text, `repr` or file holds it or a part of it,
     nor the query of a storage address, which is a credential of its own
-  - Nothing in the library is changed: the only requests besides GET are the POSTs of new objects without a key and the
-    DELETEs of `Library.delete`, which refuses a personal library, names each item by its key and carries the version the
-    library had before the caller read it, so Zotero deletes nothing once anything there has changed since; which items
-    go is the caller's rule (`sources_zotero_find`)
+  - What the user has is safe: the only requests besides GET are the POSTs of new objects without a key and, both refused
+    for a personal library, the POSTs of `Library.update`, which name each item with the version it was read at, so
+    Zotero leaves one changed since as it is, and the DELETEs of `Library.delete`, which name each object by its key and
+    carry the version the library had before the caller read it, so Zotero deletes nothing once anything there has changed
+    since; what changes and what goes is the caller's rule (`sources_zotero_find`)
   - Every request waits as long as the `Backoff` or `Retry-After` of the answer before asks, and ends the call when that is
     more than `sources_fetch.MAX_RETRY_AFTER` seconds; a network error, 429 and 5xx are tried `sources_fetch.ATTEMPTS` times in all; a
     repeated POST carries the same write token, so Zotero does not create its objects twice
@@ -83,6 +85,7 @@ class Item:
     data: Mapping[str, Any]
     attachments: tuple[Attachment, ...]
     files: tuple[Mapping[str, Any], ...] = ()  # the PDFs too, others such as an EPUB or a saved web page, and links without a file
+    has_note: bool = False  # a note of the user
 
     @property
     def has_file(self) -> bool:
@@ -247,6 +250,13 @@ class Library:
             level = [data["key"] for data in found if data.get("parentCollection") in level]
         return tuple(keys)
 
+    def empty_collections(self, ending: str) -> dict[str, str]:
+        """Return the names of the collections that end so and hold no item, but for the trash, and no sub-collection, by key."""
+        found = self._pages(f"{self.path}/collections")
+        parents = {data.get("parentCollection") for data in found}
+        named = {data["key"]: data["name"] for data in found if data["name"].endswith(ending) and data["key"] not in parents}
+        return {key: name for key, name in named.items() if not self._pages(f"{self.path}/collections/{key}/items/top")}
+
     def items(self, collections: Sequence[str]) -> tuple[list[Item], list[str]]:
         """Return the items of the collections, each once, and the titles of the PDFs that belong to no item."""
         order = "&sort=dateAdded&direction=asc"  # so what the user adds meanwhile moves no page
@@ -261,7 +271,8 @@ class Library:
                 attachment = Attachment(key, data.get("title") or data.get("filename") or key, data.get("md5") or None, stored)
                 attached.setdefault(data.get("parentItem") or "", []).append(attachment)
         works = [(key, data) for key, data in held.items() if data.get("itemType") not in _NO_WORK]
-        items = [Item(data, tuple(attached.get(key, ())), tuple(files.get(key, ()))) for key, data in works]
+        noted = {data.get("parentItem") for data in held.values() if data.get("itemType") == "note"}
+        items = [Item(data, tuple(attached.get(key, ())), tuple(files.get(key, ())), key in noted) for key, data in works]
         return items, [attachment.title for attachment in attached.get("", ())]
 
     def download(self, attachment: Attachment) -> bytes | str:
@@ -284,6 +295,19 @@ class Library:
             return f"the file on Zotero's server is another version than its item names; the current one: {_ELSEWHERE}"
         return body.data
 
+    def _write(
+        self, kind: Literal["collections", "items"], objects: Sequence[Mapping[str, Any]]
+    ) -> tuple[list[str], list[tuple[Mapping[str, Any], Mapping[str, Any]]]]:
+        """Post the objects in batches; return the keys of those Zotero saved and the refused ones, each with Zotero's answer."""
+        keys: list[str] = []
+        refused: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
+        for start in range(0, len(objects), _BATCH):
+            batch = objects[start : start + _BATCH]
+            answer, _ = self._call(f"{self.path}/{kind}", batch)
+            keys += [saved["key"] for saved in (answer.get("successful") or {}).values()]
+            refused += [(batch[int(place)], failure) for place, failure in (answer.get("failed") or {}).items()]
+        return keys, refused
+
     def create(self, kind: Literal["collections", "items"], objects: Sequence[Mapping[str, Any]]) -> list[str]:
         """Create the objects and return their keys.
 
@@ -293,24 +317,37 @@ class Library:
             If a request fails or Zotero refuses an object; those it took before stay, as the message says.
 
         """
-        keys: list[str] = []
-        refused: list[str] = []
-        for start in range(0, len(objects), _BATCH):
-            batch = objects[start : start + _BATCH]
-            answer, _ = self._call(f"{self.path}/{kind}", batch)
-            keys += [saved["key"] for saved in (answer.get("successful") or {}).values()]
-            for place, failure in (answer.get("failed") or {}).items():
-                given = batch[int(place)]
-                refused.append(f"«{given.get('title') or given.get('name')}»: {failure.get('message')}")
+        keys, refused = self._write(kind, objects)
         if refused:
-            self._fail(f"Zotero took {len(keys)} of {len(objects)} new {kind} and refused {'; '.join(refused)}")
+            named = [f"«{given.get('title') or given.get('name')}»: {failure.get('message')}" for given, failure in refused]
+            self._fail(f"Zotero took {len(keys)} of {len(objects)} new {kind} and refused {'; '.join(named)}")
         return keys
 
-    def delete(self, items: Sequence[str], version: str) -> int:
-        """Delete the items with these keys from a group library and return how many are gone, the first ones given.
+    def update(self, items: Sequence[Mapping[str, Any]]) -> None:
+        """Change the given fields of items of a group library; each names its `key` and the `version` it was read at.
 
-        Zotero deletes an item's notes and attachments with it. Fewer than given are gone when the library is no longer at
-        `version`, which the caller asked for before it read the items: it reads them again and decides anew.
+        An item changed since keeps what it has.
+
+        Raises
+        ------
+        ValueError
+            If the library is the personal one, where nothing is ever changed.
+        http_source.SourceError
+            If a request fails or Zotero refuses a change for another reason; those it took before stay.
+
+        """
+        if not self.is_group:
+            msg = f"nothing is changed in {self.name or 'a personal library'}"
+            raise ValueError(msg)
+        refused = [(given, failure) for given, failure in self._write("items", items)[1] if failure.get("code") != _CHANGED]
+        if refused:
+            self._fail(f"Zotero refused to change {'; '.join(f'{given["key"]}: {failure.get("message")}' for given, failure in refused)}")
+
+    def delete(self, kind: Literal["collections", "items"], keys: Sequence[str], version: str) -> int:
+        """Delete the objects with these keys from a group library and return how many are gone, the first ones given.
+
+        Zotero deletes an item's notes and attachments with it, and keeps the items of a collection. Fewer than given are gone
+        when the library is no longer at `version`, which the caller asked for before it read them: it decides anew.
 
         Raises
         ------
@@ -323,8 +360,8 @@ class Library:
         if not self.is_group:
             msg = f"nothing is deleted in {self.name or 'a personal library'}"
             raise ValueError(msg)
-        for start in range(0, len(items), _BATCH):
-            path = f"{self.path}/items?itemKey={','.join(items[start : start + _BATCH])}"
+        for start in range(0, len(keys), _BATCH):
+            path = f"{self.path}/{kind}?{kind.removesuffix('s')}Key={','.join(keys[start : start + _BATCH])}"
             headers = self._key_header() | {"If-Unmodified-Since-Version": version}
             status, answered, body = self._send(f"https://{HOST}{path}", headers, method="DELETE")
             if status == _CHANGED:
@@ -332,7 +369,7 @@ class Library:
             if status != _DELETED:
                 self._refuse(path, status, body)
             version = answered.get("last-modified-version", version)  # an unnamed one makes the next batch stop as changed
-        return len(items)
+        return len(keys)
 
 
 def open_library(

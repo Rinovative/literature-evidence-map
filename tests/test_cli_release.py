@@ -45,6 +45,7 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "demo"
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True)
+    common.paths.shared(folder).mkdir()
     store.write_record(folder / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS))
     store.write_record(folder / "records" / "exclusions.yaml", [])
     for name in TAXONOMY:

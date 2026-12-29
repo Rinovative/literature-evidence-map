@@ -121,19 +121,19 @@ def test_a_project_without_gaps_has_no_hint_in_the_report(tmp_path: Path) -> Non
 def test_the_refused_classifications_are_listed_and_the_detail_slides_counted_only_with_pptx(tmp_path: Path) -> None:
     folder = _write_project(tmp_path / "project")
     text = _render(folder, FIRST)
-    assert f"- classification refused (2): {ALPHA} (" in text
+    assert f"- classification incomplete (2): {ALPHA} (" in text
     assert "detail slide" not in text
     settings = store.load_project(folder).settings
     store.write_record(folder / "records" / "project.yaml", settings.model_copy(update={"outputs": ["xlsx", "pptx"]}))
     text = _render(folder, FIRST)
-    assert "classification refused: 2; works with a detail slide: 0\n" in text
+    assert "classification incomplete: 2; works with a detail slide: 0\n" in text
     assert "without slide texts" not in text
 
 
 def test_a_slide_text_is_an_open_item_and_can_be_drawn(tmp_path: Path) -> None:
     folder = _write_project(tmp_path / "project")
     results = {"text": "Results hold.", "locator": _quoted(2, "Results hold here.")}
-    slide = {"problem": {"text": "Problem.", "locator": UNVERIFIED}, "results": results, "footnote": "No statement."}
+    slide = {"problem": {"text": "Problem.", "locator": UNVERIFIED}, "results": results}
     _edit_work(folder, BETA, lambda work: work.update(slide=slide))
     text = _render(folder, FIRST)
     assert "- evidence items: verified 1, unverified 2, missing 3\n" in text  # the count `status` prints, slide texts included

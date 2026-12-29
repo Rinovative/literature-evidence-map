@@ -36,7 +36,6 @@ from literature_evidence_map.project import project_schema as schema
 
 SETTINGS: dict[str, Any] = {
     "schema_version": 3,
-    "name": "demo",
     "title": "Demo project",
     "language": "en",
     "search_allowed": True,

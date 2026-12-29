@@ -52,7 +52,6 @@ HOST = "api.openalex.org"
 TAXONOMY = ("guiding_questions", "topic_clusters", "method_groups", "building_blocks", "method_families", "aspects", "keywords")
 SETTINGS: dict[str, Any] = {
     "schema_version": 3,
-    "name": "demo",
     "title": "Demo",
     "language": "en",
     "search_allowed": True,
@@ -128,6 +127,7 @@ def parents_url(ids: Sequence[int]) -> str:
 def make_project(folder: Path, bounds: dict[str, Any], *, allowed: bool = True) -> Path:
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True)
+    common.paths.shared(folder).mkdir()
     store.write_record(
         folder / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS | {"search_allowed": allowed, "search": bounds})
     )

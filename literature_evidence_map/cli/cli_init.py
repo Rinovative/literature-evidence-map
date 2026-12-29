@@ -27,7 +27,7 @@ from literature_evidence_map import common, project
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the arguments of `init` and its handler to `parser`."""
-    parser.add_argument("--project", type=Path, required=True, help="new project folder; its parent must exist")
+    parser.add_argument("--project", type=Path, required=True, help="new project folder, whose name the outputs carry; its parent must exist")
     parser.add_argument("--title", required=True, help="project title the outputs show")
     parser.add_argument("--language", required=True, choices=get_args(project.schema.Language), help="language of the outputs")
     parser.set_defaults(handler=run)

@@ -32,6 +32,7 @@ import pytest
 import yaml
 
 from literature_evidence_map import cli, common, evidence
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
 from literature_evidence_map.project import project_update as update
@@ -202,10 +203,10 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
     monkeypatch.setattr(common.locks, "MOUNTS", mounts)
     folder, records = tmp_path / "project", tmp_path / "project" / "records"
-    for path in (records / "taxonomy", records / "works", records / "resources", folder / "pdfs", tmp_path / "cache" / "pages"):
+    for path in (records / "taxonomy", records / "works", records / "resources", paths.pdfs(folder), tmp_path / "cache" / "pages"):
         path.mkdir(parents=True)
     weights = dict.fromkeys(("cites", "compares", "uses", "extends", "hierarchy", "block", "describes", "refers"), 1)
-    settings = {"schema_version": 3, "name": "demo", "title": "Demo", "language": "de", "search_allowed": False, "edge_type_weights": weights}
+    settings = {"schema_version": 3, "title": "Demo", "language": "de", "search_allowed": False, "edge_type_weights": weights}
     store.write_record(records / "project.yaml", schema.ProjectSettings.model_validate(settings))
     store.write_record(records / "exclusions.yaml", [schema.Exclusion(id="2012_Falk_Left_out", reason="off topic")])
     for name in ("guiding_questions", "topic_clusters", "method_groups", "building_blocks", "method_families", "aspects", "keywords"):
@@ -214,7 +215,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     pages = ["Survey of drifting markers", f"Text.\nReferences\n{ENTRY}"]
     texts = evidence.text.PageTexts(hashlib.sha256(data).hexdigest(), tuple(pages), evidence.text.TEXT_LAYER, evidence.text._pages_sha256(pages))
     (tmp_path / "cache" / "pages" / f"{texts.sha256}.json").write_text(evidence.text._record(texts), encoding="utf-8")
-    (folder / "pdfs" / f"{CITING}.pdf").write_bytes(data)
+    (paths.pdfs(folder) / f"{CITING}.pdf").write_bytes(data)
     for work in (
         _work(CITING, "Survey of drifting markers", "Ann Adler", 2022, openalex_id="W1", pdf={"name": f"{CITING}.pdf", "sha256": texts.sha256}),
         _work(CITED, TITLE, "Carl Brandt", 2015, openalex_id="W2"),

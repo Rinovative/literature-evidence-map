@@ -4,8 +4,9 @@ Responsibilities:
   - Check locator completeness (blank place and quote included), closed vocabularies, required fields, key,
     implementation-id and OpenAlex-id patterns, the resolution of a field path on its record (`resolve_field`, a
     malformed path refused before resolving), PDF names, matrix code lists, the column labels, cell locators
-    and supporting quotes of a work, edge-type weights, the schema version, the source of a PDF (never a path) and the
-    claim slots of the settings (Claims field names, the default, repetitions refused), and the theme settings (no
+    and supporting quotes of a work (none: loaded and dumped without the field), edge-type weights, the schema version,
+    the source of a PDF (never a path) and the claim
+    slots of the settings (Claims field names, the default, repetitions refused), and the theme settings (no
     light output and no slide template by default, a repeated light output, an unknown theme and a template path
     outside the project refused), and the presentation choices (the defaults, a repeated column, empty slide columns
     a tier colouring without tiers and a `group_by` key refused, naming the field), and the name of the aspect list
@@ -45,7 +46,7 @@ def locator_data(status: str = "unverified", **fields: object) -> dict[str, Any]
 
 
 def settings_data() -> dict[str, Any]:
-    return {"schema_version": 3, "name": "demo", "title": "Demo", "language": "en", "search_allowed": False, "edge_type_weights": dict(WEIGHTS)}
+    return {"schema_version": 3, "title": "Demo", "language": "en", "search_allowed": False, "edge_type_weights": dict(WEIGHTS)}
 
 
 def work_data() -> dict[str, Any]:
@@ -332,7 +333,7 @@ def test_outputs_are_dark_unless_listed_light_and_a_slide_template_stays_in_the_
 def test_presentation_defaults_keep_the_earlier_look_and_refuse_repeats_empty_slide_columns_and_tier_choices_without_tiers() -> None:
     presentation = schema.ProjectSettings.model_validate(settings_data()).presentation
     assert presentation.graph_colours == "year"
-    assert presentation.slide_columns == ["citation", "method", "mechanism", "tier"]
+    assert presentation.slide_columns == ["citation", "method", "mechanism"]
     assert presentation.xlsx_columns == ["citation", "year", "tier", "cluster", "method", "area", "contribution"]
     tiers = {"tiers": [{"key": "K1", "label": "Core", "description": "d", "core": True}]}
     tiered = schema.ProjectSettings.model_validate(settings_data() | tiers | {"presentation": {"graph_colours": "tier"}})
@@ -422,6 +423,12 @@ def test_resource_work_link_ids_follow_their_pattern_and_are_unique() -> None:
     with pytest.raises(ValidationError) as caught:
         schema.Resource.model_validate(resource_data() | {"work_links": [link, link]})
     assert [error["loc"] for error in caught.value.errors()] == [("work_links", 1, "id")]
+
+
+def test_a_record_without_further_quotes_loads_and_dumps_byte_identically_without_the_field() -> None:
+    stored = store.dump_record(schema.Work.model_validate(work_data()))
+    assert "supporting" not in stored
+    assert store.dump_record(schema.Work.model_validate(store.parse_yaml(stored))) == stored
 
 
 def test_supporting_quotes_of_a_matrix_cell_need_a_held_cell() -> None:

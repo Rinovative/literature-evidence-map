@@ -64,27 +64,33 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 
 ## Per work
 - `classification`: every field not filed yet, with values of the lists below only. The tier is the work's role for this project, not its quality;
-  `core` follows the tier and is given with it. Leave out a field whose list is not below, and `method` when no listed one fits.
+  `core` follows the tier and is given with it; without tiers it is true for a work at the heart of the topic. Leave out a field whose list is not
+  below, and `method` when no listed one fits.
 - What is filed stays: your file leaves out everything that the lines `Filed:` at the top of `<key>.txt` name (values, texts, claim slots, matrix
   columns, implementations, relations). Add only what the paper gives beyond it: a missing slot or cell, another approach, a further relation. Where
   you would decide otherwise, say so in your answer.
-- `display`: `description`, one sentence on what the work does and why it matters for this project, and 2 to 5 `keywords`.
+- `display`: `description`, one sentence on what the work does and why it matters for this project, and 2 to 5 `keywords`, first the
+  two that say most about the work: the map names them below its title.
 - `claims`: `result` where the project uses it, any other slot only when the paper states it.
 - `add_implementations`: one, or two for two separate approaches, each with 1 to 3 `assignments` of a building block to the guiding question it
   serves.
 - `matrix`: only cells the paper supports, each with its quote and a code of the column's own matrix; join several codes of a cell with `+`.
 - `add_relations`: only to works of `targets.md` in this folder, which lists the key and title of every work of the project; read it when a paper
   builds on, compares itself with or cites work that could be one of them.
-- `links`: the code (`code`), weights (`weights`) or data (`access`) the authors publish for this work, not the software of others they use. The line
-  `Links:` at the top of `<key>.txt` names the addresses of such sites in the text; look at the passage before you take one.
+- `links`: the code (`code`), weights (`weights`) or data (`access`, with `kind: data`) the authors publish for this work, not the software of others
+  they use. The line `Links:` at the top of `<key>.txt` names the addresses of such sites in the text; look at the passage before you take one.
 - Leave out a section the example below does not show. Never write a status or an id of your own.
 
 ## Quotes
 - Copy a quote verbatim from one page, at least 20 letters, without a formula, a line number of your reading tool or a `=== page N ===` line.
-- Take it from the body: results, method, conclusion or a caption. Abstract and introduction serve only as a further passage (`supporting`, two at
-  most).
+- `quote` is the passage a reader sees first, the `supporting` ones are folded below it: choose the one that by itself says most of what the
+  statement says, a whole sentence rather than a fragment. Take it from the body: results, method, conclusion or a caption; abstract and introduction
+  serve only as a further passage, or where the statement stands nowhere else.
+- Every part of a statement stands in one of its quotes: the finding, what it is compared with, the condition it holds under. Add a `supporting`
+  passage for each part `quote` leaves open, as many as that takes and none that only repeats. Drop a part no passage holds.
+- More passages never make a statement longer: it stays one short sentence with the one finding that counts for this project.
 - `page` is the N of the page's `=== page N ===` line, `place` the section, table, figure or equation («Sec. 4.2», «Table 1»).
-- Claim no more than the quote carries: a simulated result stays «in simulation».
+- Claim no more than the quotes carry: a simulated result stays «in simulation».
 
 ## Numbers
 - Every number of a statement stands in one of its quotes. Otherwise add a `supporting` passage that holds it, or drop the number.
@@ -93,7 +99,9 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 - `extends`: develops the other work further. `uses`: takes over its method, code, testbed or data. `compares`: compares its own results with it.
   `cites`: everything else, also a standard equation of a classic.
 - The quote shows what the role says; for `cites` the citing passage is enough. `detail` says it in a few words.
-- Check the entry in the reference list first: a conference version, a second part or another year is another work.
+- A relation takes a `supporting` passage for a part of its `detail` that `quote` leaves open, as a statement does.
+- Check the entry in the reference list first: a conference version with a journal version of its own or a second part is another work, the
+  preprint and the published version of one paper are the same.
 - A relation filed as `cites` that the text shows to be `uses`, `extends` or `compares` goes into your answer with its quote and page, not into your
   file: only the main session changes a filed relation.
 
@@ -107,6 +115,23 @@ The shape of `<key>.yaml`; the values are examples, the texts yours. Put a text 
 One line per work: its key, «written» or why not (also when the paper gives nothing beyond what is filed), what you could not decide (no listed value
 fits, the work does not fit the project) and which filed value you would decide otherwise. Below it one line per filed `cites` relation of the work
 that is more: the target, the role, the quote and its page.
+
+## Check
+Only when your task says «check»: another reader judged the works of your keys, and you look at what stands in their `<key>.yaml`. Where that file is
+missing the work is stored already: read its record `../works/<key>.yaml` instead, and never write there. For every text with a quote:
+1. Read the statement and its quotes without the paper: does every part of it stand there?
+2. Read around the quotes in `<key>.txt`, also when they carry it: does the paper say it so, in this strength and for this case (in simulation or on
+   the machine, one variant or all, done or planned, which data)?
+
+Correct the entry in `<key>.yaml`, here also what is filed: add the passage that holds an open part, put a better one first, or change the text to
+what the paper says. A matrix cell has one quote and no `supporting`: take a better passage or say less. Change nothing that is right.
+
+For a stored work write a `<key>.yaml` that holds only what you correct, in the shape above, each text with all its quotes. What you would correct in
+a stored relation, implementation, slide or matrix scope goes into your answer with its id or field, the text, the quote and its page, since only the
+main session changes those.
+
+Answer with one line per key instead of the above: how many statements, and how many of them, as you found them, were only partly carried by their
+quotes and how many wrong (the paper does not say it or says it otherwise); below it one line for each of these with what you did.
 """
 
 
@@ -181,10 +206,11 @@ def example(project: store.Project) -> dict[str, Any]:
         "method": next((entry.name for entry in _current(taxonomy.methods)), None),
     }
     keywords = [term for group in taxonomy.keywords for term in group.terms][:2]
-    supporting = [{"quote": "a further verbatim passage, only where it adds something", "page": 1, "place": "Abstract"}]
+    supporting = [{"quote": "a further verbatim passage for a part the first quote leaves open", "page": 1, "place": "Abstract"}]
     entry: dict[str, Any] = {
         "key": "<key>",  # no real key, which a copied example would overwrite
-        "classification": {"contribution": "procedure", "core": bool(tier and tier.core)} | {name: value for name, value in choices.items() if value},
+        "classification": {"contribution": "procedure", "core": tier is None or tier.core}
+        | {name: value for name, value in choices.items() if value},
         "display": {"description": "One sentence."} | ({"keywords": keywords} if keywords else {}),
     }
     if settings.claims:
@@ -209,7 +235,8 @@ def example(project: store.Project) -> dict[str, Any]:
         ]
     entry["links"] = {"code": [{"label": "Code of the authors", "url": "https://...", "kind": "code"}]}
     if project.works:
-        entry["add_relations"] = [{"role": "extends", "target": next(iter(project.works)), "detail": "What it develops further.", **quoted}]
+        relation = {"role": "extends", "target": next(iter(project.works)), "detail": "What it develops further.", **quoted}
+        entry["add_relations"] = [relation | {"supporting": [dict(passage) for passage in supporting]}]  # a copy, else YAML writes an alias
     return {"works": [entry]}
 
 
@@ -225,7 +252,7 @@ def _chosen(project: store.Project, keys: Sequence[str]) -> list[schema.Work]:
     if unknown := [key for key in keys if key not in project.works]:
         msg = f"no shown work of the project: {', '.join(unknown)}"
         raise ValueError(msg)
-    works = [work for _, group in sorting.works_by_section(project) for work in group]
+    works = [work for chapter in sorting.chapters(project) for work in chapter.works]
     return [work for work in works if (work.key in keys if keys else work.metadata.pdf is not None and work.claims == schema.Claims())]
 
 

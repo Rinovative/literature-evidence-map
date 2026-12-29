@@ -4,7 +4,8 @@ Responsibilities:
   - One test per rule of the adapter's module notes: node ids, bare texts and the evidence item of every row (with its
     text), the relation tables by role and id without diagnosed self-references, blocks joined by id, the derived date
     keys, author keys and method paths, PDF links through their folder below `pdfs/` (none for a record without its file), matrix keys
-    with the words of the language, the codes, legends and labels of each of two matrices,
+    with the words of the language, the codes and legends of each of two matrices, the ordered groups of the status
+    panel with every kind of evidence item under its short label,
     the geometry atlas with the sub-theme of a node and its region and the further places of a node (page key, sub-theme
     key or the theme itself, label, works), none for a node with one place; an item's further
     passages (`supporting`) and a place that is only the page sent empty; words copied per build; the start colouring
@@ -178,27 +179,51 @@ def test_matrix_keys_contribution_and_words_follow_the_project() -> None:
     assert ui["matrices"] == [{"label": "Matrix", "columns": [["count", "Count"], ["mass", "Mass"]], "legend": legend, "codeColours": {}}]
 
 
-def test_every_matrix_keeps_its_own_codes_and_the_evidence_labels_name_the_matrix_of_the_column() -> None:
+def test_every_kind_of_evidence_item_stands_in_its_group_under_a_label_without_the_groups_title() -> None:
+    first, project = shared.KEYS[0], shared.project("en")
+    work, stated = project.works[first], schema.Statement(text="Stated", locator=shared.locator())
+    uses = schema.Relation(id="r5", role="uses", target=shared.KEYS[1], detail="d", citing=shared.locator())
+    adopts = schema.Relation(id="r6", role="adopts", target=shared.KEYS[1], detail="d", citing=shared.locator())
+    tasks = schema.MatrixSpec(
+        key="t", label="Tasks", columns=[schema.MatrixColumn(key="track", label="Track")], codes=project.settings.matrices[0].codes
+    )
+    settings = project.settings.model_copy(update={"matrices": [*project.settings.matrices, tasks]})
+    product = schema.Product(category="c", configuration="c", model="m", price=schema.Price(text="1"), setup=stated)
+    resource = project.resources["r1"].model_copy(update={"kind": "industrial", "product": product})
+    changes = {"claims": schema.Claims(result=stated), "matrix": schema.WorkMatrix(scope=stated, cells={"count": "B", "track": "V"})}
+    project = _work(project, first, relations=[*work.relations, uses, adopts], **changes)
+    payloads = _payloads(dataclasses.replace(project, settings=settings, resources={"r1": resource}))
+
+    def shown(owner: str) -> dict[str, set[str]]:
+        items = payloads["dataset"]["evidence"][owner]
+        groups = {title: {item["label"] for item in items if item["group"] == key} for key, title in payloads["ui"]["evidenceGroups"]}
+        assert sum(map(len, groups.values())) == len(items)
+        return {title: labels for title, labels in groups.items() if labels}
+
+    assert list(shown(first).items()) == [
+        ("Statements", {"Result"}),
+        ("Matrix", {"Scope", "Count"}),  # the scope of the work stands with the first matrix
+        ("Tasks", {"Track"}),
+        ("Building blocks", {"Idea", "uses Block"}),
+        *((title, {"Second label"}) for title in ("Adopts from", "Uses", "Extends", "Compares with", "Cites")),
+    ]
+    assert list(shown("resource:r1").items()) == [
+        ("Statements", {"Setup"}),
+        ("Devices, data and software", {"described in First label", "used in First label", "used in Second label"}),
+    ]
+
+
+def test_every_matrix_keeps_its_own_codes_and_colours() -> None:
     first, project = shared.KEYS[0], shared.project("en")
     tint = schema.Colour(light="#0b5d8c", dark="#8fd3ff")
     codes = [schema.MatrixCode(code="B", meaning="Built", colour=tint), schema.MatrixCode(code="T", meaning="Trained")]
     tasks = schema.MatrixSpec(key="t", label="Tasks", columns=[schema.MatrixColumn(key="track", label="Track")], codes=codes)
-    scope = schema.Statement(text="At night", locator=shared.locator())
-    project = _work(project, first, matrix=schema.WorkMatrix(scope=scope, cells={"count": "B+V", "track": "B"}))
-
-    def shown(value: store.Project) -> tuple[list[dict[str, Any]], dict[str, str]]:
-        payloads = _payloads(value)
-        items = payloads["dataset"]["evidence"][first]
-        return payloads["ui"]["matrices"], {item["path"]: item["label"] for item in items if item["path"].startswith("matrix.")}
-
+    project = _work(project, first, matrix=schema.WorkMatrix(cells={"count": "B+V", "track": "B"}))
     both = project.settings.model_copy(update={"matrices": [*project.settings.matrices, tasks]})
-    (one, other), labels = shown(dataclasses.replace(project, settings=both))
+    one, other = _payloads(dataclasses.replace(project, settings=both))["ui"]["matrices"]
     assert ([code for code, _ in one["legend"]], one["codeColours"]) == (["B", "V", "B+V", graph_payloads.EMPTY_CELL], {})
     assert (other["legend"][0], [code for code, _ in other["legend"]]) == (["B", "Built"], ["B", "T", graph_payloads.EMPTY_CELL])
     assert other["codeColours"] == {"B": tint.model_dump()}
-    assert labels == {"matrix.scope": "Scope", "matrix.cells.count": "Matrix · Count", "matrix.cells.track": "Tasks · Track"}
-    alone = _work(project, first, matrix=schema.WorkMatrix(scope=scope))
-    assert shown(alone)[1] == {"matrix.scope": "Matrix · Scope"}  # the only matrix is named
 
 
 def test_the_page_starts_in_the_colouring_the_project_chose() -> None:
@@ -252,8 +277,8 @@ def test_the_atlas_names_the_sub_theme_of_a_node_that_has_one_and_carries_its_re
     graph = graph_data.project_graph(_work(project, shared.KEYS[0], classification=classification))
     geometry = graph_layout.compute_overview(graph)
     atlas = graph_payloads.page_payloads(graph, geometry, pdf_base=None, pdf_paths={})["atlas"]
-    sub = "Guided sampling"  # the work, and the block and the resource that follow it (the second work has none)
-    assert (atlas["sub"], atlas["of"][shared.KEYS[0]]) == ({shared.KEYS[0]: sub, "block:A001": sub, "resource:r1": sub}, "c1")
+    # the work, and the block and the resource that follow it (the second work has none)
+    assert (atlas["sub"], atlas["of"][shared.KEYS[0]]) == (dict.fromkeys((shared.KEYS[0], "block:A001", "resource:r1"), "c1a"), "c1")
     (region,) = geometry.subregions
     entry = {"key": "c1a", "label": "Guided sampling", "cluster": "c1", "color": atlas["groups"]["c1"]["color"], "caption": ["Guided sampling"]}
     assert atlas["subregions"] == {"c1a": entry | {"outline": [list(point) for point in region.outline], "anchor": list(region.anchor)}}
@@ -277,5 +302,5 @@ def test_the_atlas_lists_the_further_places_of_a_node_by_page_key_and_none_for_a
         first: [["c1", "c1b", "Surrogates", None], ["c2", None, "Other", None]],  # a sub-theme and a root, works unnumbered
         "resource:r1": [["c1", "c1b", "Surrogates", 1]],  # its two works lie in c1a and c1b: one work in the other place
     }
-    assert atlas["sub"][first] == "Guided sampling"  # the node's own sub-theme alone
+    assert atlas["sub"][first] == "c1a"  # the node's own sub-theme alone
     assert sorted(atlas["subregions"]) == ["c1a", "c1b"]

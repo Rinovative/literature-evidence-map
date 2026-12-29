@@ -2,34 +2,41 @@
 
 Responsibilities:
   - Project the records of the shown works (`outputs_checks.shown_project`, no excluded work) onto the sheets, in this
-    order: works (a row per work with the project's `presentation.xlsx_columns` first), one sheet per matrix of the
-    project (the works that show something in it), by method (family, method, works), builds on (a work and the works
-    that extend, adopt from or use it), implementations (a row per building-block assignment) and the legend (what each
-    sheet holds with its number of rows, the codes of the matrices, the marking rule)
+    order: works (a row per work with the project's `presentation.xlsx_columns` first, theme and sub-theme as a column
+    each), one sheet per matrix of the project (the works that show something in it), by method (family, method, works),
+    builds on (a work and the works that extend, adopt from or use it), implementations (guiding question, building
+    block, implementations) and the legend (what each sheet holds with its number of rows, the tiers and the codes of
+    the matrices, the order of the works, the marking rule)
   - Leave out a sheet without rows (never the works and the legend) and a column without a value in its sheet
-  - Give the works, the matrix and the implementations sheet an autofilter, and the two outline sheets Excel's row
-    grouping: a group row above its rows, everything below the first level collapsed
+  - Give the works and the matrix sheets an autofilter, and the three outline sheets Excel's row grouping: a bold group
+    row above its rows, everything below the first level collapsed
+  - Make each column as wide as its texts need (module notes) and wrap what is longer
+  - Link a work's citation label to its filed PDF and its key to its web page wherever a sheet shows them, and the words
+    of `code` and `weights` to their first address (module notes)
   - Fill a matrix cell with a pale tone of its code's `light` colour under black text, joined codes with that of their
     first coloured one; no other cell has a fill
   - Mark every statement, matrix cell and relation whose item is not `verified` (`outputs_checks.item_status`) in italic
-    grey, a tinted cell in italics alone, and the title of every work whose bibliography was not found in OpenAlex or
-    Crossref (`outputs_checks.bibliography_found`) the same way, followed by its label
+    grey, a tinted cell in italics alone, a text of the implementations sheet followed by its status word, and the title
+    of every work whose bibliography was not found in OpenAlex or Crossref (`outputs_checks.bibliography_found`) the same
+    way, followed by its label
   - Serialise the workbook in memory and return its bytes with the rows per sheet, the number of marked cells, the
     counts of the `unverified` and `missing` statement items and the works not found; a process temporary folder
     (openpyxl's scratch) inside a project refuses first
 
 Design principles:
   - The workbook's bytes are a pure function of the project: document times and zip member times are fixed
-    (`common.files.fix_zip_times`), widths come from one table and no formula or error value is written (every text is
-    a string, also one that starts with `=` or reads `#N/A`)
-  - Texts and link targets lose the characters XML 1.0 cannot hold (control characters other than tab and line breaks,
+    (`common.files.fix_zip_times`), widths follow from the texts alone and no formula or error value is written (every
+    text is a string, also one that starts with `=` or reads `#N/A`)
+  - Texts and web addresses lose the characters XML 1.0 cannot hold (control characters other than tab and line breaks,
     surrogates, U+FFFE and U+FFFF); a text longer than an Excel cell holds (32,767 UTF-16 code units) refuses the build
     instead of being cut, and the error names the sheet, the cell and what its row shows
   - Headers, sheet names and words come from one table per project language; the aspects' name (`aspects_label`, else
     «Aspekte» or «Aspects») fills the `{name}` of their headers, and a matrix sheet is named by the matrix's label under
     Excel's rules for sheet names
-  - The works and matrix sheets follow the sorting's one order, the deck's (`project_sorting.works_by_section`); the
-    outline sheets put the larger group first, the implementations follow the taxonomy
+  - The works and matrix sheets and the works of a building block follow the one order of the outputs, the deck's
+    (`project_sorting.chapters`); questions and blocks follow the taxonomy, the other outlines put the larger group first
+    and in it the works by tier or relation, then the newest first
+  - A tier stands as its code (its key) in every sheet, as in the deck; the legend gives its label and description
   - The look is the same in every project and theme, with Excel's automatic text colour, so copied rows carry no colours
     but the matrix tints
 
@@ -43,10 +50,23 @@ Notes:
   `relations[<id>]`. The works sheet counts the claims, the scope and every `how` and `transfer` whose item is not
   `verified`; the build summary counts each of these items once (an implementation's `how` and `transfer` as one), not
   the matrix cells and relations, nor the other evidence items of the graph projection that `status` and the page count.
+  Links: a PDF as `../pdfs/<path>` and an http(s) address, both percent-encoded; any other address gets no link and the
+  text stays plain. A work's web page is its DOI's (an arXiv id is stored as its DOI), without a DOI the open-access
+  address, else the OpenAlex record. Project `xlsx_columns` without `citation` leave the works sheet without a PDF link.
+  A group heading of «builds on» names its target work without a link.
+  Column width (`_width`), one rule for all sheets: the longest line among header and cells sets it, up to a cap of 60
+  digits, Excel's unit, at which a longer text wraps. Outliers wrap too and do not count: cells longer than 1.5 times
+  what 9 of 10 cells of the column need, so none in a column of fewer than ten. The header's longest word always fits.
+  A group row does not count and does not wrap: its text runs on over the empty cells beside it.
+  Row height: Excel fits a row without a stored height to its wrapped texts when it opens the file, so visible rows
+  store none. Whether it does so for a row that opens hidden is not documented, so a hidden row of several lines stores
+  its height, estimated from the wrapped texts and rather too high than too low.
 
 """
 
+import math
 import re
+import textwrap
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
@@ -83,52 +103,20 @@ _MAX_NAME, _NOT_NAME = 31, re.compile(r"[\[\]:*?/\\\s]+")  # Excel's rules for a
 _ROLES = ("extends", "adopts", "uses")  # the relations of the «builds on» sheet, the strongest first
 _CODE = "code."  # prefix of a matrix column's key: a project's column key may equal one of the fixed keys
 _IDENTITY = ("label", "year", "tier", "method")  # the columns before a matrix's own, which stay in view
-_WORK_COLUMNS = ("result", "limit", "title", "doi", "pdf", "code", "weights", "implementations", "unchecked", "key")  # after the chosen columns
+_WORK_COLUMNS = ("result", "limit", "title", "code", "weights", "implementations", "unchecked", "key")  # after the chosen columns
 _METHOD_COLUMNS = ("label", "year", "tier", "method_short", "mechanism", "result", "key")
 _RELATION_COLUMNS = ("role", "label", "year", "tier", "detail", "page", "key")
-_IMPLEMENTATION_COLUMNS = (
-    *("question", "group", "block", "label", "year", "name", "how", "transfer", "aspects", "transfer_aspects"),
-    *("place", "page", "status", "impl_id", "key"),
-)
+_IMPLEMENTATION_COLUMNS = ("label", "tier", "name", "how", "transfer", "aspects", "transfer_aspects", "key")
 _LEGEND_COLUMNS = ("sheet", "symbol", "about", "rows", "omitted")
-_WIDTHS: Mapping[str, tuple[float, bool]] = MappingProxyType(  # width and whether the column's texts wrap
-    {
-        "label": (26, False),
-        "year": (8, False),
-        "cluster": (34, False),
-        "method": (30, False),
-        "area": (26, False),
-        "mechanism": (60, True),
-        "result": (60, True),
-        "limit": (50, True),
-        "title": (50, True),
-        "doi": (28, False),
-        "pdf": (8, False),
-        "code": (10, False),
-        "weights": (11, False),
-        "implementations": (15, False),
-        "unchecked": (24, False),
-        "key": (34, False),
-        "scope": (60, False),
-        "detail": (60, True),
-        "page": (8, False),
-        "question": (34, True),
-        "group": (28, True),
-        "block": (28, True),
-        "name": (28, True),
-        "how": (60, True),
-        "transfer": (50, True),
-        "aspects": (24, True),
-        "transfer_aspects": (24, True),
-        "place": (24, True),
-        "sheet": (32, False),
-        "symbol": (10, False),
-        "about": (90, True),
-        "rows": (9, False),
-        "omitted": (24, False),
-    },
+_CHOSEN: Mapping[str, tuple[str, ...]] = MappingProxyType(  # the sheet's columns of a name in `xlsx_columns` where they are not that name
+    {"citation": ("label",), "cluster": ("theme", "subtheme")},
 )
-_DEFAULT_WIDTH, _CODE_WIDTH = (20.0, False), (13.0, True)  # a matrix column is narrow, so its header wraps
+# Column widths in digits of the sheet's font, Excel's unit (module notes): the bounds, what counts as an outlier and the room beside a text.
+_LEAST, _CAP = 6, 60
+_USUAL, _OUTLIER = 0.9, 1.5  # an outlier needs more than 1.5 times what 9 of 10 cells do
+_WIDE, _BOLD = 1.3, 1.1  # a capital, `m` or `w` against a digit, bold against plain text
+_MARGIN, _BUTTON, _INDENT = 2, 3, 1.5  # the cell's margins, a header's filter button, an outline level
+_LINE, _MAX_HEIGHT = 15, 409  # points of a line of text and of the highest row Excel holds
 # Texts as (German, English) pairs: sheet names, what a sheet holds, column headers (`{name}`: the aspects' name) and words.
 _SHEET_NAMES: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
@@ -155,8 +143,8 @@ _ABOUT: Mapping[str, tuple[str, str]] = MappingProxyType(
             "Works others of the project build on, and below each the works that do; the plus at the margin opens a group.",
         ),
         "implementations": (
-            "Eine Zeile je Baustein und Leitfrage, denen eine Umsetzung zugeordnet ist.",
-            "One row per building block and guiding question an implementation is assigned to.",
+            "Umsetzungen nach Leitfrage und Baustein, unter jedem ihrer Bausteine; das Plus am Rand öffnet eine Gruppe.",
+            "Implementations by guiding question and building block, under each of their blocks; the plus at the margin opens a group.",
         ),
     },
 )
@@ -167,7 +155,8 @@ _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "title": ("Titel", "Title"),
         "year": ("Jahr", "Year"),
         "tier": ("Stufe", "Tier"),
-        "cluster": ("Cluster", "Cluster"),
+        "theme": ("Thema", "Theme"),
+        "subtheme": ("Unterthema", "Sub-theme"),
         "method": ("Methode", "Method"),
         "method_short": ("Kurzname", "Short name"),
         "area": ("Bereich", "Area"),
@@ -175,8 +164,6 @@ _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "mechanism": ("Mechanismus", "Mechanism"),
         "result": ("Ergebnis", "Result"),
         "limit": ("Geltungsbereich", "Limit"),
-        "doi": ("DOI", "DOI"),
-        "pdf": ("PDF", "PDF"),
         "code": ("Code", "Code"),
         "weights": ("Gewichte", "Weights"),
         "implementations": ("Umsetzungen", "Implementations"),
@@ -185,19 +172,13 @@ _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "role": ("Beziehung", "Relation"),
         "detail": ("Was übernommen wird", "What is taken up"),
         "page": ("Seite", "Page"),
-        "question": ("Frage", "Question"),
-        "group": ("Gruppe", "Group"),
-        "block": ("Baustein", "Block"),
         "name": ("Umsetzung", "Implementation"),
         "how": ("Wie", "How"),
         "transfer": ("Transfer", "Transfer"),
         "aspects": ("{name}", "{name}"),
         "transfer_aspects": ("{name} im Transfer", "{name} in transfer"),
-        "place": ("Ort", "Place"),
-        "status": ("Status", "Status"),
-        "impl_id": ("Umsetzungs-ID", "Implementation id"),
         "sheet": ("Blatt", "Sheet"),
-        "symbol": ("Kürzel", "Code"),  # of a matrix, apart from a work's source code
+        "symbol": ("Kürzel", "Code"),  # of a tier or a matrix, apart from a work's source code
         "about": ("Inhalt", "Contents"),
         "rows": ("Zeilen", "Rows"),
         "omitted": ("Weggelassene Arbeiten", "Works left out"),
@@ -208,16 +189,29 @@ _WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "aspects": ("Aspekte", "Aspects"),  # the project's name for its aspects when it sets no `aspects_label`
         "work": ("Arbeit", "work"),
         "works": ("Arbeiten", "works"),
+        "implementation": ("Umsetzung", "implementation"),
+        "implementations": ("Umsetzungen", "implementations"),
         "no_family": ("(ohne Familie)", "(no family)"),
         "no_method": ("(ohne Methode)", "(no method)"),
+        "no_block": ("(ohne Baustein)", "(no block)"),
         "other": ("(andere)", "(other)"),  # question of an implementation without assignment whose text names no guiding question
         "extends": ("erweitert", "extends"),  # the relation words of the page
         "adopts": ("übernimmt aus", "adopts from"),
         "uses": ("verwendet", "uses"),
+        "links": (
+            "Das Zitierlabel öffnet das abgelegte PDF, der Schlüssel die Webseite der Arbeit (ihre DOI).",
+            "The citation label opens the filed PDF, the key the work's web page (its DOI).",
+        ),
+        "order": (
+            "Arbeiten und Matrizen stehen in der Reihenfolge der Präsentation: nach Stufe, Thema und Unterthema, darin die neuesten zuerst.",
+            "Works and matrices stand in the order of the deck: by tier, theme and sub-theme, the newest first within each.",
+        ),
         "marking": (
-            "Kursiv grau: im PDF-Text nicht bestätigt (in einer eingefärbten Zelle nur kursiv). "
+            "Kursiv grau: im PDF-Text nicht bestätigt (in einer eingefärbten Zelle nur kursiv), bei einer Umsetzung mit dem Status: "
+            f"[{checks.STATUS_LABELS['de']['unverified']}] oder, ohne Zitat, [{checks.STATUS_LABELS['de']['missing']}]. "
             f"Ein kursiv grauer Titel: Bibliografie {checks.BIBLIOGRAPHY_LABELS['de']}.",
-            "Italic grey: not confirmed in the PDF text (in a tinted cell italics alone). "
+            "Italic grey: not confirmed in the PDF text (in a tinted cell italics alone), for an implementation with its status: "
+            f"[{checks.STATUS_LABELS['en']['unverified']}] or, without a quote, [{checks.STATUS_LABELS['en']['missing']}]. "
             f"An italic grey title: bibliography {checks.BIBLIOGRAPHY_LABELS['en']}.",
         ),
         "evidence": (
@@ -290,7 +284,7 @@ class XlsxSummary:
 
 
 def _text(value: str) -> str:
-    """Return the text without the characters XML 1.0 cannot hold; every cell text, link target and sheet name passes here."""
+    """Return the text without the characters XML 1.0 cannot hold; every cell text, web address and sheet name passes here."""
     return _NOT_XML.sub("", value)
 
 
@@ -314,14 +308,30 @@ def _sheet_name(label: str, taken: set[str]) -> str:
     return name
 
 
+def _web(addresses: Iterable[str]) -> str | None:
+    """Return the first http(s) address, percent-encoded, or None without one."""
+    encoded = (quote(_text(address).strip(), safe="%/:?#[]@!$&'()*+,;=") for address in addresses)  # what is reserved or encoded already stays
+    return next((url for url in encoded if url.lower().startswith(("http://", "https://"))), None)
+
+
+def _page(metadata: schema.Metadata) -> str | None:
+    """Return the address of the work's web page (module notes), None without one."""
+    if doi := schema.normalize_doi(_text(metadata.doi or "")):
+        return f"https://doi.org/{quote(doi, safe='/')}"
+    opened = metadata.open_access.url if metadata.open_access else None
+    record = f"https://openalex.org/{metadata.openalex_id}" if metadata.openalex_id else None
+    return _web(filter(None, (opened, record)))
+
+
 def _linked(word: str, links: list[schema.Link]) -> _Styled | None:
-    """Return the word linked to the first of the links, or None without links."""
-    return _Styled(word, links[0].url) if links else None
+    """Return the word linked to the first web address of the links, the word alone without one, or None without links."""
+    return _Styled(word, _web(link.url for link in links)) if links else None
 
 
-def _marked(work: schema.Work, path: str, text: str) -> _Cell:
-    """Return the text of the work's item at the path, marked unless the item is `verified`."""
-    return text if checks.item_status(work, path) == "verified" else _Styled(text, marked=True)
+def _marked(work: schema.Work, path: str, text: str, statuses: Mapping[checks.Status, str] | None = None) -> _Cell:
+    """Return the text of the work's item at the path, marked unless the item is `verified`, then followed by its status word if words are given."""
+    status = checks.item_status(work, path)
+    return text if status == "verified" else _Styled(f"{text} [{statuses[status]}]" if statuses else text, marked=True)
 
 
 def _statements(work: schema.Work) -> list[tuple[str, schema.Statement]]:
@@ -345,8 +355,8 @@ class _View:
 
         self.names, self.about, self.words = chosen(_SHEET_NAMES), chosen(_ABOUT), chosen(_WORDS)
         self.headers = {key: text.format(name=settings.aspects_label or self.words["aspects"]) for key, text in chosen(_HEADERS).items()}
-        self.tiers = {tier.key: (rank, tier.label) for rank, tier in enumerate(settings.tiers)}
-        self.works = [work for _, works in sorting.works_by_section(project) for work in works]  # the deck's order
+        self.ranks = {tier.key: rank for rank, tier in enumerate(settings.tiers)}
+        self.works = [work for chapter in sorting.chapters(project) for work in chapter.works]  # the deck's order
 
     def sheets(self) -> list[_Sheet]:
         """Return the sheets in their order, without those that have no rows, and the legend last."""
@@ -361,53 +371,48 @@ class _View:
         return {column: self.headers[column] for column in columns if not rows or any(row.cells.get(column) not in (None, "") for row in rows)}
 
     def identity(self, work: schema.Work) -> dict[str, _Cell]:
-        """Return the cells every sheet shows of a work: citation, year, tier, method and key."""
-        metadata, tier = work.metadata, work.classification.tier
-        shown = self.tiers[tier][1] if tier in self.tiers else tier
-        return {"label": metadata.citation_label, "year": metadata.year, "tier": shown, "method": work.classification.method, "key": work.key}
+        """Return the cells the sheets show of a work: citation (linked to its PDF), year, tier code, method and key (linked to its web page)."""
+        metadata, classification = work.metadata, work.classification
+        path = self.pdf_paths.get(metadata.pdf.name) if metadata.pdf else None
+        pdf = None if path is None else f"../{common.paths.PDFS.as_posix()}/{quote(path, safe='/')}"
+        own = {"label": _Styled(metadata.citation_label, pdf), "year": metadata.year}
+        return {**own, "tier": classification.tier, "method": classification.method, "key": _Styled(work.key, _page(metadata))}
 
     def claim(self, work: schema.Work, name: str) -> _Cell:
         statement = getattr(work.claims, name)
         return None if statement is None else _marked(work, f"claims.{name}", statement.text)
 
-    def heading(self, name: str, works: int, column: str, level: int = 0) -> _Row:
-        """Return the row of an outline group: its name and number of works."""
-        return _Row(f"group {name}", {column: f"{name} \N{MIDDLE DOT} {works} {self.words['work' if works == 1 else 'works']}"}, level)
-
-    def pdf(self, pdf: schema.PdfFile | None) -> _Cell:
-        """Return the word linked to `../pdfs/<path below pdfs/>` (percent-encoded, `/` kept), the word alone without a filed file."""
-        if pdf is None:
-            return None
-        path = self.pdf_paths.get(pdf.name)
-        return self.headers["pdf"] if path is None else _Styled(self.headers["pdf"], f"../{common.paths.PDFS.as_posix()}/{quote(path, safe='/')}")
+    def heading(self, name: str, number: int, column: str, level: int = 0, counted: str = "work") -> _Row:
+        """Return the row of an outline group: its name and the number of works or implementations (`counted`) in it."""
+        return _Row(f"group {name}", {column: f"{name} \N{MIDDLE DOT} {number} {self.words[counted if number == 1 else f'{counted}s']}"}, level)
 
     def overview(self) -> _Sheet:
         """Return the works sheet: a row per work, the project's `xlsx_columns` first."""
         settings = self.project.settings
-        clusters = {section.key: section.text for section in sorting.sections(self.project.taxonomy)}
+        sections = {section.key: section for section in sorting.sections(self.project.taxonomy)}
         contributions, not_found = schema.CONTRIBUTION_LABELS[settings.language], checks.BIBLIOGRAPHY_LABELS[settings.language]
         rows = []
         for work in self.works:
             metadata, classification, links = work.metadata, work.classification, work.links
-            doi, title = metadata.doi, metadata.title
+            title = metadata.title
+            section = sections[classification.cluster] if classification.cluster else None
             cells: dict[str, _Cell] = {
                 **self.identity(work),
-                "cluster": clusters[classification.cluster] if classification.cluster else None,
+                "theme": sections[section.root].name if section else None,
+                "subtheme": section.name if section and section.key != section.root else None,
                 "area": classification.area,
                 "contribution": contributions[classification.contribution] if classification.contribution else None,
                 "mechanism": slides.mechanism(work),
                 "result": self.claim(work, "result"),
                 "limit": self.claim(work, "limit"),
                 "title": title if checks.bibliography_found(work) else _Styled(f"{title} [{not_found}]", marked=True),
-                "doi": _Styled(doi, doi if doi.startswith("http") else f"https://doi.org/{doi}") if doi else None,
-                "pdf": self.pdf(metadata.pdf),
                 "code": _linked(self.headers["code"], links.code),
                 "weights": _linked(self.headers["weights"], links.weights),
                 "implementations": len(work.implementations),
                 "unchecked": sum(checks.item_status(work, path) != "verified" for path, _ in _statements(work)),
             }
             rows.append(_Row(f"work {work.key}", cells))
-        columns = ("label" if name == "citation" else name for name in settings.presentation.xlsx_columns)
+        columns = (column for name in settings.presentation.xlsx_columns for column in _CHOSEN.get(name, (name,)))
         return _Sheet(self.names["works"], self.about["works"], self.used((*columns, *_WORK_COLUMNS), rows), rows, frozen=1, filtered=True)
 
     def matrix(self, matrix: schema.MatrixSpec, taken: set[str]) -> _Sheet | None:
@@ -456,84 +461,88 @@ class _View:
                     rows.append(_Row(f"work {work.key}", {**self.identity(work), **own, "result": self.claim(work, "result")}, level + 1))
         return _Sheet(self.names["methods"], self.about["methods"], self.used(_METHOD_COLUMNS, rows), rows)
 
-    def rank(self, work: schema.Work) -> tuple[int, str, str]:
-        """Return the place of a work by tier order, citation and key, a work without a tier last."""
+    def rank(self, work: schema.Work) -> tuple[int, int, str, str]:
+        """Return the place of a work by tier order, then newest first, citation and key; without a tier or year last."""
         tier = work.classification.tier
-        return self.tiers[tier][0] if tier in self.tiers else len(self.tiers), work.metadata.citation_label, work.key
+        place = self.ranks[tier] if tier in self.ranks else len(self.ranks)
+        return place, -(work.metadata.year or 0), work.metadata.citation_label, work.key
 
     def relations(self) -> _Sheet:
         """Return the outline of the works others build on; a work counts once per target, in its strongest role (`_ROLES`)."""
         works = self.project.works
-        users: dict[str, list[tuple[int, str, str, schema.Relation]]] = {}
+        users: dict[str, list[tuple[int, int, str, str, schema.Relation]]] = {}
         for work in works.values():
             strongest: dict[str, schema.Relation] = {}
             for relation in sorted((item for item in work.relations if item.role in _ROLES), key=lambda item: _ROLES.index(item.role)):
                 if relation.target in works and relation.target != work.key:
                     strongest.setdefault(relation.target, relation)
             for target, relation in strongest.items():
-                users.setdefault(target, []).append((_ROLES.index(relation.role), work.metadata.citation_label, work.key, relation))
+                place = (_ROLES.index(relation.role), -(work.metadata.year or 0), work.metadata.citation_label, work.key)
+                users.setdefault(target, []).append((*place, relation))
         rows = []
         for target, found in sorted(users.items(), key=lambda item: (-len(item[1]), works[item[0]].metadata.citation_label, item[0])):
             named = (works[target].metadata.citation_label, works[target].classification.method_short)
             rows.append(self.heading(" \N{MIDDLE DOT} ".join(filter(None, named)), len(found), "role"))
-            for _, _, key, relation in sorted(found, key=lambda item: item[:3]):
+            for *_, key, relation in sorted(found, key=lambda item: item[:4]):
                 own = {"role": self.words[relation.role], "detail": _marked(works[key], f"relations[{relation.id}]", relation.detail)}
                 rows.append(_Row(f"work {key}", self.identity(works[key]) | own | {"page": relation.citing.page}, 1))
         return _Sheet(self.names["relations"], self.about["relations"], self.used(_RELATION_COLUMNS, rows), rows)
 
     def implementations(self) -> _Sheet:
-        """Return a row per assignment, ordered by question, group and block of the taxonomy, then year, citation and key.
+        """Return the outline of the implementations by guiding question and building block, both in the order of the taxonomy.
 
-        An implementation without assignment has one row without group and block, its question the guiding question whose
-        name its text equals, else «(other)»; what the taxonomy does not place comes last.
+        A block's heading also names the method groups that hold it, by which the blocks of a question are ordered. An
+        implementation stands under each block it is assigned to, inside a block in the order of the works. One without
+        assignment stands under the last heading, «(no block)», of the guiding question whose name its text equals, else
+        of «(other)», the last question.
         """
-        taxonomy, statuses = self.project.taxonomy, checks.STATUS_LABELS[self.project.settings.language]
+        taxonomy, words, statuses = self.project.taxonomy, self.words, checks.STATUS_LABELS[self.project.settings.language]
         questions, groups, aspects = taxonomy.guiding_questions, taxonomy.method_groups, {item.code: item.label for item in taxonomy.aspects}
         blocks = {block.id: place for place, block in enumerate(taxonomy.building_blocks)}
-        placed: list[tuple[tuple[int, list[int], int, bool, int, str, str], _Row]] = []
+        placed: dict[int, dict[tuple[tuple[int, ...], int], list[_Row]]] = {}  # by question, then by the block's groups and the block
         for work in self.works:
             for item in work.implementations:
-                path, locator = f"implementations[{item.legacy_id}]", item.how.locator
-                shared: dict[str, _Cell] = {
+                path = f"implementations[{item.legacy_id}]"
+                cells: dict[str, _Cell] = {
                     **self.identity(work),
                     "name": item.name,
-                    "how": _marked(work, path, item.how.text),
-                    "transfer": None if item.transfer is None else _marked(work, path, item.transfer.text),
+                    "how": _marked(work, path, item.how.text, statuses),
+                    "transfer": None if item.transfer is None else _marked(work, path, item.transfer.text, statuses),
                     "aspects": "; ".join(aspects[code] for code in item.aspects),
                     "transfer_aspects": "; ".join(aspects[code] for code in item.transfer_aspects),
-                    "place": locator.place,
-                    "page": locator.page,
-                    "status": statuses[checks.item_status(work, path)],
-                    "impl_id": item.legacy_id,
                 }
+                row = _Row(f"work {work.key}, implementation {item.legacy_id}", cells, 2)
                 for assigned in item.assignments or (None,):
                     asked = (entry.id == assigned.question if assigned else entry.name == item.question for entry in questions)
                     question = next((place for place, found in enumerate(asked) if found), len(questions))
-                    block = blocks[assigned.block] if assigned else len(blocks)
-                    held = [place for place, group in enumerate(groups) if assigned and assigned.block in group.members]
-                    cells = shared | {
-                        "question": questions[question].name if question < len(questions) else self.words["other"],
-                        "group": "; ".join(groups[place].name for place in held),
-                        "block": taxonomy.building_blocks[block].name if assigned else None,
-                    }
-                    year = work.metadata.year
-                    order = (question, held or [len(groups)], block, year is None, year or 0, work.metadata.citation_label, work.key)
-                    placed.append((order, _Row(f"work {work.key}, implementation {item.legacy_id}", cells)))
-        rows = [row for _, row in sorted(placed, key=lambda item: item[0])]
-        name = "implementations"
-        return _Sheet(self.names[name], self.about[name], self.used(_IMPLEMENTATION_COLUMNS, rows), rows, filtered=True)
+                    held = tuple(place for place, group in enumerate(groups) if assigned and assigned.block in group.members)
+                    place = (held or (len(groups),), blocks[assigned.block] if assigned else len(blocks))
+                    placed.setdefault(question, {}).setdefault(place, []).append(row)
+        rows, column, counted = [], "label", "implementation"
+        for question, below in sorted(placed.items(), key=lambda item: item[0]):
+            name = questions[question].name if question < len(questions) else words["other"]
+            rows.append(self.heading(name, len({row.origin for found in below.values() for row in found}), column, 0, counted))
+            for (held, block), found in sorted(below.items(), key=lambda item: item[0]):
+                name = taxonomy.building_blocks[block].name if block < len(blocks) else words["no_block"]
+                holding = "; ".join(groups[place].name for place in held if place < len(groups))
+                rows.append(self.heading(" \N{MIDDLE DOT} ".join(filter(None, (name, holding))), len(found), column, 1, counted))
+                rows += found
+        return _Sheet(self.names["implementations"], self.about["implementations"], self.used(_IMPLEMENTATION_COLUMNS, rows), rows)
 
     def legend(self, built: list[_Sheet]) -> _Sheet:
-        """Return the legend: a line per sheet, the codes of the matrices with meaning and tint, the marking and where the quotes stand."""
+        """Return the legend: the sheets, the tiers, the matrices' codes with meaning and tint, the links, order, marking and quotes' place."""
         rows = [
             _Row(f"sheet {sheet.title}", {"sheet": sheet.title, "about": sheet.about, "rows": len(sheet.rows), "omitted": sheet.omitted})
             for sheet in built
         ]
+        for tier in self.project.settings.tiers:
+            meaning = ": ".join(dict.fromkeys((tier.label, tier.description)))  # as the deck's legend
+            rows.append(_Row(f"tier {tier.key}", {"symbol": tier.key, "about": f"{self.headers['tier']} \N{MIDDLE DOT} {meaning}"}))
         for sheet in built:
             for entry in sheet.codes:
                 code = _Styled(entry.code, tint=entry.colour.light if entry.colour else None)
                 rows.append(_Row(f"code {entry.code} of {sheet.title}", {"sheet": sheet.title, "symbol": code, "about": entry.meaning}))
-        rows += [_Row(name, {"about": self.words[name]}) for name in ("marking", "evidence")]
+        rows += [_Row(name, {"about": self.words[name]}) for name in ("links", "order", "marking", "evidence")]
         headers = self.used(_LEGEND_COLUMNS, rows)
         return _Sheet(self.names["legend"], "", headers, rows)
 
@@ -563,7 +572,7 @@ def _write(cell: "Cell", value: _Cell, origin: str, sheet: str) -> None:
     if isinstance(shown, str):  # a text that starts with "=" or reads "#N/A" stays a string, no formula or error value
         cell.data_type = "s"
     if styled and styled.link:
-        cell.hyperlink, cell.font = _text(styled.link), _LINK
+        cell.hyperlink, cell.font = styled.link, _LINK
     elif styled and styled.tint:
         cell.fill = PatternFill("solid", fgColor=_pale(styled.tint))
         cell.font = Font(name=_FACE, size=11, italic=styled.marked, color="000000")
@@ -571,23 +580,44 @@ def _write(cell: "Cell", value: _Cell, origin: str, sheet: str) -> None:
         cell.font = _MARK
 
 
+def _extent(text: str) -> float:
+    """Return the digits the longest line of the text is wide in the sheet's font: `_WIDE` for a capital, `m` or `w`, one for any other character."""
+    return max((sum(_WIDE if letter.isupper() or letter in "mw" else 1 for letter in line) for line in text.splitlines()), default=0)
+
+
+def _width(header: str, button: int, needs: Iterable[float]) -> int:
+    """Return the width of a column from its header, the room of the header's filter button and what its cells need (module notes)."""
+    known = sorted([_BOLD * _extent(header) + button, *needs])
+    usual = known[math.ceil(_USUAL * len(known)) - 1]
+    longest = max(need for need in known if need <= _OUTLIER * usual)
+    word = _BOLD * max(map(_extent, header.split()), default=0) + button
+    return math.ceil(min(max(longest, word, _LEAST), _CAP)) + _MARGIN
+
+
 def _fill(sheet: Worksheet, content: _Sheet) -> None:
-    """Write the header and rows with widths, alignment, frozen panes and the autofilter or the collapsed outline."""
+    """Write the header and rows with widths, alignment, frozen panes and the autofilter or the collapsed outline with its row heights."""
     rows = content.rows
+    groups = {number for number, (row, following) in enumerate(pairwise(rows), start=2) if following.level > row.level}
+    lines = Counter[int]()  # of the highest cell by row
     for index, (column, header) in enumerate(content.headers.items(), start=1):
-        coded = column.startswith(_CODE)
-        width, wrapped = _CODE_WIDTH if coded else _WIDTHS.get(column, _DEFAULT_WIDTH)
-        sheet.column_dimensions[get_column_letter(index)].width = width
-        across = "center" if coded else None
+        texts: dict[int, tuple[str, float]] = {}  # by row what sets width and height: a cell's text and the room of its indent
+        across = "center" if column.startswith(_CODE) else None
         head = cast("Cell", sheet.cell(1, index))  # a fresh sheet has no merged cells
         _write(head, header, "header", content.title)
-        head.font, head.alignment = _HEADER, Alignment(horizontal=across, vertical="top", wrap_text=coded)
-        plain = Alignment(horizontal=across, vertical="top", wrap_text=wrapped and not coded)
+        head.font, head.alignment = _HEADER, Alignment(horizontal=across, vertical="top", wrap_text=True)
         for number, row in enumerate(rows, start=2):
-            cell = cast("Cell", sheet.cell(number, index))
+            cell, indent = cast("Cell", sheet.cell(number, index)), row.level if index == 1 else 0
             _write(cell, row.cells.get(column), row.origin, content.title)
-            indented = index == 1 and row.level > 0
-            cell.alignment = Alignment(horizontal="left", vertical="top", indent=row.level) if indented else plain
+            cell.alignment = Alignment(horizontal="left" if indent else across, vertical="top", indent=indent, wrap_text=number not in groups)
+            if number in groups:
+                cell.font = _HEADER
+            elif cell.value is not None:
+                texts[number] = (str(cell.value), _INDENT * indent)
+        width = _width(header, _BUTTON if content.filtered else 0, (_extent(text) + room for text, room in texts.values()))
+        sheet.column_dimensions[get_column_letter(index)].width = width
+        for number, (text, room) in texts.items():
+            wrapped = (textwrap.wrap(line, int(width - _MARGIN - room)) for line in text.splitlines())
+            lines[number] = max(lines[number], sum(len(line) or 1 for line in wrapped))
     sheet.freeze_panes = f"{get_column_letter(content.frozen + 1)}2"
     if content.filtered:
         sheet.auto_filter.ref = f"A1:{get_column_letter(len(content.headers))}{len(rows) + 1}"
@@ -595,9 +625,10 @@ def _fill(sheet: Worksheet, content: _Sheet) -> None:
         sheet.sheet_properties.outlinePr = Outline(summaryBelow=False)
         sheet.sheet_format.outlineLevelRow = deepest  # Excel draws the outline margin by it
         for number, row in enumerate(rows, start=2):
-            sheet.row_dimensions[number].outlineLevel, sheet.row_dimensions[number].hidden = row.level, row.level > 0
-        for number, (row, following) in enumerate(pairwise(rows), start=2):
-            sheet.row_dimensions[number].collapsed = following.level > row.level
+            dimension = sheet.row_dimensions[number]
+            dimension.outlineLevel, dimension.hidden, dimension.collapsed = row.level, row.level > 0, number in groups
+            if row.level and lines[number] > 1:
+                dimension.height = min(_LINE * lines[number], _MAX_HEIGHT)
 
 
 def _serialize(workbook: Workbook) -> bytes:

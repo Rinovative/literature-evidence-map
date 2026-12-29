@@ -12,8 +12,8 @@ Responsibilities:
   - Hold a work's authors split into family and given part (`AuthorName`), optional and then exactly one per author
   - Hold a work's publication data from Crossref and OpenAlex (`Publication`: one merged set of string values, the
     providers that supplied them), optional so a record without it loads and dumps unchanged
-  - Hold the slide texts and figure choices of a work's detail slide (`Slide`: four statements, a footnote and at most
-    three groups of one or two figures by page, caption and, if stated, region)
+  - Hold the slide texts and figure choices of a work's detail slide (`Slide`: four statements and at most three groups
+    of one or two figures by page, caption and, if stated, region)
   - Hold the candidate ledger's records and the search bounds of `project.yaml`: a candidate's discoveries (each route
     with its own fields, no other route's), its normalised DOI and the later hit of a recorded candidate (`CandidateHit`)
   - Hold an entry of the project's one exclusion list (`Exclusion`)
@@ -370,11 +370,11 @@ class Presentation(_Record):
     """How the outputs order a project's works (`presentation` in `project.yaml`); the defaults are the look before the choice.
 
     `slide_columns` and `xlsx_columns` are the overview columns of deck and workbook in their order, `graph_colours` the
-    colouring the graph page starts with; a work without a value of a column gets an empty cell. The deck's overview
-    groups by the project's topic clusters and sub-themes, the one sorting of the outputs (`project_sorting`).
+    colouring the graph page starts with; a work without a value of a column gets an empty cell. Deck and workbook list
+    the works in the one sorting of the outputs (`project_sorting.chapters`): by tier, topic cluster and sub-theme, the newest first.
     """
 
-    slide_columns: Annotated[list[Column], Field(min_length=1)] = ["citation", "method", "mechanism", "tier"]
+    slide_columns: Annotated[list[Column], Field(min_length=1)] = ["citation", "method", "mechanism"]
     xlsx_columns: list[Column] = ["citation", "year", "tier", "cluster", "method", "area", "contribution"]
     graph_colours: Literal["year", "tier"] = "year"
 
@@ -401,7 +401,6 @@ class ProjectSettings(_Record):
     """
 
     schema_version: Annotated[int, Field(ge=SCHEMA_VERSION, le=SCHEMA_VERSION)]  # a strict int: Literal[3] would take YAML `3.0` for 3
-    name: str
     title: str
     language: Language
     outputs: list[Output] = []
@@ -717,13 +716,17 @@ class Implementation(_Record):
 
 
 class Relation(_Record):
-    """Relation of the citing work to a work, or to a building block for `uses_block`; `id` selects it in a field path."""
+    """Relation of the citing work to a work, or to a building block for `uses_block`; `id` selects it in a field path.
+
+    `citing` is its primary evidence, `supporting` holds further quotes that support it.
+    """
 
     id: Annotated[str, StringConstraints(pattern=rf"^r{ITEM_NUMBER_PATTERN}$")]
     role: RelationRole
     target: str
     detail: str
     citing: Locator
+    supporting: list[Locator] = []
 
 
 def _check_region(value: object) -> object:
@@ -750,15 +753,14 @@ class SlideFigure(_Record):
 class Slide(_Record):
     """The texts and figures of a work's detail slide, as the agent filed them; a work with a statement text gets one.
 
-    The four statements fill the slide's fields, `footnote` the line below them; `figures` holds at most three groups
-    of one or two figures, each group a figure slide. The deck build verifies the captions and crops the figures.
+    The four statements fill the slide's fields; `figures` holds at most three groups of one or two figures, each group a
+    figure slide. The deck build verifies the captions and crops the figures.
     """
 
     problem: Statement | None = None
     core: Statement | None = None
     results: Statement | None = None
     scope: Statement | None = None
-    footnote: str | None = None
     figures: Annotated[list[Annotated[list[SlideFigure], Field(min_length=1, max_length=2)]], Field(max_length=3)] = []
 
 
@@ -927,10 +929,14 @@ class CandidateHit(_Record):
 
 # ---------------------------------------------------------------- exclusions.yaml
 class Exclusion(_Record):
-    """Entry of `exclusions.yaml`: a candidate (OpenAlex id), work or resource (key) the project leaves out, with the reason."""
+    """Entry of `exclusions.yaml`: a candidate (OpenAlex id), work or resource (key) the project leaves out, with the reason.
+
+    With `until_pdf` a work is out only because nobody has its PDF: it is still searched, and is back once it holds one.
+    """
 
     id: NonBlank
     reason: NonBlank
+    until_pdf: bool = False
 
 
 # ---------------------------------------------------------------- fetched/

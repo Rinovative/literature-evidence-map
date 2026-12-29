@@ -1,17 +1,20 @@
 """Names of the entries of a literature project folder: the one place that spells them (REFERENCE.md section 2).
 
 Responsibilities:
-  - Name the entries the user works with (`OUTPUTS`, `PDFS`, `INBOX` with `ZOTERO`) and `RECORDS`, the one folder that holds everything the
-    tool and the agent keep: the settings `PROJECT_FILE`, `TAXONOMY`, `WORKS`, `RESOURCES`, `CANDIDATES`,
-    `EXCLUSIONS_FILE`, `FETCHED`, `REPORTS`, `BUILD_STATE`, the optional `ARCHITECTURE_FILE` with `ARCHITECTURE`, the project's lock
-    file `LOCK` and write slot `SLOT`, and the `WRITE_FOLDERS` the commands write into
+  - Name the folder that is passed on (`shared`: the folder in the project folder that has its name) with `outputs` and `pdfs`,
+    the user's `INBOX` with `ZOTERO`, and `RECORDS`, the one folder that holds everything the tool and the agent keep: the
+    settings `PROJECT_FILE`, `TAXONOMY`, `WORKS`, `RESOURCES`, `CANDIDATES`, `EXCLUSIONS_FILE`, `FETCHED`, `REPORTS`,
+    `BUILD_STATE`, the optional `ARCHITECTURE_FILE` with `ARCHITECTURE`, the project's lock file `LOCK` and write slot
+    `SLOT`, and the `WRITE_FOLDERS` the commands write into
   - Refuse a folder that is no project folder of this version (`require_records`: the layout of version 0.1.0, a
-    `RECORDS` that is a symbolic link, no `PROJECT_FILE`), which every reader and writer of a project calls before it
-    locks or reads anything
+    `RECORDS` that is a symbolic link, no `PROJECT_FILE`, no shared folder), which every reader and writer of a project
+    calls before it locks or reads anything
 
 Design principles:
   - Every name is a path relative to the project folder, so a message names the path the user finds; no other module spells
     a project path literally
+  - A project has one name, the project folder's: the shared folder and the outputs carry it, so a passed-on folder says
+    what it is; a project folder renamed without its shared folder is refused, not given a second, empty one
   - A folder is a project folder iff `PROJECT_FILE` is a file; a reader or writer takes it only with a real `RECORDS`
     folder, so the project's `LOCK` and `SLOT` lie in the folder itself; the 0.1.0 layout (a `project.yaml` directly in
     the folder and no `records/`) is refused with one message, never read or converted
@@ -23,8 +26,8 @@ This module does NOT:
 import os
 from pathlib import Path
 
-OUTPUTS = Path("outputs")  # built outputs and `.bib` cuts, beside `PDFS`, so the deck's links `../pdfs/<name>` reach the PDFs
-PDFS = Path("pdfs")  # the filed PDFs, named by work key, in the folders of their topic clusters (`project.pdfs`)
+OUTPUTS = Path("outputs")  # in the shared folder: built outputs and `.bib` cuts, beside `PDFS`, so their links `../pdfs/<name>` reach the PDFs
+PDFS = Path("pdfs")  # in the shared folder: the filed PDFs, named by work key, in the folders of their topic clusters (`project.pdfs`)
 INBOX = Path("inbox")  # the PDFs the user adds
 ZOTERO = INBOX / "zotero"  # the PDFs `collect` takes from the user's Zotero library
 RECORDS = Path("records")  # everything the tool and the agent keep
@@ -42,23 +45,39 @@ ARCHITECTURE_FILE = RECORDS / "architecture.json"  # optional
 ARCHITECTURE = RECORDS / "architecture"  # optional: the lane diagram and the figures
 LOCK = RECORDS / ".lock"  # the project lock: every writer holds it through `common.locks.hold_project`
 SLOT = RECORDS / ".write.tmp"  # the temporary file of every live write into the project
-# the folders the writers write into: real folders, never a link
-WRITE_FOLDERS = (WORKS, RESOURCES, TAXONOMY, PDFS, REPORTS, FETCHED, CANDIDATES, READING)
+# the folders below `RECORDS` the writers write into: real folders, never a link
+WRITE_FOLDERS = (WORKS, RESOURCES, TAXONOMY, REPORTS, FETCHED, CANDIDATES, READING)
+
+
+def shared(folder: Path) -> Path:
+    """Return the folder of a project that is passed on: the one in the project folder that has the project folder's own name."""
+    return folder / os.path.basename(os.path.realpath(folder))  # noqa: PTH119 - of the real path, also for "." and a linked project
+
+
+def outputs(folder: Path) -> Path:
+    """Return the folder of the project's built outputs."""
+    return shared(folder) / OUTPUTS
+
+
+def pdfs(folder: Path) -> Path:
+    """Return the folder of the project's filed PDFs."""
+    return shared(folder) / PDFS
 
 
 def require_records(folder: Path) -> None:
     """Refuse a folder that is no project folder of this version, so no lock file is created and no slot cleared in it.
 
     The checks run in this order: the layout of version 0.1.0 (a `project.yaml` directly in the folder, no `RECORDS`
-    entry), a `RECORDS` that is a symbolic link, and a `PROJECT_FILE` that is no file. A symbolic link at `PROJECT_FILE`
-    counts as the file it leads to, as for `common_locks.enclosing_project`.
+    entry), a `RECORDS` that is a symbolic link, a `PROJECT_FILE` that is no file, and a missing shared folder (`shared`).
+    A symbolic link at `PROJECT_FILE` counts as the file it leads to, as for `common_locks.enclosing_project`.
 
     Raises
     ------
     ValueError
         If the folder has the layout of version 0.1.0, with the one self-contained message that names the layout and says
-        what to do (what moves into `RECORDS`, which old lock files are deleted); or if `RECORDS` is a symbolic link, which
-        would put the project's `LOCK` and `SLOT` into its target.
+        what to do (what moves into `RECORDS`, which old lock files are deleted); if `RECORDS` is a symbolic link, which
+        would put the project's `LOCK` and `SLOT` into its target; or if the shared folder is missing, as in the layout of
+        version 0.3.0 and after a rename of the project folder alone.
     FileNotFoundError
         If `PROJECT_FILE` is no file (missing, `RECORDS` missing or without it), so the folder is no project folder.
 
@@ -76,3 +95,10 @@ def require_records(folder: Path) -> None:
     if not (folder / PROJECT_FILE).is_file():
         msg = f"{folder} is not a project folder: {PROJECT_FILE} is missing (init creates a project)"
         raise FileNotFoundError(msg)
+    if not (home := shared(folder)).is_dir():
+        msg = (
+            f"{folder} has no folder {home.name}/, which holds {OUTPUTS}/ and {PDFS}/ and has the project folder's own name: rename the folder "
+            f"that holds them when the project folder was renamed; a project of version 0.3.0 has them directly in {folder.name}/: "
+            f"move both into a new folder {home.name}/ there and delete the line name: from {PROJECT_FILE}"
+        )
+        raise ValueError(msg)

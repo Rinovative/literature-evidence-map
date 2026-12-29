@@ -4,9 +4,13 @@ Responsibilities:
   - Check that `init` (through the command line) writes a project that loads with the given title and language, the
     reference edge weights, empty taxonomy files, the working folders, an empty candidate ledger and no exclusion, and leaves no
     staging folder
-  - Check that `init` creates exactly the entries of the layout: `outputs/`, `pdfs/`, `inbox/` and `records/` at the
-    root, and in `records/` the settings and the folders the commands write into
+  - Check that `init` creates exactly the entries of the layout, for a name of the most characters: `inbox/`, `records/`
+    and the folder of the project's name at the root, in that folder `outputs/` and `pdfs/`, and in `records/` the
+    settings and the folders the commands write into
   - Check that an existing path, an empty folder included, refuses and stays as it was
+  - Check that the staging folder a killed run left goes with the next creation of the same name, and only that one
+  - Check that a name that is no plain word chain or too long refuses before anything is written, a name starting with
+    a dot, which could look like a staging folder, among them
   - Check that a parent on a file system outside `common.locks.LOCAL_TYPES` refuses through the command line with the
     writers' `LockError` text and creates nothing
 
@@ -44,7 +48,7 @@ def test_init_writes_a_project_that_loads(tmp_path: Path, capsys: pytest.Capture
     assert cli.main(["init", "--project", str(folder), "--title", "Demo literature", "--language", "de"]) == 0
     project = store.load_project(folder)
     settings = project.settings
-    assert (settings.schema_version, settings.name, settings.title, settings.language) == (3, "demo", "Demo literature", "de")
+    assert (settings.schema_version, settings.title, settings.language) == (3, "Demo literature", "de")
     assert (settings.outputs, settings.search_allowed, settings.tiers, settings.matrices) == (["html", "xlsx", "pptx"], True, [], [])
     assert settings.edge_type_weights.model_dump() == dict(init.EDGE_TYPE_WEIGHTS)
     assert all(getattr(project.taxonomy, field.name) == () for field in dataclasses.fields(project.taxonomy))
@@ -56,9 +60,10 @@ def test_init_writes_a_project_that_loads(tmp_path: Path, capsys: pytest.Capture
 
 
 def test_init_creates_exactly_the_entries_of_the_layout(tmp_path: Path) -> None:
-    folder = tmp_path / "demo"
+    folder = tmp_path / ("9-A_" + "b" * 30)  # 34 characters, a digit first
     init.init_project(folder, "Demo", "en")
-    assert sorted(path.name for path in folder.iterdir()) == ["inbox", "outputs", "pdfs", "records"]
+    assert sorted(path.name for path in folder.iterdir()) == [folder.name, "inbox", "records"]
+    assert sorted(path.name for path in (folder / folder.name).iterdir()) == ["outputs", "pdfs"]
     assert sorted(path.name for path in (folder / "records").iterdir()) == [
         "candidates",
         "exclusions.yaml",
@@ -70,6 +75,23 @@ def test_init_creates_exactly_the_entries_of_the_layout(tmp_path: Path) -> None:
         "taxonomy",
         "works",
     ]
+
+
+def test_init_removes_what_a_killed_run_of_the_same_name_left(tmp_path: Path) -> None:
+    (tmp_path / ".demo.init-k1ll3d_0" / "demo" / "records").mkdir(parents=True)
+    (tmp_path / ".demo.init-notes" / "draft").mkdir(parents=True)  # no staging folder
+    (tmp_path / ".demo2.init-k1ll3d_0").mkdir()
+    init.init_project(tmp_path / "demo", "Demo", "en")
+    assert sorted(path.name for path in tmp_path.iterdir()) == [".demo.init-notes", ".demo2.init-k1ll3d_0", "demo"]
+
+
+@pytest.mark.parametrize(
+    "name", [".demo.init-notes", "_demo", "my birds", "a" * 35, "Inbox"], ids=["leftover", "first", "character", "length", "taken"]
+)
+def test_init_refuses_a_name_that_is_no_short_plain_word_chain(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError, match="a project's name is 1 to 34"):
+        init.init_project(tmp_path / name, "Notes", "en")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_init_refuses_an_existing_path(tmp_path: Path) -> None:

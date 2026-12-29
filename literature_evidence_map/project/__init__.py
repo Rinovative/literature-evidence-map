@@ -15,7 +15,7 @@ Provides:
 - pdfs: `pdf_files`, the one lookup of the filed PDFs below `pdfs/` by name, `file_pdfs`, their move into the
   folders of the sorting, and `filing_problem`, the check of that move before a writer's first write
 - schema: pydantic records of every project file (settings, taxonomy, works, resources, candidates, exclusions) and `resolve_field`
-- sorting: `sections`, `section_of`, `pdf_folder` and `works_by_section`, the one sorting by topic cluster and sub-theme
+- sorting: `sections`, `section_of`, `pdf_folder` and `chapters`, the one sorting by tier, topic cluster and sub-theme
   of deck, workbook, graph context and PDF folders
 - store: `load_project` with cross-file validation, `validate_records`, `classification_problems`, `read_yaml`,
   `parse_yaml`, `dump_record` and `write_record`

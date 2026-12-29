@@ -54,6 +54,7 @@ from test_outputs_xlsx import (
 )
 
 from literature_evidence_map import cli
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_status as status
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_schema as schema
@@ -81,7 +82,7 @@ def _add_candidates_and_inbox(folder: Path) -> None:
         candidate = schema.Candidate(id=openalex, doi=doi, title=openalex, discoveries=[schema.Discovery(run="r1", route="seed")])
         _, ledger = candidates.record(folder, ledger, candidate)
     (folder / "inbox").mkdir()
-    (folder / "inbox" / "filed.PDF").write_bytes((folder / "pdfs" / f"{ALPHA}.pdf").read_bytes())  # Alpha's bytes
+    (folder / "inbox" / "filed.PDF").write_bytes((paths.pdfs(folder) / f"{ALPHA}.pdf").read_bytes())  # Alpha's bytes
     (folder / "inbox" / "new.pdf").write_bytes(_pdf(("New",)))
 
 
@@ -186,7 +187,7 @@ def test_the_works_with_a_detail_slide_count_only_when_the_outputs_name_pptx(tmp
 
 def test_the_stored_slide_texts_are_evidence_items(tmp_path: Path) -> None:
     folder = _write_project(tmp_path / "project")
-    slide = {"problem": {"text": "Problem.", "locator": VERIFIED}, "results": {"text": "Results.", "locator": UNVERIFIED}, "footnote": "Note."}
+    slide = {"problem": {"text": "Problem.", "locator": VERIFIED}, "results": {"text": "Results.", "locator": UNVERIFIED}}
     _edit_work(folder, BETA, lambda work: work.update(slide=slide))
     state = status.project_status(folder)
     assert dict(state.evidence) == {"verified": 2, "unverified": 1, "missing": 3}  # the two of the project plus a verified and a missing text
@@ -279,6 +280,21 @@ def test_works_without_a_block_and_blocks_and_keywords_without_a_work_are_named(
     assert found["blocks_without_work"] == (1, ("Block 3",))
     assert found["keywords_without_work"] == (1, ("mesh",))
     assert "works_without_block" not in _hints(_project(works, keywords=keywords))  # a project without blocks has no such gap
+
+
+def test_a_resource_no_work_is_linked_to_is_named() -> None:
+    locator = {"status": "unverified", "source": {"artifact": "agent", "ref": "test"}}
+    links = {
+        "Linked": {"work_links": [{"id": "l1", "work": "2020_A", "role": "uses", "reason": "r", "locator": locator}]},
+        "Described": {"described_by": {"work": "2020_A", "reason": "r", "locator": locator}},
+        "Loose": {},
+    }
+    resources = {
+        name.lower(): schema.Resource.model_validate({"key": name.lower(), "kind": "dataset", "name": name, "description": "d"} | link)
+        for name, link in links.items()
+    }
+    found = _hints(replace(_project([_work("2020_A")]), resources=resources))
+    assert found["resources_without_link"] == (1, ("Loose",))
 
 
 def test_groups_questions_and_clusters_nothing_belongs_to_are_named() -> None:
@@ -478,9 +494,9 @@ def test_status_shows_ten_names_per_list_and_points_to_the_check_report(monkeypa
         *(f"bibliography not found\t{key}" for key in keys[:10]),
         f"bibliography not found\tand 2 more {more}",
     ]
-    assert [line for line in lines if line.startswith("classification refused\t")][-2:] == [
-        f"classification refused\t{keys[9]}\tbad area",
-        f"classification refused\tand 1 more {more}",
+    assert [line for line in lines if line.startswith("classification incomplete\t")][-2:] == [
+        f"classification incomplete\t{keys[9]}\tbad area",
+        f"classification incomplete\tand 1 more {more}",
     ]
     assert "works with a detail slide: 10" in lines
     assert f"hint\tworks_without_link\t12\t{', '.join(keys[:10])}, and 2 more {more}" in lines

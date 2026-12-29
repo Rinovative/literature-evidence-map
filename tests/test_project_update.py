@@ -7,8 +7,9 @@ Responsibilities:
     and the refusal of a null for a whole section, a required field and an unknown column
   - Check that relations and implementations are appended beside the stored ones, that a replacing list names what it
     removed, and the refusal of a list given both ways, a relation or implementation held already and an added item with an id
-  - Check `update_relations`: only the given fields of a relation change, its quote gets a status, and the refusal of an
-    unknown id, one given twice, an empty change, a page without quote and a repeated relation
+  - Check `update_relations`: only the given fields of a relation change, its quote gets a status, its further passages
+    replaced (removal named) and kept beside a new quote, and the refusal of an unknown id, one given twice, an empty
+    change, a page without quote and a repeated relation
   - Check `identify`: a stored work takes the provider's bibliography and keeps the rest, its title where the PDF holds it
     and its own display title; the given authors and year of a work no provider knows; split author names that follow the
     new authors; and each refusal writing nothing
@@ -45,8 +46,8 @@ Responsibilities:
     and the refusal of an id that names nothing
   - Check that a new conference paper takes the year its proceedings title holds, in its key and label too, and that a
     journal and a title with no, several or a later year change nothing
-  - Check the `slide` section: its statements located like the others, footnote and figures stored as given (captions
-    unchecked), a given field merged into the stored slide, `slide: null` removing it, and a fourth figure group refused
+  - Check the `slide` section: its statements located like the others, figures stored as given (captions unchecked), a
+    given field merged into the stored slide, `slide: null` removing it, and a fourth figure group refused
 
 Design principles:
   - The project folder is written by `write_record` from small dictionaries and the PDFs are built in the test, so no
@@ -69,6 +70,7 @@ import pytest
 import yaml
 
 from literature_evidence_map import cli, common
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_pdfs as pdfs
 from literature_evidence_map.project import project_schema as schema
@@ -83,7 +85,6 @@ FURTHER = "image samples accurately in every test case"  # a second passage of p
 APPROACH = {"name": "Decoder", "question": "q", "task": "t", "how": {"text": "h"}}
 SETTINGS = {
     "schema_version": 3,
-    "name": "demo",
     "title": "Demo",
     "language": "en",
     "search_allowed": False,
@@ -146,7 +147,7 @@ def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def project(tmp_path: Path) -> Path:
     """Return a project with Alpha (a PDF, a claim, a display description and relation r3) and Beta (no PDF), and a cache folder beside it."""
     folder = tmp_path / "project"
-    for name in ("records/taxonomy", "records/works", "records/resources", "pdfs"):
+    for name in ("records/taxonomy", "records/works", "records/resources", f"{folder.name}/pdfs"):
         (folder / name).mkdir(parents=True)
     (tmp_path / "cache").mkdir()
     store.write_record(folder / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS))
@@ -155,7 +156,7 @@ def project(tmp_path: Path) -> Path:
         (folder / "records" / "taxonomy" / f"{name}.yaml").write_text("[]\n", encoding="utf-8")
     store.write_record(folder / "records" / "taxonomy" / "topic_clusters.yaml", [schema.TopicCluster(key="c1", label="Cluster one", short="C1")])
     data = _pdf(["Diffusion models by A. Smith", f"{QUOTE} in every test case."])
-    (folder / "pdfs" / f"{ALPHA}.pdf").write_bytes(data)
+    (paths.pdfs(folder) / f"{ALPHA}.pdf").write_bytes(data)
     pdf = {"name": f"{ALPHA}.pdf", "sha256": hashlib.sha256(data).hexdigest()}
     alpha = {
         "key": ALPHA,
@@ -212,7 +213,7 @@ def full(project: Path) -> Path:
             "locators": {"a": UNVERIFIED, "b": UNVERIFIED},
             "supporting": {"a": [UNVERIFIED]},
         },
-        "slide": {"problem": statement, "footnote": "f"},
+        "slide": {"problem": statement, "figures": [[{"page": 1, "caption": "f"}]]},
         "implementations": [implementation],
     }
     _rewrite(project, sections)
@@ -236,7 +237,7 @@ def _rewrite(project: Path, fields: dict[str, Any], key: str = ALPHA) -> None:
         ("links", {"note": "new"}, {"note": "new"}),
         ("matrix", {"cells": {"a": "B"}}, {}),  # the stored code again: its quotes stay
         ("matrix", {"labels": {"b": "New"}}, {"labels": {"a": "Alpha", "b": "New"}}),
-        ("slide", {"footnote": "new"}, {"footnote": "new"}),
+        ("slide", {"figures": [[{"page": 2, "caption": "new"}]]}, {"figures": [[{"page": 2, "caption": "new", "region": None}]]}),
     ],
     ids=["classification", "display", "links", "matrix-cell", "matrix-label", "slide"],
 )
@@ -265,7 +266,7 @@ def test_null_clears_optional_fields_claims_cells_and_link_lists_and_the_line_na
         "claims": {"limit": None},
         "links": {"code": None},
         "matrix": {"scope": None, "cells": {"a": None}, "labels": {"b": None}, "quotes": {"b": None}},
-        "slide": {"footnote": None},
+        "slide": {"figures": None},
     }
     stored = _store(full, {"works": [entry]})
     work = store.load_project(full).works[ALPHA]
@@ -276,7 +277,7 @@ def test_null_clears_optional_fields_claims_cells_and_link_lists_and_the_line_na
     assert (work.matrix.scope, work.matrix.cells, work.matrix.labels) == (None, {"a": None, "b": "M"}, {"a": "Alpha"})
     assert (work.matrix.locators, work.matrix.supporting) == ({}, {})  # a cleared cell takes its quotes with it
     assert work.slide is not None
-    assert (work.slide.footnote, work.slide.problem is not None) == (None, True)
+    assert (work.slide.figures, work.slide.problem is not None) == ([], True)
     line, _, gone = stored.lines[0].partition(": ")
     assert line == f"stored {ALPHA}"
     assert set(gone.split(", ")) == {
@@ -290,7 +291,7 @@ def test_null_clears_optional_fields_claims_cells_and_link_lists_and_the_line_na
         "cleared matrix.locators.a",
         "cleared matrix.locators.b",
         "cleared matrix.supporting.a",
-        "cleared slide.footnote",
+        "cleared slide.figures",
     }
 
 
@@ -393,6 +394,15 @@ def test_a_changed_relation_keeps_every_field_not_given_and_a_given_quote_gets_i
     assert stored.unconfirmed[0] == f'{ALPHA} update_relations[0]: unverified: "{NOWHERE}"'
     _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "detail": "x"}]}]})
     assert store.load_project(project).works[ALPHA].relations[0] == proven.model_copy(update={"detail": "x"})  # its quote stays
+    further = [{"quote": FURTHER}, {"quote": NOWHERE}]
+    stored = _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "supporting": further}]}]})
+    assert stored.unconfirmed == (f'{ALPHA} update_relations[0].supporting[1]: unverified: "{NOWHERE}"',)
+    _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "quote": QUOTE}]}]})
+    held = store.load_project(project).works[ALPHA].relations[0]
+    assert [item.status for item in held.supporting] == ["verified", "unverified"]  # a new quote alone keeps them
+    stored = _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "supporting": []}]}]})
+    assert stored.lines == (f"stored {ALPHA}: removed relations[r3].supporting",)
+    assert store.load_project(project).works[ALPHA].relations[0] == held.model_copy(update={"supporting": []})
 
 
 def test_a_change_may_not_repeat_another_relation_but_one_repeated_before_still_takes_its_quote(project: Path) -> None:
@@ -613,8 +623,8 @@ def test_a_given_claim_replaces_the_stored_one_and_each_quote_gets_its_status(pr
 
 def test_a_stored_classification_moves_the_pdf_into_its_cluster_folder_where_the_quote_check_finds_it(project: Path) -> None:
     _store(project, {"works": [{"key": ALPHA, "classification": {"core": True, "contribution": "procedure", "cluster": "c1"}}]})
-    assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": project / "pdfs" / "01_C1" / f"{ALPHA}.pdf"}
-    assert sorted(path.name for path in (project / "pdfs").iterdir()) == ["01_C1"]
+    assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": paths.pdfs(project) / "01_C1" / f"{ALPHA}.pdf"}
+    assert sorted(path.name for path in (paths.pdfs(project)).iterdir()) == ["01_C1"]
     _store(project, {"works": [{"key": ALPHA, "claims": {"result": {"text": "t", "quote": QUOTE, "page": 2}}}]})
     result = store.load_project(project).works[ALPHA].claims.result
     assert result is not None
@@ -669,7 +679,7 @@ def test_a_new_work_by_doi_or_openalex_id_takes_the_provider_metadata_its_key_an
     assert work.metadata.identified_from == schema.SourceRef(artifact="openalex", ref="W5")
     assert work.metadata.pdf is not None
     assert work.metadata.pdf.sha256 == hashlib.sha256(data).hexdigest()
-    assert (project / "pdfs" / work.metadata.pdf.name).read_bytes() == data
+    assert (paths.pdfs(project) / work.metadata.pdf.name).read_bytes() == data
     assert work.claims.result is not None
     assert work.claims.result.locator.status == "verified"
     assert stored.lines == (f"new {key} (identified from openalex)",)
@@ -704,7 +714,7 @@ def test_a_pdf_given_with_the_key_of_a_work_without_pdf_is_attached_and_one_with
     stored = _store(project, {"works": [{"key": BETA, "pdf": "lee.pdf", "claims": {"result": {"text": "t", "quote": QUOTE}}}]})
     work = store.load_project(project).works[BETA]
     assert work.metadata.pdf == schema.PdfFile(name=f"{BETA}.pdf", sha256=hashlib.sha256(data).hexdigest(), source="lee.pdf")  # no path
-    assert (project / "pdfs" / f"{BETA}.pdf").read_bytes() == data
+    assert (paths.pdfs(project) / f"{BETA}.pdf").read_bytes() == data
     assert work.claims.result is not None
     locator = work.claims.result.locator
     assert (locator.status, locator.page, locator.source.ref) == ("verified", 2, f"{BETA}.pdf")
@@ -719,7 +729,7 @@ def test_a_failed_publication_of_a_pdf_leaves_neither_the_pdf_nor_the_slot_file(
     sources: list[Path] = []
 
     def failing(source: str, target: str | Path) -> None:
-        if Path(target).parent == project / "pdfs":  # the cache and the records link as usual
+        if Path(target).parent == paths.pdfs(project):  # the cache and the records link as usual
             sources.append(Path(source))
             msg = f"cannot link {source} to {target}"
             raise OSError(msg)
@@ -729,7 +739,7 @@ def test_a_failed_publication_of_a_pdf_leaves_neither_the_pdf_nor_the_slot_file(
     with pytest.raises(OSError, match="cannot link"):
         _store(project, {"works": [{"key": BETA, "pdf": "lee.pdf"}]})
     assert sources == [project / common.paths.SLOT]  # staged at the project's reserved slot, not at a random sibling file
-    assert not (project / "pdfs" / f"{BETA}.pdf").exists()
+    assert not (paths.pdfs(project) / f"{BETA}.pdf").exists()
     assert not (project / common.paths.SLOT).exists()
     assert _records(project) == before
 
@@ -756,23 +766,27 @@ def test_a_second_pdf_whose_bytes_changed_after_planning_refuses_the_call_before
     monkeypatch.setattr(store, "validate_records", validating_then_changing)
     with pytest.raises(ValueError, match=r"ng\.pdf: sha256 .* the file changed after planning"):
         _store(project, {"works": [{"key": BETA, "pdf": "lee.pdf"}, {"key": gamma, "pdf": "ng.pdf"}]})
-    assert not (project / "pdfs" / f"{BETA}.pdf").exists()  # the first PDF, unchanged, is not filed either
+    assert not (paths.pdfs(project) / f"{BETA}.pdf").exists()  # the first PDF, unchanged, is not filed either
     assert _records(project) == before
 
 
 @pytest.mark.parametrize("blocked", [f"01_C1/{ALPHA}.pdf", f"{BETA}.pdf"], ids=["stored-pdf-moves-there", "new-pdf-place"])
 def test_a_blocked_filing_place_refuses_the_call_before_the_first_write_and_the_free_one_files(project: Path, blocked: str) -> None:
     (project.parent / "lee.pdf").write_bytes(_pdf(["Graph networks by J. Lee", f"{QUOTE}."]))
-    (project / "pdfs" / blocked).mkdir(parents=True)  # a foreign entry where a PDF goes
+    (paths.pdfs(project) / blocked).mkdir(parents=True)  # a foreign entry where a PDF goes
     classified = {"key": ALPHA, "classification": {"core": True, "contribution": "procedure", "cluster": "c1"}}  # moves Alpha's PDF to 01_C1/
     data = {"works": [classified, {"key": BETA, "pdf": "lee.pdf"}], "exclude": [BETA]}
     before = _records(project)
-    with pytest.raises(ValueError, match=f"cannot be filed.*: pdfs/{re.escape(blocked)}$"):
+    named = (paths.pdfs(project) / blocked).relative_to(project).as_posix()
+    with pytest.raises(ValueError, match=f"cannot be filed.*: {re.escape(named)}$"):
         _store(project, data)
     assert _records(project) == before  # no PDF, record or exclusion written
-    (project / "pdfs" / blocked).rmdir()
+    (paths.pdfs(project) / blocked).rmdir()
     _store(project, data)
-    assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": project / "pdfs" / "01_C1" / f"{ALPHA}.pdf", f"{BETA}.pdf": project / "pdfs" / f"{BETA}.pdf"}
+    assert pdfs.pdf_files(project) == {
+        f"{ALPHA}.pdf": paths.pdfs(project) / "01_C1" / f"{ALPHA}.pdf",
+        f"{BETA}.pdf": paths.pdfs(project) / f"{BETA}.pdf",
+    }
     assert [item.id for item in store.load_project(project).exclusions] == [BETA]
 
 
@@ -955,14 +969,14 @@ def test_a_yaml_syntax_error_refuses_the_call_naming_the_file(project: Path) -> 
 
 def test_the_slide_section_locates_its_statements_merges_into_the_stored_slide_and_null_removes_it(project: Path) -> None:
     figures = [[{"page": 1, "caption": "Figure 1: a caption nobody checks at store time"}, {"page": 2, "caption": "Fig. 2"}]]
-    slide = {"problem": {"text": "p", "quote": QUOTE, "page": 2}, "core": {"text": "c"}, "footnote": "f", "figures": figures}
+    slide = {"problem": {"text": "p", "quote": QUOTE, "page": 2}, "core": {"text": "c"}, "figures": figures}
     stored = _store(project, {"works": [{"key": ALPHA, "slide": slide}]})
     first = store.load_project(project).works[ALPHA].slide
     assert first is not None
     assert first.problem is not None
     assert first.core is not None
     assert (first.problem.locator.status, first.problem.locator.page, first.core.locator.status) == ("verified", 2, "unverified")
-    assert (first.results, first.scope, first.footnote) == (None, None, "f")
+    assert (first.results, first.scope) == (None, None)
     assert [[(item.page, item.caption) for item in group] for group in first.figures] == [[(1, figures[0][0]["caption"]), (2, "Fig. 2")]]
     assert stored.statuses == {"unverified": 1, "verified": 1}
     _store(project, {"works": [{"key": ALPHA, "slide": {"scope": {"text": "s"}}}]})
@@ -996,6 +1010,25 @@ def test_the_command_excludes_a_candidate_a_work_and_a_resource_and_keeps_each_r
         with pytest.raises(ValueError, match=reason):
             _store(project, {"exclude": [value]})
     assert _records(project) == before
+
+
+def test_a_work_left_out_until_its_pdf_is_back_with_it_and_nothing_else_can_wait_for_one(project: Path) -> None:
+    found = {"id": "W77", "title": "Unrelated", "discoveries": [{"run": "q1", "route": "query", "query": "diffusion models"}]}
+    candidates.record(project, candidates.load(project, ()), schema.Candidate.model_validate(found))
+    waiting = {"reason": "not readable in full online", "until_pdf": True}
+    for given in ({"id": BETA, **waiting}, {"id": BETA, "reason": "not wanted"}, {"id": BETA, **waiting}):  # each replaces the one before
+        assert _store(project, {"exclude": [given]}).excluded == (BETA,)
+        assert store.load_project(project).exclusions == (schema.Exclusion.model_validate(given),)
+    (project.parent / "lee.pdf").write_bytes(_pdf(["Graph networks by J. Lee"]))
+    filing = {"works": [{"key": BETA, "pdf": "lee.pdf"}]}
+    refused = f"{BETA}' is no work without a PDF"
+    with pytest.raises(ValueError, match=refused):
+        _store(project, {**filing, "exclude": [{"id": BETA, **waiting}]})
+    _store(project, filing)
+    assert store.load_project(project).exclusions == ()
+    for value in ("W77", BETA):  # a candidate, and a work that holds a PDF
+        with pytest.raises(ValueError, match=refused.replace(BETA, value)):
+            _store(project, {"exclude": [{"id": value, **waiting}]})
 
 
 CONFERENCE = "Proceedings of the 1995 International Conference on Flow Control"

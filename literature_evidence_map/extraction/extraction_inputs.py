@@ -73,7 +73,7 @@ def _pdf_file(project: Path, work: schema.Work) -> tuple[schema.PdfFile, Path]:
         raise ValueError(msg)
     path = project_pdfs.pdf_files(project).get(pdf.name)
     if path is None:
-        msg = f"work {work.key}: PDF {project / common.paths.PDFS / pdf.name} is missing (no file of that name below {common.paths.PDFS}/)"
+        msg = f"work {work.key}: PDF {pdf.name} is missing (no file of that name below {common.paths.pdfs(project)})"
         raise FileNotFoundError(msg)
     return pdf, path
 

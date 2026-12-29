@@ -16,7 +16,7 @@ This module does NOT:
 
 Notes:
   Usage (on ICE on the login node):
-    literature-evidence-map zotero-find --project P --cache C [--env-file F] [--at-once N]
+    literature-evidence-map zotero-find --project P --cache C [--env-file F] [--at-once N] [--again]
 
 """
 
@@ -43,6 +43,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--env-file", type=Path, help=f"file with NAME=value lines, among them {sources.zotero.KEY_VARIABLE}")
     default = sources.zotero_find.AT_ONCE
     parser.add_argument("--at-once", type=_bound, default=default, metavar="N", help=f"entries that wait for a search at most (default {default})")
+    parser.add_argument("--again", action="store_true", help=f"search the works once more whose entry has the tag {sources.zotero_find.NOT_FOUND}")
     parser.set_defaults(handler=run)
 
 
@@ -52,7 +53,9 @@ def _next(done: sources.zotero_find.Round) -> str:
         return "call zotero-find again later; Zotero searches while it runs on the user's computer"
     if done.not_found:
         tag = sources.zotero_find.NOT_FOUND
-        return f"the user adds the PDFs of the {done.not_found} entries tagged {tag} by hand (Zotero Connector), then call zotero-find again"
+        ways = "into this collection with the Zotero Connector or puts their PDFs into inbox/ (then import)"
+        first = f"those tagged «{sources.zotero_find.WORTH}» first"
+        return f"the user saves the {done.not_found} papers tagged {tag}, {first}, {ways}; after that call zotero-find again"
     return "settle what the notes name, then call zotero-find again" if done.open else "nothing waits in Zotero"
 
 
@@ -60,7 +63,7 @@ def run(args: argparse.Namespace) -> int:
     """Run the round and print its outcome, or exit with status 1 on a refusal, a held lock or a failed request."""
     try:
         env = dict(os.environ) | (sources.http.read_env_file(args.env_file) if args.env_file else {})
-        done = sources.zotero_find.find(args.project, args.cache, at_once=args.at_once, env=env)
+        done = sources.zotero_find.find(args.project, args.cache, at_once=args.at_once, again=args.again, env=env)
     except (ValueError, OSError, RuntimeError) as error:  # a held lock and a failed request are RuntimeErrors
         print(f"zotero-find failed: {error}", file=sys.stderr)
         raise SystemExit(1) from error

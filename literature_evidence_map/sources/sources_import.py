@@ -24,8 +24,8 @@ Responsibilities:
     shares: the download address of a fetched PDF, else its bare file name), and publish
     `<project>/records/reports/import.md` with the counts, one row per PDF and the text recovery and
     rerun commands of the `no_text` PDFs (the rerun naming `--env-file <absolute path>` exactly when the import was
-    given one), the route of an attached or created PDF where it is not the DOI, and the archives found in the read
-    folders as not read; then move the project's PDFs into their folders (`project_pdfs.file_pdfs`)
+    given one), the route of an attached or created PDF where it is not the DOI, that the work of an attached PDF is
+    excluded, and the archives found in the read folders as not read; then move the project's PDFs into their folders (`project_pdfs.file_pdfs`)
   - After that report, empty the project's own `inbox/` and `records/fetched/` of every PDF it filed or found filed
     (`_remove_filed`, module Notes: removal), and publish the report again with what was removed
 
@@ -182,6 +182,7 @@ class _Filing:
         """Load the project (ValueError when it does not load), its names in `pdfs/` and the undeclared copies there."""
         loaded = store.load_project(project)
         self.project, self.slot = project, project / common.paths.SLOT
+        self.limit = keys.pdf_name_limit(common.paths.shared(project).name)
         self.settings, self.taxonomy, self.resources, self.exclusions = loaded.settings, loaded.taxonomy, loaded.resources, loaded.exclusions
         self.works: dict[str, schema.Work] = dict(loaded.works)
         found = project_pdfs.pdf_files(project)
@@ -257,7 +258,7 @@ class _Filing:
             families = keys.display_families(values["authors"])
             values["citation_label"] = keys.citation_label(families, values["year"])
             entry = (values["year"], keys.citation_authors(families), values["title"])
-            (names,) = keys.assign_names([entry], existing, files=self._held_names(result.sha256))
+            (names,) = keys.assign_names([entry], existing, files=self._held_names(result.sha256), limit=self.limit)
         except ValueError as error:
             return _left(result, "refused", f"its record gives no key: {error}")
         values["pdf"] = self._pdf(result, names.pdf_name)
@@ -278,7 +279,7 @@ class _Filing:
         except ValueError as error:
             return _left(result, "refused", f"its record is refused: {error}", key)
         if self.copies.get(result.sha256) != name:
-            common.files.write_new_bytes(self.project / common.paths.PDFS / name, content, temporary=self.slot)
+            common.files.write_new_bytes(common.paths.pdfs(self.project) / name, content, temporary=self.slot)
             self.files.append(name)
         store.write_record(self.project / common.paths.WORKS / f"{key}.yaml", record, temporary=self.slot)
         self.works[key], self.filed[result.sha256] = record, (key, name)
@@ -414,7 +415,10 @@ def _attach(filing: _Filing, result: PdfResult, key: str, head: Sequence[str], d
         return _left(result, "refused", f"work {key} holds the PDF {pdf.name}", key)
     if problem := title_problem(filing.works[key].metadata.title, head):
         return _left(result, "mismatch", f"identified as work {key}, but its {problem}", key)
-    return filing.attach(result, key, data)
+    attached = filing.attach(result, key, data)
+    if attached.outcome == "attached" and any(item.id == key and not item.until_pdf for item in filing.exclusions):
+        return dataclasses.replace(attached, reason=f"{common.paths.EXCLUSIONS_FILE} leaves this work out of the outputs")
+    return attached
 
 
 def _routed(result: PdfResult, route: str) -> PdfResult:
@@ -548,7 +552,7 @@ def import_pdfs(  # noqa: PLR0913 - the project, the PDFs, the cache, the key's 
     client = identify.cache_client(cache, env, transport)
     with common.locks.hold_project(project, _HELD):
         filing = _Filing(project)
-        common.files.ensure_folders(project / common.paths.REPORTS, project / common.paths.PDFS)
+        common.files.ensure_folders(project / common.paths.REPORTS, common.paths.pdfs(project))
         results = tuple(_import(filing, client, path, source) for path, source in given)
         report = ImportReport(results, project / _REPORT, _commands(project, cache, results, env_file), archives)
         common.files.replace_text(report.path, render_import_report(report), temporary=filing.slot)

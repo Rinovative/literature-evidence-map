@@ -44,7 +44,7 @@ def project(language: schema.Language = "de") -> store.Project:
     )
     weights = schema.EdgeTypeWeights(cites=1, compares=1, uses=1, extends=1, hierarchy=1, block=1, describes=1, refers=1)
     settings = schema.ProjectSettings(
-        schema_version=3, name="t", title="T", language=language, search_allowed=False, edge_type_weights=weights, matrices=[matrix]
+        schema_version=3, title="T", language=language, search_allowed=False, edge_type_weights=weights, matrices=[matrix]
     )
     taxonomy = store.Taxonomy(
         guiding_questions=(schema.GuidingQuestion(id="T1", name="Guide", task="Task", description="Guide text"),),

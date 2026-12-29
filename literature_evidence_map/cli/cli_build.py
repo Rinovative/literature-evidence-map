@@ -48,14 +48,11 @@ def _print_summaries(result: outputs.build.BuildResult) -> None:
         statements = f"workbook statement items: unverified {workbook.unverified}, missing {workbook.missing}"  # not the page's evidence items
         print(f"marked cells: {workbook.marked_cells}; {statements}; works not found: {len(workbook.not_found)}")
     if (deck := result.slides) is not None:
-        for key, slides in deck.works.items():
-            print(f"{key}\ttable {slides.deck_slide}\tdetail {slides.detail_slide or '-'}")
         for figure in deck.refused:
             print(f"figure refused\t{figure.work}\tpage {figure.page}\t{figure.reason}\t{figure.caption}")
         for what in deck.cut:
             print(f"text cut\t{what}")
-        detailed = sum(slides.detail_slide is not None for slides in deck.works.values())
-        counts = f"works with a detail slide: {detailed}; refused figures: {len(deck.refused)}"
+        counts = f"works with a detail slide: {deck.detailed}; refused figures: {len(deck.refused)}"
         print(f"slides: {deck.slides}; {counts}; cut texts: {len(deck.cut)}")
 
 

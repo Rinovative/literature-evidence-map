@@ -1,7 +1,7 @@
 """Where a project's PDFs lie: the one lookup by file name below `pdfs/`, and their filing into the section folders.
 
 Responsibilities:
-  - Find every regular file below `<project>/pdfs/` by its file name (`pdf_files`), the one way every reader and writer
+  - Find every regular file below the project's `pdfs/` (`common.paths.pdfs`) by its file name (`pdf_files`), the one way every reader and writer
     finds a filed PDF
   - Move each work's PDF into the folder the sorting gives it (`project_sorting.pdf_folder`) and remove the folders below
     `pdfs/` that are left empty (`file_pdfs`)
@@ -50,7 +50,7 @@ def pdf_files(folder: Path) -> dict[str, Path]:
 
     """
     found: dict[str, Path] = {}
-    root = folder / common.paths.PDFS
+    root = common.paths.pdfs(folder)
     if not root.is_dir():
         return found
     for current, folders, names in os.walk(root):  # never follows a linked folder (followlinks is False)
@@ -76,7 +76,7 @@ def _blocked(root: Path, target: Path) -> bool:
 
 def _plan(folder: Path, project: store.Project, files: Mapping[str, Path]) -> tuple[list[tuple[Path, Path]], list[str]]:
     """Return the moves that file the works' PDFs found in `files` into their folders, and the blocked targets relative to the folder."""
-    root = folder / common.paths.PDFS
+    root = common.paths.pdfs(folder)
     moves: list[tuple[Path, Path]] = []
     for work in project.works.values():
         pdf = work.metadata.pdf
@@ -99,7 +99,7 @@ def filing_problem(folder: Path, project: store.Project, written: Sequence[str] 
         When two files below `pdfs/` share a name (`pdf_files`).
 
     """
-    root = folder / common.paths.PDFS
+    root = common.paths.pdfs(folder)
     new = {name: root / name for name in written}
     _, blocked = _plan(folder, project, {**pdf_files(folder), **new})
     blocked = [_relative(folder, path) for path in new.values() if _blocked(root, path)] + blocked
@@ -129,7 +129,7 @@ def file_pdfs(folder: Path, project: store.Project) -> int:
         When a target path holds an entry, or a folder on its way is a link or no folder; nothing is moved.
 
     """
-    root = folder / common.paths.PDFS
+    root = common.paths.pdfs(folder)
     moves, blocked = _plan(folder, project, pdf_files(folder))
     if blocked:
         raise FileExistsError(_REFUSAL.format(", ".join(blocked)))

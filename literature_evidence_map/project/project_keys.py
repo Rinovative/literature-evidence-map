@@ -6,8 +6,8 @@ Responsibilities:
     (`citation_label_names`, any script)
   - Build the unsuffixed work key `Year_Author1[_Author2][_etal]_Title_words` with the length rule of at most 76 characters
   - Assign new works, in work order and next to the works already in the project and the file names on disk, unique keys
-    (collision suffix directly after the year) and unique PDF names (the key plus further title words, at most 120
-    characters including `.pdf`), by the one reservation rule (`Reservations`) that also revalidates names given earlier
+    (collision suffix directly after the year) and unique PDF names (the key plus further title words, within the project's
+    limit, `pdf_name_limit`), by the one reservation rule (`Reservations`) that also revalidates names given earlier
   - Turn a label into a folder name of ASCII words by the same transliteration (`folder_name`, the PDF folders)
 
 Design principles:
@@ -47,12 +47,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 MAX_KEY = 76  # characters of a key; key plus ".pdf" then always fits into MAX_PDF_NAME
-MAX_PDF_NAME = 120  # characters of a PDF name including ".pdf": Windows refuses paths beyond 260, of which a project's folders take up to 118
+MAX_PDF_NAME = 120  # characters of a PDF name including ".pdf", more than which nobody reads
+MAX_PART = 24  # characters of the folder name of a cluster or sub-theme (`folder_name`)
 NO_YEAR = "nd"  # year part of a work without year
 ET_AL_FROM = 3  # authors from which the citation label says "et al." and the key "etal"
 NO_YEAR_LABEL = "n.d."  # year of a citation label without year
 
 _PDF_SUFFIX = ".pdf"
+_MIN_PDF_NAME = MAX_KEY + len(_PDF_SUFFIX)
+# Windows and Office open no path beyond 259 characters. A PDF's path is `C:\Users\<20>\Downloads\` (40), the project's
+# name twice, since unpacking a ZIP of the shared folder may put a folder of its name around it, `pdfs\`, `02_<cluster>\`,
+# `02.03_<sub-theme>\`, `<tier>\` (up to 4) and the name.
+_PATH_ROOM = 259 - 40 - len("//pdfs/") - len("02_/02.03_/") - 2 * MAX_PART - len("Tier/")
 _ET_AL = "etal"
 _YEARS = range(1000, 10000)  # four digits: the cut at MAX_KEY then always keeps the year and its collision suffix
 _TRANSLITERATION = str.maketrans(
@@ -272,11 +278,19 @@ def _suffix(number: int) -> str:
     return letters
 
 
-def _pdf_name(key: str, rest: list[str], reserved: Reservations) -> str:
+def pdf_name_limit(project_name: str) -> int:
+    """Return the most characters a PDF name of the project has, so that its path opens on Windows below `Downloads` (`_PATH_ROOM`).
+
+    At most `MAX_PDF_NAME`; at least a key with `.pdf`, which a project name of up to 34 characters leaves room for.
+    """
+    return min(MAX_PDF_NAME, max(_MIN_PDF_NAME, _PATH_ROOM - 2 * len(project_name)))
+
+
+def _pdf_name(key: str, rest: list[str], reserved: Reservations, limit: int) -> str:
     """Return the key plus the longest continuation of rest that fits, is not taken and does not end on a small word."""
     for count in range(len(rest), 0, -1):
         name = "_".join([key, *rest[:count]]) + _PDF_SUFFIX
-        if len(name) <= MAX_PDF_NAME and not _is_small(rest[count - 1]) and not reserved.name_taken(name):
+        if len(name) <= limit and not _is_small(rest[count - 1]) and not reserved.name_taken(name):
             return name
     return key + _PDF_SUFFIX
 
@@ -352,7 +366,7 @@ def citation_authors(families: Sequence[str]) -> CitationAuthors:
     return CitationAuthors(tuple(families[:_TWO]), et_al=len(families) >= ET_AL_FROM)
 
 
-def folder_name(text: str, *, limit: int = 60) -> str:
+def folder_name(text: str, *, limit: int = MAX_PART) -> str:
     """Return the folder name of a text: its ASCII letters and digits after the key rule's transliteration, as words joined by `_`.
 
     A name longer than `limit` characters keeps the text's leading whole words, a hyphenated compound such as
@@ -393,7 +407,7 @@ def work_key(year: int | None, authors: CitationAuthors, title: str) -> str:
 
 
 def assign_names(
-    entries: Sequence[tuple[int | None, CitationAuthors, str]], existing: Mapping[str, str | None], *, files: Iterable[str] = ()
+    entries: Sequence[tuple[int | None, CitationAuthors, str]], existing: Mapping[str, str | None], *, limit: int, files: Iterable[str] = ()
 ) -> list[WorkNames]:
     """Return a unique key and a unique PDF name for each new work, in input order.
 
@@ -403,6 +417,8 @@ def assign_names(
         Year, authors and title of each new work, in work order.
     existing : Mapping[str, str | None]
         The keys already in the project and their PDF names (None for a work without one).
+    limit : int
+        The most characters of a PDF name (`pdf_name_limit` of the project).
     files : Iterable[str]
         Names of files on disk, held like PDF names (`reservations`).
 
@@ -421,7 +437,7 @@ def assign_names(
     Keys first: a key that equals an existing or an earlier assigned key, or whose bare `<key>.pdf` an existing work or a file
     holds, gets the suffix a, b, ..., z, aa, ab, ... directly after the year part and is shortened again if needed; the first
     holder keeps the unsuffixed key. Then PDF names in input order: the key plus the longest continuation of the title words
-    after those the key kept, within MAX_PDF_NAME characters and not ending on a small word, that neither an existing nor an
+    after those the key kept, within `limit` characters and not ending on a small word, that neither an existing nor an
     earlier work nor a file holds and that is not another work's bare `<key>.pdf`; the work's own bare name is the fallback
     and always free. All comparisons ignore case (`Reservations`).
 
@@ -441,6 +457,6 @@ def assign_names(
         keyed.append((key, words[kept:]))
     assigned: list[WorkNames] = []
     for key, rest in keyed:
-        assigned.append(WorkNames(key, _pdf_name(key, rest, reserved)))
+        assigned.append(WorkNames(key, _pdf_name(key, rest, reserved, limit)))
         reserved.pdf_names.add(assigned[-1].pdf_name.casefold())
     return assigned

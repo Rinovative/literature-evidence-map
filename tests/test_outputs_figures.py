@@ -22,6 +22,7 @@ from test_evidence_figures import RASTER_CAPTION, RASTER_PAGE, TWO_SIDES, TWO_SI
 from test_outputs_slides import FIRST, SECOND, project  # noqa: F401 - the fixture serves this module too
 
 from literature_evidence_map import cli
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_figures as figures
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -35,7 +36,7 @@ def test_figures_writes_the_crops_and_the_page_of_every_figure_and_leaves_the_pr
     project: Path,  # noqa: F811 - the imported fixture
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (project / "pdfs" / f"{FIRST}.pdf").write_bytes(_pdf([RASTER_PAGE, TWO_SIDES]))
+    (paths.pdfs(project) / f"{FIRST}.pdf").write_bytes(_pdf([RASTER_PAGE, TWO_SIDES]))
     work = store.load_project(project).works[FIRST]
     assert work.slide is not None
     stored = schema.SlideFigure(page=2, caption=TWO_SIDES_CAPTION, region=_region(150, 500, 450, 660))
@@ -76,7 +77,7 @@ def test_figures_refuses_an_unknown_key_and_a_cache_in_a_project_or_without_fold
     cache = project.parent / "cache"
     for place, key, message in (
         (cache, "2020_Nobody_Knows", "no work of the project has the key 2020_Nobody_Knows"),
-        (project / "outputs", FIRST, "lies inside the project folder"),
+        (paths.outputs(project), FIRST, "lies inside the project folder"),
         (project.parent / "missing", FIRST, "missing/pages"),
     ):
         with pytest.raises(SystemExit) as exit_info:

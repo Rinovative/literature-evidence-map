@@ -41,9 +41,9 @@ def make_project(folder: Path, *, tiers: bool = True, excluded: Sequence[str] = 
     """Write a project with the four works and return it loaded; `excluded` names works by OpenAlex id."""
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True)
+    common.paths.shared(folder).mkdir()
     settings: dict[str, Any] = {
         "schema_version": 3,
-        "name": "demo",
         "title": "Demo",
         "language": "en",
         "search_allowed": False,

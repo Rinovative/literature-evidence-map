@@ -1,9 +1,10 @@
-"""The works of a project without a PDF, as a list for a reference manager and as a page of links to click through.
+"""The works of a project a PDF is wanted for, as a list for a reference manager and as a page of links to click through.
 
 Responsibilities:
   - Write `outputs/<name>-without-pdf.bib`, the entries of those works (`outputs_bib.render`), which Zotero imports
   - Write `outputs/<name>-without-pdf.html` beside it: the works by publisher, so that one login serves a group, the
-    largest group first and those without a publisher last, in each the core works first, each with a link to its page
+    largest group first and those without a publisher last, in each the works that stay in the project without their PDF
+    before those left out until it is there, which say so, and the core works first, each with a link to its page
     and a box to tick; a button opens the next `_AT_ONCE` pages of a group that are not ticked yet and ticks them
   - Publish both under the project lock like the outputs of a build (`outputs_build.publish`)
 
@@ -24,7 +25,7 @@ import html
 import json
 import os
 import urllib.parse
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
@@ -35,9 +36,8 @@ from literature_evidence_map.project import project_store as store
 
 from . import outputs_bib as bib
 from . import outputs_build as build
-from . import outputs_checks as checks
 
-_WEB = ("https://", "http://")
+_SEARCH = "https://scholar.google.com/scholar?q="
 _AT_ONCE = 5  # pages a click opens: enough to keep going, few enough for a browser and a publisher
 _TEXTS = MappingProxyType(
     {
@@ -47,6 +47,7 @@ _TEXTS = MappingProxyType(
             "herunterladen. Öffnet sich nur eine Seite, erlaube Pop-ups für diese Datei.",
             "next": "Nächste {} öffnen",
             "search": "ohne DOI: Suche nach dem Titel",
+            "aside": "aussortiert, bis das PDF da ist",
             "done": "alle Arbeiten haben ein PDF",
             "other": "Ohne Verlagsangabe",
         },
@@ -56,6 +57,7 @@ _TEXTS = MappingProxyType(
             "If only one page opens, allow pop-ups for this file.",
             "next": "Open the next {}",
             "search": "no DOI: search for the title",
+            "aside": "left out until its PDF is there",
             "done": "every work has a PDF",
             "other": "Publisher not known",
         },
@@ -94,29 +96,6 @@ document.addEventListener('click',e=>{{
 """
 
 
-def _hit_pages(folder: Path, project: store.Project) -> dict[str, str]:
-    """Return by work key the first page address among the locations of the search hits a work holds, empty without a ledger."""
-    if not os.path.lexists(folder / common.paths.CANDIDATES):
-        return {}
-    ledger, holders = candidates.load(folder, project.exclusions), candidates.holders(project.works)
-    pages: dict[str, str] = {}
-    for hit in ledger.candidates.values():
-        page = next((place.landing_url for place in hit.locations if (place.landing_url or "").startswith(_WEB)), None)
-        if page is not None and (key := holders.of(hit)) is not None:
-            pages.setdefault(key, page)
-    return pages
-
-
-def _link(work: schema.Work, page: str | None) -> str:
-    """Return where to look for the PDF: the DOI, the page of its search hit, else a search for its title."""
-    data = work.metadata
-    if data.doi:
-        return f"https://doi.org/{urllib.parse.quote(schema.normalize_doi(data.doi), safe='/')}"
-    if page is not None:
-        return page
-    return f"https://scholar.google.com/scholar?q={urllib.parse.quote_plus(data.title)}"
-
-
 def _group(work: schema.Work, other: str) -> str:
     """Return the publisher of the stored publication data, else the prefix of the DOI, which one publisher holds."""
     publication, doi = work.metadata.publication, work.metadata.doi
@@ -125,8 +104,13 @@ def _group(work: schema.Work, other: str) -> str:
     return f"DOI {schema.normalize_doi(doi).partition('/')[0]}" if doi else other
 
 
-def render_page(title: str, name: str, works: Iterable[schema.Work], language: schema.Language, pages: Mapping[str, str]) -> str:
-    """Return the page of links for the works without a PDF (module Responsibilities); `pages` as `_hit_pages` gives them."""
+def render_page(  # noqa: PLR0913 - the project's names and language, its works, their pages and those left out
+    title: str, name: str, works: Iterable[schema.Work], language: schema.Language, pages: Mapping[str, str], aside: Collection[str] = ()
+) -> str:
+    """Return the page of links for the works without a PDF (module Responsibilities); `pages` as `candidates.hit_pages` gives them.
+
+    `aside` are the keys of the works left out until their PDF is there.
+    """
     texts = _TEXTS[language]
     groups: dict[str, list[schema.Work]] = {}
     for work in works:
@@ -134,9 +118,10 @@ def render_page(title: str, name: str, works: Iterable[schema.Work], language: s
     sections = []
     for publisher, group in sorted(groups.items(), key=lambda item: (item[0] == texts["other"], -len(item[1]), item[0])):
         rows = []
-        for work in sorted(group, key=lambda work: (not work.classification.core, work.metadata.citation_label, work.key)):
-            link = _link(work, pages.get(work.key))
-            note = f" · {texts['search']}" if link.startswith("https://scholar.google.com/") else ""
+        for work in sorted(group, key=lambda work: (work.key in aside, not work.classification.core, work.metadata.citation_label, work.key)):
+            page = candidates.address(work, pages)
+            link = page or f"{_SEARCH}{urllib.parse.quote_plus(work.metadata.title)}"
+            note = ("" if page else f" · {texts['search']}") + (f" · {texts['aside']}" if work.key in aside else "")
             rows.append(
                 f'<li><input type="checkbox" value="{html.escape(work.key)}" aria-label="{html.escape(work.metadata.title)}"><div>'
                 f'<a href="{html.escape(link)}" target="_blank" rel="noopener">{html.escape(work.metadata.title)}</a>'
@@ -152,7 +137,7 @@ def render_page(title: str, name: str, works: Iterable[schema.Work], language: s
 
 
 def write_missing(path: Path, *, now: dt.datetime) -> tuple[int, tuple[Path, ...], tuple[Path, ...]]:
-    """Write the list and the page of the shown works without a PDF, in place of the previous ones.
+    """Write the list and the page of the works a PDF is wanted for (`Project.wanted`), in place of the previous ones.
 
     Parameters
     ----------
@@ -178,14 +163,17 @@ def write_missing(path: Path, *, now: dt.datetime) -> tuple[int, tuple[Path, ...
     common.locks.require_local(folder)
     with common.locks.hold_project(folder, build.HELD):
         project = store.load_project(folder)
-        shown = checks.shown_project(project)
-        settings = shown.settings
-        works = {key: work for key, work in shown.works.items() if work.metadata.pdf is None}
-        stem = f"{settings.name}-without-pdf"
+        settings, works = project.settings, project.wanted
+        stem = f"{folder.name}-without-pdf"
         contents = {
-            build.own_target(folder, common.paths.OUTPUTS, f"{stem}.bib"): bib.render(works, settings.language)[0],
-            build.own_target(folder, common.paths.OUTPUTS, f"{stem}.html"): render_page(
-                settings.title, settings.name, works.values(), settings.language, _hit_pages(folder, project)
+            build.own_target(folder, common.paths.outputs(folder), f"{stem}.bib"): bib.render(works, settings.language)[0],
+            build.own_target(folder, common.paths.outputs(folder), f"{stem}.html"): render_page(
+                settings.title,
+                folder.name,
+                works.values(),
+                settings.language,
+                candidates.hit_pages(folder, project),
+                {item.id for item in project.exclusions},
             ).encode("utf-8"),
         }
         kept = [build.publish(folder, build.read_state(folder), target, data, now) for target, data in contents.items()]

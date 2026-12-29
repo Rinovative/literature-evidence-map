@@ -2,22 +2,27 @@
 
 Responsibilities:
   - Declare the shape of `architecture.json` the page's architecture tab reads (`Architecture`): modules with names,
-    purposes, linked works and guidance; variants; sections; development stages with their copy and figure; routes and
-    inner arrows with their signal family; the project's signal families (any keys, each with a name and a light and a dark
-    colour); the two master drawings; conditional texts, hints and lane rules
+    purposes, linked works and guidance; variants; sections with the signal families they work on; development stages
+    with their copy and figure; the overall view with its own; routes and inner arrows with their signal family; the
+    project's signal families (any keys, each with a name, a light and a dark colour and a glyph); the two master
+    drawings; conditional texts, hints and lane rules
   - Load the extension of a project folder when `architecture.json` exists (`load`): the document, the lane diagram
-    `architecture/lanes.svg` and every figure a stage or manual-only module names, read into the loaded snapshot
-  - Check what the renderer relies on beyond the shape: unique stage ids and references to modules, variants (choice
+    `architecture/lanes.svg` and the figure of every stage and of the overall view, read into the loaded snapshot
+  - Check what the renderer relies on beyond the shape: unique stage ids, a stage that adds each module and each
+    variant (the overall view closes the stages and adds nothing), and references to modules, variants (choice
     ids `<module>-<index>`), sections, signal families, master paths, figure files, each of which lies (real path) inside
-    `records/architecture/`, and the project's stored work keys
+    `records/architecture/`, and the project's stored work keys; and that every module and every variant that links works
+    names at least one of them, and no other work, as its implementation template (`basis`), a module also through one of its
+    variants
 
 Design principles:
   - Every model forbids unknown fields and coerces nothing; a violation is reported as `architecture.json: <field>: …`
     through the caller's error list, so the store's invalid-project diagnostic names it before any output is written
   - Without `architecture.json` a project has no extension; `init` writes none
   - The signal families are the project's own: a key of 1 to 32 characters (a lower-case letter, then lower-case letters,
-    digits, `_` or `-`, so safe as a CSS custom-property suffix and an attribute value) with a name and a validated colour,
-    and every `signal` of a section, arrow or route names one
+    digits, `_` or `-`, so safe as a CSS custom-property suffix and an attribute value) with a name, a validated
+    colour and a glyph; every section names at least one in `signals`, whose glyphs stand in its head, and the `signal`
+    of an arrow or a route names one
   - A `when` condition holds when every module of `has` is shown, none of `lacks`, every choice of `choices` is chosen,
     none of `no_choices` and, if given, at least one of `any_choices`; the first matching entry of a list wins, except for
     `hints`, which all show when they match
@@ -47,6 +52,7 @@ from . import project_schema as schema
 
 FILE = common.paths.ARCHITECTURE_FILE.as_posix()  # relative to the project folder
 LANES = common.paths.ARCHITECTURE / "lanes.svg"
+OVERALL = "all"  # the id of the overall view beside the stage ids, on the page and among the figures
 Signal = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]  # the key of a signal family of `Architecture.signals`
 Point = tuple[float, float]
 Slot = tuple[str, float, float, float]  # id, x, y, width
@@ -104,7 +110,6 @@ class Arrow(_Model):
     label: str | None = None
     gutter: bool = False
     signal: Signal | None = None
-    control: bool = False
 
 
 class Section(_Model):
@@ -115,7 +120,7 @@ class Section(_Model):
     titles: tuple[Text, ...] = ()
     optional: bool
     modules: tuple[str, ...]
-    signal: Signal | None = None
+    signals: tuple[Signal, ...] = Field(min_length=1)
     arrows: tuple[Arrow, ...] = ()
 
 
@@ -135,6 +140,14 @@ class Stage(_Model):
     figure: str
 
 
+class Overall(_Model):
+    """The view of every module and variant after the last stage: a line for the stage picker, its copy and its figure."""
+
+    description: str
+    copy_text: str = Field(alias="copy")
+    figure: str
+
+
 class Route(_Model):
     """A data flow between two sections (indices), drawn along the master path `<from>-<to>` when both modules show."""
 
@@ -149,7 +162,6 @@ class Route(_Model):
     offset: float = 0
     underpass: bool = False
     signal: Signal | None = None
-    control: bool = False
 
 
 class MasterSection(_Model):
@@ -182,11 +194,11 @@ class Masters(_Model):
 
 
 class SignalName(_Model):
-    """A signal family: its name in the key, its colour in both themes and an optional glyph (SVG path markup) for section titles."""
+    """A signal family: its name in the key, its colour in both themes and its glyph (SVG path markup) in the heads of the sections."""
 
     name: str
     colour: schema.Colour
-    glyph: str | None = None
+    glyph: str
 
 
 class LaneRule(_Model):
@@ -228,10 +240,7 @@ class Architecture(_Model):
     variants: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]]
     sections: tuple[Section, ...]
     stages: tuple[Stage, ...] = Field(min_length=1)
-    manual_only: tuple[str, ...] = ()
-    manual_figures: dict[str, str] = Field(default_factory=dict)
-    manual_copy: dict[str, str] = Field(default_factory=dict)
-    all_description: str
+    overall: Overall
     base: Base
     basis: dict[str, dict[str, str]]
     project: dict[str, str]
@@ -245,7 +254,7 @@ class Architecture(_Model):
 
 @dataclass(frozen=True, slots=True)
 class Extension:
-    """A loaded extension: the document, the SVG text of every figure by stage or module id and the lane diagram."""
+    """A loaded extension: the document, the SVG text of every figure by stage id (`OVERALL`: the overall view) and the lane diagram."""
 
     document: Architecture
     figures: Mapping[str, str]
@@ -294,7 +303,7 @@ def _check(document: Architecture, works: Collection[str]) -> list[str]:
             check.need(f"variants.{key}[{index}]", linked, works, "a work key")
     for index, section in enumerate(document.sections):
         check.need(f"sections[{index}].modules", section.modules, modules, "a module")
-        check.signal(f"sections[{index}]", section.signal)
+        check.need(f"sections[{index}].signals", section.signals, check.signals, "a signal family")
         for position, text in enumerate(section.titles):
             check.when(f"sections[{index}].titles[{position}]", text.when)
         for position, arrow in enumerate(section.arrows):
@@ -304,14 +313,23 @@ def _check(document: Architecture, works: Collection[str]) -> list[str]:
     for index, stage in enumerate(document.stages):
         if stage.id in seen:
             check.errors.append(f"{FILE}: stages[{index}].id: {stage.id!r} repeats an earlier stage id")
+        if stage.id == OVERALL:
+            check.errors.append(f"{FILE}: stages[{index}].id: {OVERALL!r} is the id of the overall view")
         seen.add(stage.id)
         check.need(f"stages[{index}]", (*stage.ids, *stage.added), modules, "a module")
         check.need(f"stages[{index}]", (*stage.added_choices, *stage.visible_choices), check.choices, "a variant choice")
-    check.need("manual_only", document.manual_only, modules, "a module")
+    introduced = {item for stage in document.stages for item in (*stage.added, *stage.added_choices)}
+    check.errors += [f"{FILE}: stages: {item!r} is added by no stage" for item in sorted(scopes - introduced)]
     check.need("base.scopes", document.base.scopes, modules, "a module")
-    for scope, reasons in document.basis.items():
-        check.need("basis", (scope,), scopes, "a module or variant choice")
-        check.need(f"basis.{scope}", reasons, works, "a work key")
+    check.need("basis", document.basis, scopes, "a module or variant choice")
+    for key, module in document.modules.items():
+        chosen = {f"{key}-{index}": linked for index, (_, _, linked) in enumerate(document.variants.get(key, ()))}
+        for scope, linked in ({key: module.works} | chosen).items():
+            shown = {work for work in linked if work in module.works}  # the page names no other template
+            check.need(f"basis.{scope}", document.basis.get(scope, {}), shown, "a work its module and it link")
+        own = {key: module.works} if not any(document.basis.get(scope) for scope in chosen) else {}
+        bare = [scope for scope, linked in (own | chosen).items() if linked and not document.basis.get(scope)]
+        check.errors += [f"{FILE}: basis: {scope!r} links works but names none of them as its implementation template" for scope in bare]
     check.need("project", document.project, scopes, "a module or variant choice")
     for index, hint in enumerate(document.hints):
         check.when(f"hints[{index}]", hint.when)
@@ -379,7 +397,7 @@ def load(folder: Path, works: Collection[str], errors: list[str]) -> Extension |
         return None
     found = _check(document, works)
     named = {stage.id: (f"stages[{index}].figure", stage.figure) for index, stage in enumerate(document.stages)}
-    named |= {module: (f"manual_figures.{module}", figure) for module, figure in document.manual_figures.items()}
+    named[OVERALL] = ("overall.figure", document.overall.figure)
     home = Path(os.path.realpath(folder / common.paths.ARCHITECTURE))
     figures: dict[str, str | None] = {}
     for key, (where, relative) in named.items():

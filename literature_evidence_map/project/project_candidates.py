@@ -9,6 +9,7 @@ Responsibilities:
     recorded like any other, since the fetch reads the open-access locations of a work without PDF from it
   - Tell which work of the project holds a candidate (`holders`, one index of the works by OpenAlex id and normalised
     DOI), the one comparison of the search, the fetch, the import and the status
+  - Give the page of a work (`address`), its DOI or the page a search hit of it names (`hit_pages`)
 
 Design principles:
   - A candidate never becomes a work here and never gets a work key; the import is the only way into `works/`
@@ -46,6 +47,7 @@ Notes:
 
 import os
 import re
+import urllib.parse
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +64,7 @@ from . import project_store as store
 Outcome = Literal["conflict", "new", "seen"]
 
 _SUFFIX = ".jsonl"
+_WEB = ("https://", "http://")
 _CANDIDATE, _HIT = TypeAdapter(schema.Candidate), TypeAdapter(schema.CandidateHit)
 _FULL = b'"title":'  # the key only a full candidate record has; a string value `title` is followed by no colon, a quote inside one is escaped
 
@@ -283,3 +286,23 @@ def record(folder: Path, ledger: Ledger, found: schema.Candidate) -> tuple[Outco
     _append(folder, schema.CandidateHit(id=found.id, discoveries=[discovery], doi=filled))
     updated = existing.model_copy(update={"doi": existing.doi or filled, "discoveries": _ordered(existing.discoveries, [discovery])})
     return "seen", Ledger(MappingProxyType({**ledger.candidates, found.id: updated}))
+
+
+# ---------------------------------------------------------------- pages of works
+def hit_pages(folder: Path, project: store.Project) -> dict[str, str]:
+    """Return by work key the first page address among the locations of the search hits a work holds, empty without a ledger."""
+    if not os.path.lexists(folder / common.paths.CANDIDATES):
+        return {}
+    held, pages = holders(project.works), dict[str, str]()
+    for hit in load(folder, project.exclusions).candidates.values():
+        page = next((place.landing_url for place in hit.locations if (place.landing_url or "").startswith(_WEB)), None)
+        if page is not None and (key := held.of(hit)) is not None:
+            pages.setdefault(key, page)
+    return pages
+
+
+def address(work: schema.Work, pages: Mapping[str, str]) -> str | None:
+    """Return the page of a work: its DOI, else the one of its search hit in `pages` (`hit_pages`)."""
+    if work.metadata.doi:
+        return f"https://doi.org/{urllib.parse.quote(schema.normalize_doi(work.metadata.doi), safe='/')}"
+    return pages.get(work.key)

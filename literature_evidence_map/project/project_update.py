@@ -5,8 +5,8 @@ Responsibilities:
     and `exclude`) and refuse a call with every reason of every file and entry before anything is written
   - Turn each statement `{text, quote?, page?, place?, supporting?}`, relation and matrix quote into a `schema.Locator`
     against the work's usable PDF page texts (`evidence.quotes.verify_quote`), `unverified` without a quote and
-    `no_text` without a PDF or usable text; each further passage of a statement (`supporting`, `{quote, page?,
-    place?}`) the same way, in the given order, counted like a primary quote; the quote of a resource's `described_by`
+    `no_text` without a PDF or usable text; each further passage of a statement or relation (`supporting`, `{quote,
+    page?, place?}`) the same way, in the given order, counted like a primary quote; the quote of a resource's `described_by`
     or work link against the texts of the work it names, a work of the same call included
   - Resolve a `new` work with OpenAlex by id or DOI, Crossref as the DOI fallback (an arXiv id by its DataCite DOI),
     name it by `project_keys.assign_names` next to the project's keys, legacy ids and PDF names, and file its given PDF
@@ -33,7 +33,8 @@ Responsibilities:
   - Return one line per work and resource that names what the call removed: list items, fields and entries cleared by
     null
   - Append exclusions of candidates, works and resources with their reasons to `records/exclusions.yaml`; an id excluded
-    before keeps its reason
+    before keeps its reason, unless it was out until its PDF and now is for good or the other way round; `until_pdf` is
+    refused but for a work without a PDF
   - Write the records and each given PDF under the project lock through the project's write slot, a PDF from its bytes
     read again before the first write, which must still have the sha256 planned (else a reason of the refusal); a new PDF
     is written to `pdfs/<name>`, then the project's PDFs are moved into their folders (`project_pdfs.file_pdfs`)
@@ -56,9 +57,11 @@ Design principles:
     `add_relations` and `add_work_links` append to it and leave the stored items untouched; a list given both ways, an
     added item with an id, an added relation with the role, target and detail of a held one and an added implementation
     with the name of a held one (case and outer spaces aside) are refused
-  - `update_relations` changes only what an entry gives, a given quote the citing locator whole; it excludes `relations`,
-    not `add_relations`, whose items are compared with the changed ones, and a changed role, target or detail may not
-    repeat another relation
+  - `update_relations` changes only what an entry gives, a given quote the citing locator whole and a given `supporting`
+    the whole list of further passages; it excludes `relations`, not `add_relations`, whose items are compared with the
+    changed ones, and a changed role, target or detail may not repeat another relation
+  - Unlike a statement, which an update file gives whole, a changed relation keeps its further passages until
+    `supporting` is given: a change of the quote alone replaces the citing passage, not what the further ones hold
   - A slide's figure captions are stored as given: the deck build verifies them on their pages
 
 This module does NOT:
@@ -121,7 +124,7 @@ _HELD = "another writer of the project runs"
 _EXCLUDED = "excluded by the operating agent (store)"  # the reason of an exclusion given without one
 _AGENT = schema.SourceRef(artifact="agent", ref="store")  # the source of a locator of a work without PDF
 _QUOTED = {"claims", "implementations", "add_implementations", "relations", "add_relations", "update_relations", "matrix", "slide"}  # with quotes
-_SLIDE_TEXTS = ("problem", "core", "results", "scope")  # the statements of a slide; its footnote and figures reach the record as given
+_SLIDE_TEXTS = ("problem", "core", "results", "scope")  # the statements of a slide; its figures reach the record as given
 _QUOTE_FIELDS = {"quote", "page", "place"}  # what a locator replaces in a relation or resource link
 _CONTENT = ("role", "target", "detail")  # what no two relations of a work share
 _BIBLIOGRAPHY = {"title", "year", "authors"}  # what `identify` takes instead of an id
@@ -143,7 +146,7 @@ class _Quote(_In):
 
 
 class _Passage(_In):
-    """A further quote of a statement: its quote is required."""
+    """A further quote of a statement or relation: its quote is required."""
 
     quote: schema.NonBlank
     page: _Page | None = None
@@ -168,6 +171,7 @@ class _Relation(_Quote):
     role: schema.RelationRole
     target: str
     detail: str
+    supporting: list[_Passage] = []
 
 
 class _RelationChange(_Quote):
@@ -177,6 +181,7 @@ class _RelationChange(_Quote):
     role: schema.RelationRole | None = None
     target: str | None = None
     detail: str | None = None
+    supporting: list[_Passage] = []
 
     @model_validator(mode="after")
     def _check_change(self) -> Self:
@@ -197,7 +202,7 @@ class _Matrix(_In):
 
 
 class _Slide(_In):
-    model_config = ConfigDict(extra="allow")  # footnote and figures reach `schema.Slide` as given
+    model_config = ConfigDict(extra="allow")  # figures reach `schema.Slide` as given
 
     problem: _Statement | None = None
     core: _Statement | None = None
@@ -417,12 +422,16 @@ def _locator(given: _Quote | _Passage, texts: _Texts | None, quotes: _Quotes, wh
     return locator.model_dump(mode="json")
 
 
+def _passages(given: Sequence[_Passage], texts: _Texts | None, quotes: _Quotes, where: str) -> list[dict[str, Any]]:
+    """Return the locators of the further passages of the item at a place, in the given order (`_locator`)."""
+    return [_locator(passage, texts, quotes, f"{where}.supporting[{index}]") for index, passage in enumerate(given)]
+
+
 def _statement(given: _Statement | None, texts: _Texts | None, quotes: _Quotes, where: str) -> dict[str, Any] | None:
     if given is None:
         return None
     locator = _locator(given, texts, quotes, where)
-    supporting = [_locator(passage, texts, quotes, f"{where}.supporting[{index}]") for index, passage in enumerate(given.supporting)]
-    return {"text": given.text, "locator": locator, "supporting": supporting}
+    return {"text": given.text, "locator": locator, "supporting": _passages(given.supporting, texts, quotes, where)}
 
 
 def _merged(model: type[BaseModel] | None, data: Mapping[str, Any], given: Mapping[str, Any], where: str, gone: list[str]) -> dict[str, Any]:
@@ -482,10 +491,14 @@ def _change_relations(entry: _Entry, quotes: _Quotes) -> list[str]:
         if (item := by_id.get(change.id)) is None:
             problems.append(f"{where}: {change.id!r} is no relation of the work")
             continue
-        fields = change.model_dump(mode="json", exclude=_QUOTE_FIELDS | {"id"}, exclude_unset=True)
+        fields = change.model_dump(mode="json", exclude=_QUOTE_FIELDS | {"id", "supporting"}, exclude_unset=True)
         item.update(fields)
         if change.quote is not None:
             item["citing"] = _locator(change, entry.texts, quotes, where)
+        if "supporting" in change.model_fields_set:
+            if item["supporting"] and not change.supporting:
+                entry.gone.append(f"removed relations[{change.id}].supporting")
+            item["supporting"] = _passages(change.supporting, entry.texts, quotes, where)
         if fields:  # a change of the quote alone repeats nothing new
             changed.append((where, item))
     for where, item in changed:  # once every change is made
@@ -536,7 +549,8 @@ def _apply_sections(entry: _Entry, quotes: _Quotes) -> list[str]:
         return {**(item.model_extra or {}), **statements}
 
     def relation(item: _Relation, where: str) -> dict[str, Any]:
-        return item.model_dump(mode="json", exclude=_QUOTE_FIELDS) | {"citing": _locator(item, texts, quotes, where)}
+        located = {"citing": _locator(item, texts, quotes, where), "supporting": _passages(item.supporting, texts, quotes, where)}
+        return item.model_dump(mode="json", exclude=_QUOTE_FIELDS | {"supporting"}) | located
 
     _apply_list(given, data, ids.IMPLEMENTATIONS, implementation, gone)
     _apply_list(given, data, "relations", relation, gone)
@@ -839,7 +853,8 @@ def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, c
         named.append((entry, (metadata["year"], authors, metadata["title"])))
     existing: dict[str, str | None] = {work.legacy_id: None for work in project.works.values()}  # a new legacy id is its key
     existing |= {key: work.metadata.pdf.name if work.metadata.pdf else None for key, work in project.works.items()}
-    for (entry, _), names in zip(named, keys.assign_names([values for _, values in named], existing, files=files), strict=True):
+    limit = keys.pdf_name_limit(common.paths.shared(folder).name)
+    for (entry, _), names in zip(named, keys.assign_names([values for _, values in named], existing, files=files, limit=limit), strict=True):
         entry.data |= {"key": names.key, "legacy_id": names.key}
         if entry.pdf is not None:
             entry.data["metadata"]["pdf"] = {"name": names.pdf_name, "sha256": entry.pdf[1], "source": entry.origin}
@@ -929,21 +944,30 @@ def _plan_works(
 
 
 def _exclusions(
-    files: Sequence[tuple[Path, UpdateFile]], project: store.Project, ledger: candidates.Ledger, errors: list[str]
+    files: Sequence[tuple[Path, UpdateFile]],
+    project: store.Project,
+    works: Mapping[str, schema.Work],
+    ledger: candidates.Ledger,
+    errors: list[str],
 ) -> list[schema.Exclusion]:
-    """Return the exclusions given that are not recorded yet, each id once as first given, refusing an id that names nothing."""
-    done = {exclusion.id for exclusion in project.exclusions}
+    """Return the exclusions given that are not recorded so yet, each id once as first given, refusing an id that names nothing.
+
+    `works` are the works as the call leaves them, which `until_pdf` is checked against.
+    """
+    done = {exclusion.id: exclusion.until_pdf for exclusion in project.exclusions}
     known = {*ledger.candidates, *project.works, *project.resources}
     added: dict[str, schema.Exclusion] = {}
     for path, update in files:
         for given in update.exclude:
-            value = given.id if isinstance(given, schema.Exclusion) else given
-            if value in done or value in added:
+            item = given if isinstance(given, schema.Exclusion) else schema.Exclusion(id=given, reason=_EXCLUDED)
+            if item.until_pdf and (item.id not in works or works[item.id].metadata.pdf is not None):
+                errors.append(f"{path}: exclude: {item.id!r} is no work without a PDF, so until_pdf does not fit it")
+            elif item.id in added or done.get(item.id) == item.until_pdf:
                 continue
-            if value in known:
-                added[value] = given if isinstance(given, schema.Exclusion) else schema.Exclusion(id=value, reason=_EXCLUDED)
+            elif item.id in known:
+                added[item.id] = item
             else:
-                errors.append(f"{path}: exclude: {value!r} is neither a candidate nor a work or resource of the project")
+                errors.append(f"{path}: exclude: {item.id!r} is neither a candidate nor a work or resource of the project")
     return list(added.values())
 
 
@@ -1000,8 +1024,8 @@ def store_files(folder: Path, cache: Path, paths: Sequence[Path], *, env: Mappin
         _plan_new(entries, project, folder, client, errors)
         lookups = [f"{entry.data['key']}: {entry.lookup}" for entry in entries if entry.lookup and entry.data]
         works, quotes, warnings = _plan_works(entries, project, folder, cache, errors)
-        excluded = _exclusions(files, project, ledger, errors)
         stored_works = {**project.works, **works}
+        excluded = _exclusions(files, project, stored_works, ledger, errors)
         read = {entry.data["key"]: entry.texts for entry in entries if entry.texts is not None}
         resources, lines = _plan_resources(files, project, lambda given: _linked_texts(given, stored_works, read, folder, cache), quotes, errors)
         projected = replace(project, works=stored_works, resources={**project.resources, **resources})  # the project the writes give
@@ -1018,16 +1042,17 @@ def store_files(folder: Path, cache: Path, paths: Sequence[Path], *, env: Mappin
         if errors:
             raise _refusal(errors)
         slot = folder / common.paths.SLOT
-        common.files.ensure_folders(folder / common.paths.PDFS)
+        common.files.ensure_folders(common.paths.pdfs(folder))
         for name, content in planned:
-            common.files.write_new_bytes(folder / common.paths.PDFS / name, content, temporary=slot)
+            common.files.write_new_bytes(common.paths.pdfs(folder) / name, content, temporary=slot)
         for key, work in works.items():
             store.write_record(folder / common.paths.WORKS / f"{key}.yaml", work, temporary=slot)
         for key, resource in resources.items():
             store.write_record(folder / common.paths.RESOURCES / f"{key}.yaml", resource, temporary=slot)
+        names = tuple(item.id for item in excluded)
         if excluded:
-            store.write_record(folder / common.paths.EXCLUSIONS_FILE, [*project.exclusions, *excluded], temporary=slot)
+            kept = [item for item in project.exclusions if item.id not in names]
+            store.write_record(folder / common.paths.EXCLUSIONS_FILE, [*kept, *excluded], temporary=slot)
         pdfs.file_pdfs(folder, store.load_project(folder))
-    names = tuple(item.id for item in excluded)
     lines = [*(_line(entry.line, entry.gone) for entry in entries), *lines]
     return Stored(tuple(lines), dict(sorted(quotes.statuses.items())), names, (*lookups, *warnings), tuple(quotes.unconfirmed))

@@ -1,7 +1,8 @@
 """Tests of `missing`: the list for a reference manager and the page of links of the works without a PDF.
 
 Responsibilities:
-  - Check that both files hold the shown works without a PDF only, and that a second run replaces them
+  - Check that both files hold the works without a PDF only, one left out until its PDF among them, and that a second run
+    replaces them
   - Check the page's order (largest publisher first, core works first), its links (DOI, the page of the search hit, a
     search for the title) and that a title with markup stays text
   - Check in the browser that the button opens the next five pages of its group that are not ticked and ticks them, none
@@ -24,8 +25,10 @@ from test_outputs_xlsx import ALPHA, BETA, _write_project
 
 from literature_evidence_map import cli
 from literature_evidence_map.common import common_locks as locks
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_missing as missing
 from literature_evidence_map.project import project_schema as schema
+from literature_evidence_map.project import project_store as store
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -47,11 +50,12 @@ def test_the_command_writes_a_list_and_a_page_of_the_works_without_a_pdf_in_plac
     mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
     monkeypatch.setattr(locks, "MOUNTS", mounts)
     folder = _write_project(tmp_path / "project")  # Alpha with a PDF, Beta without
-    for _ in range(2):
+    for left_out in ([], [schema.Exclusion(id=BETA, reason="not readable", until_pdf=True)]):
+        store.write_record(folder / "records/exclusions.yaml", left_out)
         assert cli.main(["missing", "--project", str(folder)]) == 0
         assert capsys.readouterr().out.startswith("works without a PDF: 1\nwrote ")
-    files = sorted((folder / "outputs").iterdir())
-    assert [path.name.partition("-without-pdf")[2] for path in files] == [".bib", ".html"]
+    files = sorted(paths.outputs(folder).iterdir())
+    assert [path.name for path in files] == ["project-without-pdf.bib", "project-without-pdf.html"]  # the project folder's name
     for path in files:
         text = path.read_text(encoding="utf-8")
         assert (BETA in text, ALPHA in text) == (True, False)
@@ -65,11 +69,14 @@ def test_the_page_groups_by_publisher_with_core_works_first_and_links_each_work(
         _work(5, "Nothing & known"),
         _work(7, "Hit only"),
         _work(6, "Prefix", doi="10.2000/f"),
+        _work(1, "Aside", "Big Press", core=True, doi="10.1000/a"),
     ]
-    page = missing.render_page("Demo", "demo", works, "en", {"2007_Doe_Work": "https://example.org/hit", "2003_Doe_Work": "https://example.org/x"})
-    assert re.findall(r"<h2>(.*?)</h2>", page) == ["Big Press (2)", "DOI 10.2000 (1)", "Small Press (1)", "Publisher not known (2)"]
+    pages = {"2007_Doe_Work": "https://example.org/hit", "2003_Doe_Work": "https://example.org/x"}
+    page = missing.render_page("Demo", "demo", works, "en", pages, {"2001_Doe_Work"})
+    assert re.findall(r"<h2>(.*?)</h2>", page) == ["Big Press (3)", "DOI 10.2000 (1)", "Small Press (1)", "Publisher not known (2)"]
     links = dict(re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', page))
-    assert list(links.values())[:2] == ["Core", "Later"]
+    assert list(links.values())[:3] == ["Core", "Later", "Aside"]
+    assert re.findall(r"<small>([^<]*left out until its PDF is there)</small>", page) == ["Doe (2001) · left out until its PDF is there"]
     assert links["https://doi.org/10.1000/a%3Cb%3E"] == "By &lt;b&gt;DOI&lt;/b&gt;"
     assert (links["https://doi.org/10.1000/c"], links["https://example.org/hit"]) == ("Later", "Hit only")  # the DOI before the hit
     assert links["https://scholar.google.com/scholar?q=Nothing+%26+known"] == "Nothing &amp; known"
@@ -91,6 +98,7 @@ def test_the_button_opens_the_next_five_pages_that_are_not_ticked_and_remembers_
     context.route("https://doi.org/**", answer)
     page = context.new_page()
     page.goto(path.as_uri())
+    page.reload()  # on a busy machine Chromium can lose what the very first page of a new profile stores
     page.check('input[value="2002_Doe_Work"]')
     page.evaluate("opener_ = window.open; window.open = () => null")  # a browser that blocks pop-ups
     page.click("button")

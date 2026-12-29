@@ -63,6 +63,6 @@ def write_subset(project: Path, full: Path, cited: Path, *, now: dt.datetime) ->
     folder = Path(os.path.realpath(project))
     common.locks.require_local(folder)
     with common.locks.hold_project(folder, build.HELD):
-        path = build.own_target(folder, common.paths.OUTPUTS, f"{full.stem}-{cited.stem}-cited.bib")
+        path = build.own_target(folder, common.paths.outputs(folder), f"{full.stem}-{cited.stem}-cited.bib")
         kept = build.publish(folder, build.read_state(folder), path, selected, now)
     return path, unknown, kept

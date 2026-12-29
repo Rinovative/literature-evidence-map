@@ -41,6 +41,7 @@ import pytest
 from test_sources_identify import CROSSREF, OPENALEX, SETTINGS, TAXONOMY, UNDECODABLE, FakeApi, _pdf, _work, oa_work
 
 from literature_evidence_map import cli, common
+from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -88,7 +89,7 @@ def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def project(tmp_path: Path) -> Path:
     """Return a project whose inbox holds the PDFs of `INBOX` and a note; Alpha files the first PDF, Beta (W2) and Epsilon (W5) have none."""
     folder = tmp_path / "project"
-    for name in ("records/taxonomy", "records/works", "records/resources", "pdfs", "records/reports", "inbox/sub"):
+    for name in ("records/taxonomy", "records/works", "records/resources", f"{folder.name}/pdfs", "records/reports", "inbox/sub"):
         (folder / name).mkdir(parents=True)
     (tmp_path / "cache").mkdir()
     store.write_record(folder / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS))
@@ -129,7 +130,7 @@ def test_a_pdf_of_a_work_without_pdf_is_attached(project: Path) -> None:
     assert (result.outcome, result.key, result.pdf_name) == ("attached", BETA, f"{BETA}.pdf")
     assert work.metadata.pdf == schema.PdfFile(name=f"{BETA}.pdf", sha256=sha256, source="f_attach.pdf")
     assert work.model_copy(update={"metadata": work.metadata.model_copy(update={"pdf": None})}) == before  # only the PDF
-    assert (project / "pdfs" / f"{BETA}.pdf").read_bytes() == _pdf(INBOX["f_attach.pdf"])
+    assert (paths.pdfs(project) / f"{BETA}.pdf").read_bytes() == _pdf(INBOX["f_attach.pdf"])
 
 
 def test_a_pdf_of_a_new_work_is_filed_under_names_from_its_record(project: Path) -> None:
@@ -149,7 +150,7 @@ def test_a_pdf_of_a_new_work_is_filed_under_names_from_its_record(project: Path)
     assert metadata.pdf == schema.PdfFile(name=NEW_PDF, sha256=sha256, source="new.pdf")  # the bare file name, no path
     assert metadata.publication == schema.Publication(providers=["crossref"], type="journal-article", container="J. Flow", volume="5")
     assert result.reason == ""
-    assert (project / "pdfs" / NEW_PDF).read_bytes() == _pdf(INBOX["new.pdf"])  # no cluster: directly in pdfs/
+    assert (paths.pdfs(project) / NEW_PDF).read_bytes() == _pdf(INBOX["new.pdf"])  # no cluster: directly in pdfs/
 
 
 def test_a_new_conference_paper_is_filed_under_the_year_of_its_proceedings(project: Path) -> None:
@@ -184,7 +185,7 @@ def test_a_new_work_whose_publication_lookup_times_out_is_filed_without_it_and_t
 def test_a_pdf_a_work_holds_is_a_duplicate_and_nothing_is_written_for_it(project: Path) -> None:
     result = _run(project)["a_filed.pdf"]
     assert (result.outcome, result.key, result.pdf_name) == ("duplicate", ALPHA, f"{ALPHA}.pdf")
-    assert not (project / "pdfs" / f"{ALPHA}.pdf").exists()
+    assert not (paths.pdfs(project) / f"{ALPHA}.pdf").exists()
 
 
 def test_a_pdf_without_own_doi_stays_where_it_is_with_the_reason_in_the_report(project: Path) -> None:
@@ -207,7 +208,7 @@ def _below(folder: Path) -> list[str]:
 def test_a_mixed_import_removes_the_filed_pdfs_with_their_empty_folder_and_leaves_the_rest(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (project / "pdfs" / f"{ALPHA}.pdf").write_bytes(_pdf(INBOX["a_filed.pdf"]))
+    (paths.pdfs(project) / f"{ALPHA}.pdf").write_bytes(_pdf(INBOX["a_filed.pdf"]))
     fetched = _fetched(project, "W2", INBOX["f_attach.pdf"])  # the same bytes as in the inbox: a duplicate once that is attached
     (project / "inbox" / "with_note").mkdir()
     (project / "inbox" / "with_note" / "again.pdf").write_bytes(_pdf(INBOX["new.pdf"]))
@@ -248,13 +249,13 @@ def test_a_filed_pdf_that_lies_outside_the_projects_own_folders_is_never_removed
         pdf = given = pdf.rename(inbox / "other" / pdf.name)
     report = importer.import_pdfs(project, [given], tmp_path / "cache", env={}, transport=FakeApi(ANSWERS))
     assert (report.pdfs[0].outcome, report.removed()) == ("attached", 0)
-    assert given.read_bytes() == pdf.read_bytes() == (project / "pdfs" / f"{BETA}.pdf").read_bytes()
+    assert given.read_bytes() == pdf.read_bytes() == (paths.pdfs(project) / f"{BETA}.pdf").read_bytes()
 
 
 @pytest.mark.parametrize("copy", [None, b"%PDF- cut off"], ids=["missing", "damaged"])
 def test_a_duplicate_whose_filed_copy_is_missing_or_damaged_stays_with_that_reason(project: Path, copy: bytes | None) -> None:
     if copy is not None:
-        (project / "pdfs" / f"{ALPHA}.pdf").write_bytes(copy)
+        (paths.pdfs(project) / f"{ALPHA}.pdf").write_bytes(copy)
     result = _run(project)["a_filed.pdf"]
     assert (result.outcome, result.removed, result.reason) == ("duplicate", False, "left in place: pdfs/ holds no intact file of it")
     assert (project / "inbox" / "a_filed.pdf").read_bytes() == _pdf(INBOX["a_filed.pdf"])
@@ -418,6 +419,16 @@ def test_a_pdf_without_doi_whose_title_is_a_candidates_is_filed_as_the_work_open
     result = _title_run(project, [f"{GRAPH}\nIda Ivy\nAbstract\nWe study."], answers)
     assert (result.outcome, result.reason.startswith("by title")) == ("created", True)
     assert store.load_project(project).works[result.key or ""].metadata.identified_from == schema.SourceRef(artifact="openalex", ref="W77")
+
+
+@pytest.mark.parametrize(("until_pdf", "note"), [(False, "; records/exclusions.yaml leaves this work out of the outputs"), (True, "")])
+def test_a_pdf_of_an_excluded_work_is_attached_and_the_report_says_whether_the_work_stays_out(project: Path, until_pdf: bool, note: str) -> None:  # noqa: FBT001 - a parameter of the test
+    _known_work(project, "2024_Lee_Spectral_Operators", SPECTRAL)
+    store.write_record(
+        project / "records" / "exclusions.yaml", [schema.Exclusion(id="2024_Lee_Spectral_Operators", reason="no PDF", until_pdf=until_pdf)]
+    )
+    result = _title_run(project, [f"{SPECTRAL}\nAnnabelle Lin\nAbstract\nWe study."])
+    assert (result.outcome, result.reason) == ("attached", f"by title{note}")
 
 
 def test_a_pdf_of_an_excluded_candidate_is_refused_with_the_reason_of_the_exclusion(project: Path) -> None:

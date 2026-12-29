@@ -4,6 +4,7 @@ Responsibilities:
   - Check the quote rule per kind of item: the primary locators of statements, implementations with a transfer,
     relations, positive cells, resource items and a PDF-cited setup, and no quote for an empty claim, a `?`
     cell, a setup without PDF or another path
+  - Check that a relation names its further passages
   - Check the refusal of a path that names nothing
 
 Design principles:
@@ -26,7 +27,7 @@ def _locator(quote: str = "q", ref: str = "x.pdf") -> dict[str, Any]:
 
 
 def _work(**changes: Any) -> schema.Work:  # noqa: ANN401 - any record field
-    relation = {"id": "r2", "role": "cites", "target": "2021_Beta_Method", "detail": "d", "citing": _locator()}
+    relation = {"id": "r2", "role": "cites", "target": "2021_Beta_Method", "detail": "d", "citing": _locator(), "supporting": [_locator("more")]}
     data = {
         "key": "2020_Alpha_Network",
         "legacy_id": "W1",
@@ -63,6 +64,7 @@ def test_the_quote_rule_names_the_primary_locators_of_each_kind_of_item() -> Non
         assert (checks.quote_required(work, path), [locator.quote for locator in checks.primary_locators(work, path)]) == (True, expected)
     for path in ("claims.limit", "matrix.cells.energy", "matrix.cells.absent", "implementations", "relations", "display.title"):
         assert (checks.quote_required(work, path), checks.primary_locators(work, path)) == (False, [])
+    assert [locator.quote for locator in checks.supporting_locators(work, "relations[r1]")] == ["more"]
     resource = _resource().model_copy(
         update={"described_by": schema.DescribedBy.model_validate({"work": "w", "reason": "r", "locator": _locator("d")})}
     )

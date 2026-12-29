@@ -4,8 +4,8 @@ Responsibilities:
   - Build one small valid project folder once per session (two works with an implementation, a relation each way, a resource,
     a matrix with cells and a column label, and all taxonomy files) and copy it for every test that changes files
   - Check the load, the exact round trip of dump and load (strings YAML styles could alter included), the refusal of stray
-    files, of a write folder that holds `records/project.yaml` (another project), repeated YAML keys (also
-    beside a constructor error, and in a YAML text as in its file), constructor errors (a merge key included), a key that
+    files, of a write folder (the shared folder too) that holds `records/project.yaml` (another project) or a linked `pdfs/`,
+    repeated YAML keys (also beside a constructor error, and in a YAML text as in its file), constructor errors (a merge key included), a key that
     differs from its file name, two files with one key and a record that claims the key of a failed file, one violation
     per reference kind (a cell locator's column and the codes of a cell's own matrix
     included; a display keyword outside the terms of `keywords.yaml` too; a
@@ -86,7 +86,6 @@ TRICKY_TEXTS = [
 
 SETTINGS = {
     "schema_version": 3,
-    "name": "demo",
     "title": "Demo project",
     "language": "en",
     "outputs": ["html", "xlsx"],
@@ -200,6 +199,7 @@ def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     folder = tmp_path_factory.mktemp("template")
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True, exist_ok=True)
+    paths.shared(folder).mkdir()
     store.write_record(folder / "records" / "project.yaml", schema.ProjectSettings.model_validate(SETTINGS))
     store.write_record(folder / "records" / "exclusions.yaml", [])
     for name, (model, entries) in TAXONOMY.items():
@@ -216,6 +216,7 @@ def project_dir(template: Path, tmp_path: Path) -> Path:
     """Return a writable copy of the valid project folder."""
     target = tmp_path / "project"
     shutil.copytree(template, target)
+    (target / template.name).rename(paths.shared(target))
     return target
 
 
@@ -243,7 +244,7 @@ def violations(folder: Path) -> list[str]:
 
 def test_loads_a_valid_project(template: Path) -> None:
     project = store.load_project(template)
-    assert (project.settings.name, list(project.works), list(project.resources)) == ("demo", [ALPHA, BETA], ["demo-dataset"])
+    assert (list(project.works), list(project.resources)) == ([ALPHA, BETA], ["demo-dataset"])
     assert [group.id for group in project.taxonomy.method_groups] == ["M1", "M2"]
     assert project.works[ALPHA].implementations[0].how.locator.status == "verified"
     assert project.works[BETA].metadata.title == TRICKY_TITLE
@@ -549,8 +550,17 @@ def test_a_write_folder_that_holds_a_project_file_is_refused(project_dir: Path) 
     for folder in (paths.REPORTS, paths.CANDIDATES):  # another project there, whose lock no writer of this one holds
         (project_dir / folder / paths.RECORDS).mkdir(parents=True)
         (project_dir / folder / paths.PROJECT_FILE).write_text("name: other\n", encoding="utf-8")
+    shared = paths.shared(project_dir)  # the folder that is passed on, and its pdfs/: written into like the others
+    (shared / paths.RECORDS).mkdir()
+    (shared / paths.PROJECT_FILE).write_text("name: other\n", encoding="utf-8")
+    paths.pdfs(project_dir).symlink_to(project_dir.parent, target_is_directory=True)
     nested = "holds records/project.yaml, so it is another project's folder; a writer writes only into its own project"
-    assert violations(project_dir) == [f"records/candidates/: {nested}", f"records/reports/: {nested}"]
+    assert violations(project_dir) == [
+        f"project/: {nested}",
+        "project/pdfs/: a symbolic link; a writer writes only into real folders",
+        f"records/candidates/: {nested}",
+        f"records/reports/: {nested}",
+    ]
 
 
 def test_a_key_that_differs_from_the_file_name_is_refused(project_dir: Path) -> None:

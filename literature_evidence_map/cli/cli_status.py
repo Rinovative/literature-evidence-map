@@ -56,7 +56,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"excluded works: {state.excluded}")
     print(f"evidence items: {', '.join(f'{status} {count}' for status, count in state.evidence.items())}")
     print(f"bibliography not found: {len(state.not_found)}")
-    print(f"classification refused: {len(state.refused_classifications)}")
+    print(f"classification incomplete: {len(state.refused_classifications)}")
     if state.detail_slides is not None:
         print(f"works with a detail slide: {state.detail_slides}")
     held = "no ledger" if state.candidates is None else f"{state.candidates[0]} ({state.candidates[1]} held by a work)"
@@ -74,7 +74,7 @@ def run(args: argparse.Namespace) -> int:
     refused = [f"{key}\t{'; '.join(problems)}" for key, problems in state.refused_classifications.items()]
     for label, lines in (
         ("bibliography not found", state.not_found),
-        ("classification refused", refused),
+        ("classification incomplete", refused),
     ):
         for line in _limited(lines):
             print(f"{label}\t{line}")

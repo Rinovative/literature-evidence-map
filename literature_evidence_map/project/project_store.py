@@ -96,8 +96,8 @@ class Project:
     """A validated literature project; `works` and `resources` are read-only mappings sorted by key.
 
     `architecture` is the optional extension of `architecture.json` (`project_architecture`), None without it;
-    `exclusions` are the entries of `exclusions.yaml` in file order, the works and resources they name still among the
-    records.
+    `exclusions` are the entries of `exclusions.yaml` in force, in file order, the works and resources they name still among
+    the records: one that holds `until_pdf` ends with the PDF of its work.
     """
 
     settings: schema.ProjectSettings
@@ -106,6 +106,12 @@ class Project:
     resources: Mapping[str, schema.Resource]
     architecture: architecture_module.Extension | None = None
     exclusions: tuple[schema.Exclusion, ...] = ()
+
+    @property
+    def wanted(self) -> dict[str, schema.Work]:
+        """The works a PDF is wanted for, by key: those without one, but for the excluded ones that do not wait for it (`until_pdf`)."""
+        out = {exclusion.id for exclusion in self.exclusions if not exclusion.until_pdf}
+        return {key: work for key, work in self.works.items() if work.metadata.pdf is None and key not in out}
 
 
 @dataclass(frozen=True, slots=True)
@@ -629,13 +635,14 @@ def classification_problems(
 
 
 def linked_folders(folder: Path) -> list[str]:
-    """Return a violation for `RECORDS` and each folder of `common.paths.WRITE_FOLDERS` that is a symbolic link or holds `records/project.yaml`.
+    """Return a violation for each folder the writers write into that is a symbolic link or holds `records/project.yaml`.
 
-    The one check of `load_project` and `project_candidates.load`: a writer that loaded the folder under its lock writes
-    only into the project it locks, never through a link into another one or into another project rooted in one of
-    these folders (an entry `records/project.yaml` there, of any kind; nothing deeper is searched).
+    These are `RECORDS`, the `common.paths.WRITE_FOLDERS` in it, the shared folder and its `pdfs/`. The one check of
+    `load_project` and `project_candidates.load`: a writer that loaded the folder under its lock writes only into the
+    project it locks, never through a link into another one or into another project rooted in one of these folders (an
+    entry `records/project.yaml` there, of any kind; nothing deeper is searched).
     """
-    paths = [folder / name for name in (common.paths.RECORDS, *common.paths.WRITE_FOLDERS)]
+    paths = [folder / name for name in (common.paths.RECORDS, *common.paths.WRITE_FOLDERS)] + [common.paths.shared(folder), common.paths.pdfs(folder)]
     nested = f"holds {common.paths.PROJECT_FILE}, so it is another project's folder; a writer writes only into its own project"
     return [
         f"{path.relative_to(folder).as_posix()}/: {'a symbolic link; a writer writes only into real folders' if path.is_symlink() else nested}"
@@ -703,13 +710,14 @@ def load_project(folder: Path) -> Project:
     if errors or settings is None:
         raise _invalid(folder, errors, skipped)
     # Without a violation every file loaded and every key is its file name.
+    arrived = {key for key, work in works.items() if work is not None and work.metadata.pdf is not None}
     return Project(
         settings,
         taxonomy,
         MappingProxyType({key: work for key, work in sorted(works.items()) if work is not None}),
         MappingProxyType({key: resource for key, resource in sorted(resources.items()) if resource is not None}),
         architecture,
-        tuple(exclusions),
+        tuple(item for item in exclusions if not (item.until_pdf and item.id in arrived)),
     )
 
 
