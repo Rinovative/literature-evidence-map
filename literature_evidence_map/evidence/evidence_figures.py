@@ -2,14 +2,14 @@
 
 Responsibilities:
   - Verify a caption quote on its stated page alone (`evidence_quotes.locate_quote`): it must occur exactly once there,
-    start a line with a caption lead (a figure label with its number, then a delimiter, the line end or, in a caption
-    set in another size than the body text, a change of font) and run on in the band of its lead line; a quote found
-    only across a page break is refused as such
+    start a line with a caption lead (a figure label with its number, then a delimiter, the line end, a capital letter
+    or, in a caption set in another size than the body text, a change of font) and run on in the band of its lead line;
+    a quote found only across a page break is refused as such
   - Delimit the one figure region adjoining the caption above or below, within its column or full-width band, from the
     page's line boxes (`evidence_layout.read_page_layout`) and the ink of the rendered page (module notes)
   - Render the crop from the original PDF with the pinned render profile `RENDER` and return it with its caption
-    locator, rectangle and binding, or one refusal reason (`Refusal`), for a group of one or two requests
-    (`resolve_figures`), each member resolved on its own so a refused member leaves its partner usable
+    locator, the caption's whole text, its rectangle and binding, or one refusal reason (`Refusal`), for a group of one
+    or two requests (`resolve_figures`), each member resolved on its own so a refused member leaves its partner usable
   - Cut the region a request states instead of searching one, its edges snapped to white (module notes)
   - List the lines of page texts that read as a figure caption, each as a quote a request can name (`list_captions`)
 
@@ -36,7 +36,7 @@ Notes:
     size within `_SIZE` and boxes at most `_LEADING` line heights apart or overlapping. Its band is the page's full
     width, or on a two-column page (at least `_COLUMN_LINES` lines of `_COLUMN_WIDTH` of the page width entirely in
     each half) the half its lead line lies in unless that line reaches `_CENTRE` past the centre on both sides; every
-    line of the block must lie in that band.
+    line of the block must lie in that band. The caption's text (`FigureCrop.text`) is the block's lines in one line.
     Barriers: body lines (the page's most common line size by characters, to 0.5 pt, within `_BODY_SIZE`, either prose,
     at least `_WIDE` of a column wide without a word gap above `_SPACE` ems, so side-by-side labels PDFium joins into
     one line are none, or touching such a line), lines of a larger size (headings), the lines of every figure caption
@@ -68,7 +68,8 @@ Notes:
     free line at most `_SNAP` of the page's size from where it was stated, of two equally near ones to the outer. The
     edges bound each other's lines, so they are placed in turn until a turn changes nothing, in at most `_ROUNDS`
     turns; an edge without a free line in reach, or edges that never settle, are `clipped`. The crop is the ink inside,
-    at least `_FIGURE` in both directions (else `no_region`), padded by up to `_PAD` as far as the page stays white.
+    at least `_FIGURE` in both directions (else `no_region`), padded by up to `_PAD` as far as the page stays white. Its
+    caption's text needs the caption block, so it is None where the search could not start from the caption either.
   Render profile `crop/1` of `RENDER`: the crop rectangle (for a stated region the whole page) at `_CROP_DPI` dpi, as
   pypdfium2 cuts it from the page's crop box (without a stated region a rotated page is `no_geometry`), annotations and
   forms not drawn, RGB on white, PNG encoded by Pillow with its defaults. Bump it when any of these changes.
@@ -77,6 +78,7 @@ Notes:
 
 """
 
+import contextlib
 import dataclasses
 import hashlib
 import io
@@ -113,7 +115,6 @@ type Refusal = Literal[
     "too_few_pixels",
 ]
 type Region = tuple[float, float, float, float]  # left, top, right, bottom as shares of the displayed page's width and height from its top left
-type _Rendered = tuple[bytes, tuple[int, int]]  # a crop's PNG bytes and its width and height in pixels
 
 COORDINATES = "pdf-points unrotated left-bottom-right-top"  # the system of `FigureCrop.box`, that of evidence_layout
 _CROP_DPI = 300
@@ -127,6 +128,7 @@ _ANALYSIS_SCALE = 2.0  # pixels per point of the ink mask
 _INK = 245  # grey level below which a rendered pixel is ink
 _LEAD = re.compile(r"[^\S\r\n]*(?:Fig(?:ure)?|FIG(?:URE)?|Abb(?:ildung)?|ABB(?:ILDUNG)?)\.?[^\S\r\n]*\d+[A-Za-z]?")
 _DELIMITER = re.compile(r"[^\S\r\n]*(?:[.:|\N{EN DASH}\N{EM DASH}-]|$)")
+_CAPITAL = re.compile(r"[^\S\r\n]+(?:\([A-Za-z]\)[^\S\r\n]*)?[A-ZÄÖÜ]")  # a caption's text after its label; a reference runs on in lower case
 _GAP = 1.0  # points between a region and the caption or barrier that bounds it
 _EDGE = 1.0  # points within which ink touches a region's edge, and that a word's glyphs reach beyond its box
 _PAD = 2.0  # points of white around the ink of a crop
@@ -148,6 +150,7 @@ _PANEL = 24.0  # points of white across a figure's artwork that part two groups 
 _PANEL_NAME = re.compile(r"\(([A-Za-z]|left|right|top|bottom)\)")  # a panel the caption or a line of the figure names
 _SNAP = 0.02  # share of the page's width or height an edge of a stated region moves to reach white at most
 _ROUNDS = 8  # turns in which the edges of a stated region settle at most
+_CAPTION_CHARS = 4  # letters and digits a caption quote holds at least, a label and its number: a page may end with no more
 _CAPTION_LETTERS = 24  # letters a listed caption holds at least, else the lines below join it, above `quotes.MIN_QUOTE_CHARS`
 _BROKEN = ("-", chr(0xFFFE))  # how a word split at the line end reads in a normalized line
 
@@ -179,7 +182,8 @@ class FigureCrop:
     """The outcome of one request: the crop and its rendered PNG, or the refusal with what was verified before it.
 
     `box` is in `COORDINATES` (of a stated region on the displayed page), `pixels` the PNG's width and height, `render` the
-    profile id; `pdf_sha256` and `pages_sha256` bind the PDF bytes and the page texts.
+    profile id; `pdf_sha256` and `pages_sha256` bind the PDF bytes and the page texts. `text` is the whole caption of a
+    crop as its block on the page reads (`_wording`), None for a stated region whose caption has no block (module notes).
     """
 
     request: FigureRequest
@@ -192,6 +196,7 @@ class FigureCrop:
     pages_sha256: str
     render: str
     refusal: Refusal | None
+    text: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +240,7 @@ class _Page:
 
 
 def _is_lead(page_text: str, line: layout.Line | tuple[int, int], words: Sequence[layout.Word], body: float) -> bool:
-    """Whether a line starts with a caption lead: a figure label and number, then a delimiter, the line end or a new font.
+    """Whether a line starts with a caption lead: a figure label and number, then a delimiter, the line end, a capital letter or a new font.
 
     A new font alone marks a caption only when its text is set in another size than the body text's `body`: a reference
     in the body keeps the body's size.
@@ -244,7 +249,7 @@ def _is_lead(page_text: str, line: layout.Line | tuple[int, int], words: Sequenc
     lead = _LEAD.match(page_text, start, end)
     if lead is None:
         return False
-    if _DELIMITER.match(page_text, lead.end(), end):
+    if _DELIMITER.match(page_text, lead.end(), end) or _CAPITAL.match(page_text, lead.end(), end):
         return True
     before = [word for word in words if word.start < lead.end()]
     after = [word for word in words if word.start >= lead.end()]
@@ -465,11 +470,8 @@ def _flawed(page: _Page, block: _Block, side: _Side, *, upward: bool) -> Refusal
     return "clipped" if side.uncertain or min(ink[0] - region[0], region[2] - ink[2], far) <= _EDGE else None
 
 
-def _crop(page: _Page, first: int, last: int) -> Box | Refusal:
-    """Return the crop of the one figure region of the caption on lines `first` to `last`, or why there is none."""
-    ours = _block(page, first, last)
-    if ours is None:
-        return "not_a_caption"
+def _crop(page: _Page, ours: _Block) -> Box | Refusal:
+    """Return the crop of the one figure region of the caption block, or why there is none."""
     blocks: dict[int, _Block] = {}
     for index, line in enumerate(page.lines):
         if index not in ours.lines and index not in blocks and _is_lead(page.text, line, line.words, page.size):
@@ -577,62 +579,82 @@ def _line_bounds(page_text: str) -> list[tuple[int, int]]:
     return bounds
 
 
-def _resolve(document: Any, texts: text.PageTexts, request: FigureRequest, display: tuple[int, int]) -> FigureCrop:  # noqa: ANN401 - an untyped pypdfium2 document
-    """Resolve one request (`resolve_figures`)."""
-
-    def outcome(refusal: Refusal | None, caption: CaptionLocator | None = None, box: Box | None = None, made: _Rendered | None = None) -> FigureCrop:
-        image, pixels = made if made is not None else (None, None)
-        return FigureCrop(request, caption, box, COORDINATES, pixels, image, texts.sha256, texts.pages_sha256, RENDER, refusal)
-
-    def cropped(caption: CaptionLocator, box: Box, image: Image.Image) -> FigureCrop:
-        if min(display[0] / image.width, display[1] / image.height) > MAX_UPSCALE:  # the fit of the pixels PDFium rendered
-            return outcome("too_few_pixels", caption, box)
-        png = io.BytesIO()
-        image.save(png, format="PNG")
-        return outcome(None, caption, box, (png.getvalue(), image.size))
-
-    if not 1 <= request.page <= len(texts.pages):
-        return outcome("caption_not_on_page")
+def _anchor(document: Any, texts: text.PageTexts, request: FigureRequest, start: int, end: int) -> tuple[_Page, _Block] | Refusal:  # noqa: ANN401 - an untyped pypdfium2 document
+    """Return the requested page's geometry and the block of the caption quoted at these offsets of its text, or why there is none."""
     page_text = texts.pages[request.page - 1]
-    found = quotes.locate_quote(request.caption, page_text, document=texts.pages)
-    if not found:
-        return outcome("caption_spans_pages" if _spans_pages(request.caption, texts.pages, request.page) else "caption_not_on_page")
-    status, start, end = found[0]
-    caption = CaptionLocator(request.page, start, end, status)
-    if request.region is not None:
-        cut = _cut(document, request.page, request.region)
-        return outcome(cut, caption) if isinstance(cut, str) else cropped(caption, *cut)
-    if len(found) > 1:
-        return outcome("duplicate_anchor")
     bounds = _line_bounds(page_text)
     first = next(index for index, (left, right) in enumerate(bounds) if left <= start < right)
     last = next(index for index, (left, right) in enumerate(bounds) if left < end <= right)
     page_layout = layout.read_page_layout(document, texts, request.page)
     lines = page_layout.lines if page_layout is not None else ()
     if page_text[bounds[first][0] : start].strip() or not _is_lead(page_text, bounds[first], lines[first].words if lines else (), _body_size(lines)):
-        return outcome("not_a_caption", caption)
+        return "not_a_caption"
     if page_layout is None:
-        return outcome("no_geometry", caption)
-    page_object = document[request.page - 1]
-    try:
+        return "no_geometry"
+    with contextlib.closing(document[request.page - 1]) as page_object:
         page = _page(page_object, page_layout)
-        if page is None:
-            return outcome("no_geometry", caption)
-        box = _crop(page, first, last)
-        if isinstance(box, str):
-            return outcome(box, caption)
-        edges = page.cropbox
-        return cropped(caption, box, _render(page_object, (box[0] - edges[0], box[1] - edges[1], edges[2] - box[2], edges[3] - box[3])))
-    finally:
-        page_object.close()
+    if page is None:
+        return "no_geometry"
+    block = _block(page, first, last)
+    return "not_a_caption" if block is None else (page, block)
+
+
+def _wording(page: _Page, block: _Block) -> str:
+    """Return a caption block's text in one line, its hyphenation at line ends undone.
+
+    PDFium's mark of a hyphen at a line end reads as a hyphen where no word is joined (before a digit), any other
+    character without a printed form as U+FFFD.
+    """
+    raw = page.text[page.lines[min(block.lines)].start : page.lines[max(block.lines)].end]
+    words = quotes.normalize(quotes.join_wraps(raw)).replace(chr(0xFFFE), "-")
+    return "".join(char if char.isprintable() else "\N{REPLACEMENT CHARACTER}" for char in words)
+
+
+def _resolve(document: Any, texts: text.PageTexts, request: FigureRequest, display: tuple[int, int]) -> FigureCrop:  # noqa: ANN401 - an untyped pypdfium2 document
+    """Resolve one request (`resolve_figures`)."""
+
+    def outcome(refusal: Refusal | None, caption: CaptionLocator | None = None, box: Box | None = None) -> FigureCrop:
+        return FigureCrop(request, caption, box, COORDINATES, None, None, texts.sha256, texts.pages_sha256, RENDER, refusal, None)
+
+    def cropped(caption: CaptionLocator, box: Box, image: Image.Image) -> FigureCrop:
+        if min(display[0] / image.width, display[1] / image.height) > MAX_UPSCALE:  # the fit of the pixels PDFium rendered
+            return outcome("too_few_pixels", caption, box)
+        png = io.BytesIO()
+        image.save(png, format="PNG")
+        words = None if isinstance(anchor, str) else _wording(*anchor)
+        return dataclasses.replace(outcome(None, caption, box), pixels=image.size, image=png.getvalue(), text=words)
+
+    if not 1 <= request.page <= len(texts.pages):
+        return outcome("caption_not_on_page")
+    page_text = texts.pages[request.page - 1]
+    found = quotes.locate_quote(request.caption, page_text, minimum=_CAPTION_CHARS, document=texts.pages)
+    if not found:
+        return outcome("caption_spans_pages" if _spans_pages(request.caption, texts.pages, request.page) else "caption_not_on_page")
+    (status, start, end), *others = found
+    if others and request.region is None:
+        return outcome("duplicate_anchor")
+    caption = CaptionLocator(request.page, start, end, status)
+    anchor = _anchor(document, texts, request, start, end)
+    if request.region is not None:
+        cut = _cut(document, request.page, request.region)
+        return outcome(cut, caption) if isinstance(cut, str) else cropped(caption, *cut)
+    if isinstance(anchor, str):
+        return outcome(anchor, caption)
+    box = _crop(*anchor)
+    if isinstance(box, str):
+        return outcome(box, caption)
+    edges = anchor[0].cropbox
+    with contextlib.closing(document[request.page - 1]) as page_object:
+        image = _render(page_object, (box[0] - edges[0], box[1] - edges[1], edges[2] - box[2], edges[3] - box[3]))
+    return cropped(caption, box, image)
 
 
 def list_captions(pages: Sequence[str]) -> tuple[tuple[int, str], ...]:
     """Return every line of the page texts that reads as a figure caption, as its 1-based page and a quote, each pair once in page order.
 
-    Such a line starts with a figure label and number followed by a delimiter or the line end (`_is_lead` on the text
-    alone). The quote is the normalized line without a word split at its end, with the lines below it until it holds
-    `_CAPTION_LETTERS` letters, so `resolve_figures` finds it again.
+    Such a line starts with a figure label and number followed by a delimiter, the line end or a capital letter
+    (`_is_lead` on the text alone). The quote is the normalized line without a word split at its end, with the lines
+    below it until it holds `_CAPTION_LETTERS` letters, so `resolve_figures` finds it again.
     """
 
     def quoted(raw: str) -> str:

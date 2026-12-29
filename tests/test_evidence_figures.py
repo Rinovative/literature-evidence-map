@@ -4,6 +4,8 @@ Responsibilities:
   - Check the crops: a raster figure above its caption (also on a page whose crop box is offset), a vector figure in one
     column and a two-panel figure with panel labels under a full-width caption on a two-column page, each with its
     caption locator, binding, render profile and a PNG of the stated pixels and colours, rendered byte-identically again
+  - Check the caption's text of a searched and of a stated crop: its whole block beyond the quote, a word split at the
+    line end joined, a hyphen before a digit kept, a character without a printed form replaced; none on an OCR page
   - Check the caption anchor: a body line that refers to the figure is no caption, also with its label in bold, the real
     caption is, also with only its label in bold; a quote that runs over a page break is refused as such
   - Check one refusal per branch: duplicate anchor, competing regions (two sides, also when one may be a table's and the
@@ -18,8 +20,8 @@ Responsibilities:
     become free once it moved; its border stays white beside close other ink and holds no ink where that ink stands a
     point away between the pixels; an edge deep in the ink is clipped, a white region none; an OCR page and a caption
     that stands twice work, a caption not on the page and a rotated page stay refused
-  - Check the listed captions: the label definition, a short line joined with the next, a word split at the line end
-    left out, each pair once, and that each is found again
+  - Check the listed captions: the label definition with and without a delimiter (a reference in the body is none), a
+    short line joined with the next, a word split at the line end left out, each pair once, and that each is found again
 
 Design principles:
   - The PDFs are built in the test from Helvetica text runs placed with `Tm`, vector paths and one raster image made
@@ -306,6 +308,19 @@ def test_a_raster_figure_above_its_caption_is_cropped_and_rendered(tmp_path: Pat
     assert (red, blue, white) == (pytest.approx((200, 40, 40), abs=8), pytest.approx((30, 60, 160), abs=8), (255, 255, 255))
 
 
+@pytest.mark.parametrize("region", [None, (0.3, 0.17, 0.7, 0.4)], ids=["searched", "stated"])
+def test_a_crop_carries_its_whole_caption_beyond_the_quote(folder: Path, region: figures.Region | None) -> None:
+    lines = (
+        "Figure 1: Raster image of the gen-",
+        "erated VOXEL-",
+        "3D sample \\001 at rest. A second sentence.",
+    )  # \001: a glyph without a character
+    page: _Page = ([*_body(60, 720, 4), *(("F1", 9, 60, 460 - 11 * row, line) for row, line in enumerate(lines)), *_body(60, 420, 4)], _RASTER)
+    (crop,) = _resolve(_write(folder, "wrapped.pdf", [page]), figures.FigureRequest(1, "Figure 1: Raster image", region))
+    whole = "Figure 1: Raster image of the generated VOXEL-3D sample \N{REPLACEMENT CHARACTER} at rest. A second sentence."
+    assert (crop.refusal, crop.text) == (None, whole)
+
+
 def test_the_rendering_is_byte_identical(folder: Path) -> None:
     pdf = _write(folder, "again.pdf", [RASTER_PAGE])
     request = figures.FigureRequest(1, RASTER_CAPTION)
@@ -440,10 +455,11 @@ def test_a_stated_region_works_on_an_ocr_page_a_turned_page_and_with_a_repeated_
     texts = dataclasses.replace(text.read_page_texts(pdf), extractor=ocr.EXTRACTOR)
     (recognised,) = figures.resolve_figures(pdf, texts, [request], display=_DISPLAY)
     assert (recognised.refusal, recognised.box) == (None, pytest.approx((198, 478, 402, 642), abs=1.0))
+    assert recognised.text is None  # no line geometry to tell where the caption ends
 
     repeated: _Page = ([("F1", 9, 60, y, CAPTION) for y in (460, 300)], _RASTER)
     (first,) = _resolve(_write(folder, "stated-twice.pdf", [repeated]), figures.FigureRequest(1, QUOTE, region))
-    assert (first.refusal, first.caption and first.caption.start) == (None, 0)
+    assert (first.refusal, first.caption and first.caption.start, first.text) == (None, 0, CAPTION)
 
     (missing,) = _resolve(pdf, figures.FigureRequest(1, "Figure 2: A caption this page does not hold", region))
     assert missing.refusal == "caption_not_on_page"
@@ -455,7 +471,8 @@ def test_a_stated_region_works_on_an_ocr_page_a_turned_page_and_with_a_repeated_
 
 def test_the_listed_captions_start_a_line_with_a_label_and_are_found_again() -> None:
     pages = (
-        "The flow is steady, as Figure 1: would show.\nFigure 2 shows the wall shear stress.\nFigure 3: Velocity profile in the whole channel.",
+        "The flow is steady, as Figure 1: would show.\nFigure 2 shows the wall shear stress.\nFigure 2 (b) gives it again.\n"
+        "Figure 3: Velocity profile in the whole channel.\nFigure 8 Wall shear stress along the channel.\nFig. 9 (a) Pressure along the channel.",
         "Fig. 4.\r\nMeasured pressure along the wall.\r\nBody text.\r\nAbb. 5: Measured temperature along the lower chan-\r\nnel wall.",
         "Figure 6\nFigure 3: Velocity profile in the whole channel.\nFigure 3: Velocity profile in the whole channel.",
         "Fig. 7: Map.\nKey\nof the measured channel section.",
@@ -463,6 +480,8 @@ def test_the_listed_captions_start_a_line_with_a_label_and_are_found_again() -> 
     listed = figures.list_captions(pages)
     assert listed == (
         (1, "Figure 3: Velocity profile in the whole channel."),
+        (1, "Figure 8 Wall shear stress along the channel."),
+        (1, "Fig. 9 (a) Pressure along the channel."),
         (2, "Fig. 4. Measured pressure along the wall."),
         (2, "Abb. 5: Measured temperature along the lower"),
         (3, "Figure 6 Figure 3: Velocity profile in the whole channel."),
@@ -470,6 +489,13 @@ def test_the_listed_captions_start_a_line_with_a_label_and_are_found_again() -> 
         (4, "Fig. 7: Map. Key of the measured channel section."),
     )
     assert all(quotes.locate_quote(quote, pages[page - 1], document=pages) for page, quote in listed)
+
+
+@pytest.mark.parametrize("caption", ["Fig. 4 Testbed", "Fig. 4"])
+def test_a_short_caption_that_ends_its_page_is_cropped(tmp_path: Path, caption: str) -> None:
+    pdf = _write(tmp_path, "short.pdf", [([*_body(60, 720, 4), ("F1", 9, 60, 460, caption)], _RASTER)])
+    ((page, quote),) = figures.list_captions(text.read_page_texts(pdf).pages)
+    assert _resolve(pdf, figures.FigureRequest(page, quote))[0].refusal is None
 
 
 def test_a_display_that_enlarges_the_rendered_crop_too_far_is_refused(folder: Path) -> None:
