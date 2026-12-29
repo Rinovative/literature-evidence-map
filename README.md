@@ -2,7 +2,7 @@
 
 # Literature Evidence Map
 
-**From a research question to a literature map you can check, quote by quote.** You work with an AI agent (an LLM such as Claude, in Claude Code) in a chat. It searches OpenAlex, fetches open-access PDFs, reads and classifies the works with you and files every statement with a quote. The code checks each quote verbatim in the PDF and marks what it cannot confirm as unverified.
+**From a research question to a literature map you can check, quote by quote.** You work with an AI agent (an LLM such as Claude, in Claude Code) in a chat. It searches OpenAlex, fetches open-access PDFs, reads and classifies the works with you and files every statement with a quote. The code checks each quote verbatim in the PDF and marks what it cannot confirm as unverified. Whether a statement follows from its quote is the agent's judgement, so read the quote before you rely on it.
 
 [![The whole knowledge graph of a demo project: four guiding questions lead through method groups and building blocks to twelve papers, grouped into four topic clusters and linked by what builds on what](docs/images/network-overview.png)](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html)
 
@@ -19,7 +19,7 @@ The project lists which of the knowledge graph, workbook and deck it wants; the 
 
 **Who does what.** The agent does the judgement: it talks the scope through with you, reads and classifies the works and picks the quotes. This is what uses your Claude plan. The code does the mechanics without a model call: it gathers the literature you already have, searches OpenAlex, ranks the hits, downloads open-access PDFs, names every PDF and files it by topic, finds which works cite each other, and builds the outputs.
 
-Projects can be in English or German. The tool was developed and tested on German projects with Claude Code. Other agents with shell access can follow the skill's Markdown guide, but this is untested.
+Projects can be in English or German. The tool was developed and tested with Claude Code. Other agents with shell access can follow the skill's Markdown guide, but this is untested.
 
 <table>
   <tr>
@@ -42,7 +42,7 @@ pdfs/
 ├── 01_Foundations/
 │   ├── 2020_Ho_Jain_etal_Denoising_Diffusion_Probabilistic_Models.pdf
 │   ├── 2020_Song_SohlDickstein_etal_Score_Based_Generative_Modeling_through_Stochastic_Differential_Equations.pdf
-│   └── G_Foundations/     # the works of a tier that is not core
+│   └── G/                 # the works of a tier that is not core, here «Foundations»
 │       ├── 2015_SohlDickstein_Weiss_etal_Deep_Unsupervised_Learning_using_Nonequilibrium_Thermodynamics.pdf
 │       └── 2019_Song_Ermon_Generative_Modeling_by_Estimating_Gradients_of_Data_Distribution.pdf
 ├── 02_Sampling/           # four works
@@ -54,7 +54,7 @@ pdfs/
 
 ## ⚙️ Setup
 
-You need Linux or WSL and Claude Code. A project uses noticeably more of your Claude plan than an ordinary chat and can take several sessions.
+You need [Claude Code](https://code.claude.com/docs/en/setup) on Linux, or on Windows inside [WSL](https://learn.microsoft.com/windows/wsl/install). macOS is not supported yet. A project uses noticeably more of your Claude plan than an ordinary chat and can take several sessions.
 
 Once, in a Linux or WSL terminal:
 
@@ -70,6 +70,8 @@ Two free additions are optional. In the first session the agent explains them, l
 - **[OpenAlex](https://openalex.org) key:** the search finds more papers.
 - **[Zotero](https://www.zotero.org):** looks by itself for PDFs that are not freely available.
 
+Questions, problems or ideas: [open an issue](https://github.com/Rinovative/literature-evidence-map/issues).
+
 ## 💬 Usage
 
 Order literature you have (folders with PDFs, `.bib` or `.ris` lists, Zotero collections, other projects of this tool), discuss an idea or a question, or go on from an earlier chat; one project or many at once. The agent names the options, recommends a setting for each, and works by itself after your confirmation. Messages could read:
@@ -80,7 +82,7 @@ Start a project from this conversation: <path to an exported chat>.
 Take my Zotero collection <name> as the literature, without searching for more.
 Set up Zotero, so that it looks for the missing PDFs by itself.
 Make a project of each of my collections <X>, <Y> and the folder <Z>, one after the other, without asking me in between.
-Import the PDFs I put into <project>/inbox/.
+Import the PDFs I put into projects/<project>/inbox/.
 Continue <project>: search for more work on <direction> and fetch the open-access PDFs.
 Build the outputs.
 Cut the .bib to the citations of my paper <paper>.aux.
@@ -93,12 +95,16 @@ Cut the .bib to the citations of my paper <paper>.aux.
 ~/literature/
 ├── .cache/            # API answers and page texts, shared by all projects
 ├── .secrets/api.env   # optional: your keys for OpenAlex and Zotero, never printed by the agent
-└── <project>/         # one folder per literature project
-    ├── outputs/       # what you open: knowledge graph, workbook, deck and .bib of the last build
-    ├── pdfs/          # the PDFs of the works, in a folder per topic cluster and sub-theme
-    ├── inbox/         # your own PDFs, to be imported; emptied once they are filed
-    └── records/       # kept by the agent: settings, works, taxonomy, candidates, reports
+└── projects/
+    └── <project>/             # one folder per literature project
+        ├── <project>/         # the folder to pass on or download
+        │   ├── outputs/       # what you open: knowledge graph, workbook, deck and .bib of the last build
+        │   └── pdfs/          # the PDFs of the works, in a folder per topic cluster and sub-theme
+        ├── inbox/             # your own PDFs, to be imported; emptied once they are filed
+        └── records/           # kept by the agent: settings, works, taxonomy, candidates, reports
 ```
+
+To share a project, pass on the inner `<project>/` folder as a whole: the links from the outputs to the PDFs work inside it. `records/` stays with you, since it holds your conversations with the agent. Many papers are under a licence that does not allow passing their PDFs on; then share `outputs/` alone. On Windows keep the folder at a short path such as `Downloads`.
 
 </details>
 
@@ -152,7 +158,6 @@ Cut the .bib to the citations of my paper <paper>.aux.
 │       └── SKILL.md                  # the agent's guide to the toolbox
 ├── scripts/                          # internal tools of the author
 │   ├── demo_site.py                  # pictures and link check of the published demo
-│   ├── recall_test.py                # recall test of the search
 │   └── zotero_plugin.py              # builds the Zotero plugin
 ├── tests/                            # unit and browser tests
 ├── zotero-plugin/                    # source of the Zotero plugin that searches by itself
