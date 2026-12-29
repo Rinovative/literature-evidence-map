@@ -21,8 +21,6 @@ Provides:
   the fetch's lookup uses too (`run_queries`, `run_snowball`, `run_client`, `remove_run_cache`, `openalex_candidate`)
 - rank: the open candidates of a project ranked by their links to its key works, the queries that found them and the texts of
   the judged ones, and the report of the first ones (`rank`, `write_report`, `run_candidates`)
-- recall: the author's internal recall test, a reference project's works exported and a search project's works and candidates scored
-  against them per tier and pooled over the core tiers (`export_reference`, `score`, `render_markdown`, `verdict`)
 - citations: the citation links between a project's works, proposed from the reference lists of their PDFs with a verified
   quote each and set beside the references OpenAlex gives (`match`, `propose`)
 - typography: typographic cleaning of source titles and author names (`clean_title`, `clean_name`)
@@ -44,7 +42,6 @@ from . import sources_keys as keys
 from . import sources_openalex as openalex
 from . import sources_publication as publication
 from . import sources_rank as rank
-from . import sources_recall as recall
 from . import sources_search as search
 from . import sources_typography as typography
 from . import sources_zotero as zotero
@@ -62,7 +59,6 @@ __all__ = [
     "openalex",
     "publication",
     "rank",
-    "recall",
     "search",
     "typography",
     "zotero",

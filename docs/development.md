@@ -37,7 +37,3 @@ The README's pictures and its demo link come from one demo project: twelve open-
 ## Zotero plugin
 
 The Zotero plugin that searches for PDFs by itself has its source in `zotero-plugin/`. After a change there or a new version, `python scripts/zotero_plugin.py` builds `docs/zotero/literature-evidence-map.xpi` and `updates.json`, which GitHub Pages serves and from which an installed plugin updates itself; a test fails when they do not match the source. For a new major version of Zotero, try the plugin there, then raise `strict_max_version` in the manifest.
-
-## Internal tools
-
-`scripts/recall_test.py` and the recall code (`literature_evidence_map/sources/sources_recall.py`) are the author's internal recall test of the search; they are not needed to use the tool.

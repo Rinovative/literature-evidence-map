@@ -10,8 +10,7 @@ Provides:
 - outputs: rendered outputs of a literature project: the literature-network page, the xlsx workbook, the deck and the
   `.bib` (REFERENCE.md section 6)
 - project: data model, store and keys of a literature project (REFERENCE.md sections 2 and 4)
-- sources: OpenAlex and Crossref lookups, search, fetch and the import of PDFs (REFERENCE.md section 3), and the recall
-  scoring of the author's internal recall test
+- sources: OpenAlex and Crossref lookups, search, fetch and the import of PDFs (REFERENCE.md section 3)
 """
 
 from . import common, evidence, extraction, layout, outputs, project, sources
