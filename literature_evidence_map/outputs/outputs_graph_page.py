@@ -4,6 +4,8 @@ Responsibilities:
   - Fill the owned template with the owned CSS and renderer JS beside this module, which carry the interface of
     the page, and with the payloads of `outputs_graph_payloads` as one strict JSON script element
     (`script_json`), the title as escaped text (`render_page`)
+  - Show what the payloads carry beside the map: the project's short answers with their sources in the start panel and
+    in the panel of their guiding question, and a work's PDF link named as the preprint when its PDF is one
   - Show the architecture tab (German: «Architektur») of that page exactly when the project has an architecture extension: its payload member
     switches the tab on, and the renderer removes the tab's switch without it
   - Write the colours of the project's signal families into the page's style text (`_signal_rules`): one custom property
@@ -365,7 +367,14 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
         "Die Auswahl liegt ausserhalb der aktiven Filter und zählt nicht als Treffer.",
         "The selection lies outside the active filters and does not count as a match.",
     ),
-    ("Verbindungen im sichtbaren Netz", "Connections in the visible network"),
+    ("Leitfragen, Methoden und Bausteine", "Guiding questions, methods and blocks"),
+    ('aria-label="Verbindungen" title="Verbindungen"', 'aria-label="Connections" title="Connections"'),
+    ("Kurz beantwortet", "In short"),
+    ("<summary>Zitat</summary>", "<summary>Quote</summary>"),
+    (
+        "Das PDF ist die arXiv-Fassung; der Eintrag nennt die veröffentlichte. Zahlen und Seiten können abweichen.",
+        "The PDF is the arXiv version; the entry names the published one. Numbers and pages can differ.",
+    ),
     ("Meistgenutzte Arbeiten", "Most used works"),
     (
         "So viele Arbeiten im sichtbaren Netz nutzen eine Arbeit, jede einmal in ihrer stärksten Rolle gezählt; neue sind womöglich noch "
@@ -428,10 +437,10 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
         "'Methodological principle or concrete implementation treated in the literature.'",
     ),
     ("'Publikationen mit Erscheinungsjahr '", "'Publications with publication year '"),
-    ("'Literaturstufe '", "'Literature tier '"),
+    ("'Stufe '", "'Tier '"),
     ("label:'Methodik'", "label:'Methods'"),
     ("label:'Literatur'", "label:'Literature'"),
-    ("label:'Literaturstufe'", "label:'Literature tier'"),
+    ("label:'Stufe'", "label:'Tier'"),
     ("label:'Ressourcen'", "label:'Resources'"),
     ("<b>Leitfragen</b> sind gelbe Sechsecke.", "<b>Guiding questions</b> are yellow hexagons."),
     ("Beim Hineinzoomen erscheint darin ein Fragezeichen.", "Zoomed in, they show a question mark."),
@@ -447,8 +456,8 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("' hat einen durchgezogenen violetten Rand'", "' has a solid violet ring'"),
     ("' einen gestrichelten korallfarbenen Rand'", "' a dashed coral ring'"),
     (
-        "«Literaturstufe» färbt die Kreise nach der Einordnung der Arbeit.",
-        "«Literature tier» colours the circles by the classification of the paper.",
+        "«Stufe» färbt die Kreise nach der Einordnung der Arbeit.",
+        "«Tier» colours the circles by the classification of the paper.",
     ),
     ("Beim Hineinzoomen steht das Kürzel im Kreis: ", "Zoomed in, the circle shows the code: "),
     (
@@ -490,7 +499,11 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("aria-label=\"Alle '+title+'typen ausblenden\">Keine<", "aria-label=\"Hide all '+(isNode?'node':'connection')+' types\">None<"),
     ('aria-label="Aktive Typen"', 'aria-label="Active types"'),
     ("'Ohne Stufe'", "'No tier'"),
-    ("'Jahresrand'", "'Year ring'"),
+    ("</i>Stufenrand<", "</i>Tier ring<"),
+    (
+        "Den Rand der ersten beiden Stufen unter den Jahresfarben zeigen oder ausblenden",
+        "Show or hide the ring of the first two tiers under the year colours",
+    ),
     ("blasse Füllung", "pale fill"),
     ("' Typen aktiv'", "' types active'"),
     ("' aktiv · Gruppe '", "' active · group '"),
@@ -586,7 +599,8 @@ _TRANSLATE = re.compile("|".join(re.escape(german) for german, _ in sorted(_ENGL
 class PageDiagnostics:
     """Bytes of the payload and of the rest of the page, the geometry hash, status counts and the projection's diagnostics.
 
-    `not_found` counts the works whose bibliography was not found in OpenAlex or Crossref, `evidence` the evidence items by status.
+    `not_found` counts the works whose bibliography was not found in OpenAlex or Crossref, `evidence` the evidence items by status,
+    without those that need no quote.
     """
 
     data_bytes: int
@@ -718,7 +732,7 @@ def render_page(  # noqa: PLR0913 - the projection, its geometry, the PDF base a
         asset_bytes=len(text.encode()) - data_bytes,
         geometry_sha256=geometry.sha256,
         not_found=sum(not work.bibliography_found for work in works),
-        evidence=_counts([item.status for item in graph.evidence]),
+        evidence=_counts([item.status for item in graph.evidence if item.status is not None]),
         self_references=graph.diagnostics.self_references,
         invalid_references=graph.diagnostics.invalid_references,
     )

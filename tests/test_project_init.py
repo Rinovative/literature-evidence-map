@@ -73,6 +73,7 @@ def test_init_creates_exactly_the_entries_of_the_layout(tmp_path: Path) -> None:
         "reports",
         "resources",
         "taxonomy",
+        "translations",
         "works",
     ]
 

@@ -7,12 +7,14 @@ Responsibilities:
     same state from a project the caller loaded, and the works line `status` prints
   - Check the works per tier, cluster, sub-theme and guiding question and the relations per role, each line only for a
     project that has them, and the number of files in an import folder that are no PDF
-  - Check that a work's stored slide texts and a resource's item count among the evidence items, each by its status
+  - Check that a work's stored slide texts and a resource's item count among the evidence items, each by its status,
+    and that a rating that needs no quote counts neither here nor on the page nor as a marked cell of the workbook
   - Check that an excluded work leaves every count, key list and hint and that `status` prints the number of excluded
     works, that an excluded resource leaves the counts, and that an excluded OpenAlex id without candidate refuses
   - Check that the works with a detail slide are counted only when the outputs name `pptx`
   - Check each hint on an in-memory project: works without a building block (only with blocks), blocks without a work,
-    method groups whose blocks no work uses, guiding questions without an implementation, clusters and sub-themes
+    method groups whose blocks no work uses, guiding questions without an implementation, short answers (the project's
+    own by its title) that rest on an excluded work, clusters and sub-themes
     without a work, keywords no work carries, methods, areas, families, matrix codes and aspects no work uses (a family
     through a method, a joined code, a code without letter or digit never), methods in use without a family (only with
     families), blocks and leaf clusters of more than 30 works (30 is none; a root is no leaf), clusters with works but
@@ -41,6 +43,8 @@ import pytest
 from test_outputs_xlsx import (
     ALPHA,
     BETA,
+    MATRIX,
+    NEEDS_REVIEW,
     SETTINGS,
     SOURCE,
     TAXONOMY,
@@ -55,7 +59,11 @@ from test_outputs_xlsx import (
 
 from literature_evidence_map import cli
 from literature_evidence_map.common import common_paths as paths
+from literature_evidence_map.outputs import outputs_graph_data as graph_data
+from literature_evidence_map.outputs import outputs_graph_layout as graph_layout
+from literature_evidence_map.outputs import outputs_graph_page as graph_page
 from literature_evidence_map.outputs import outputs_status as status
+from literature_evidence_map.outputs import outputs_xlsx as xlsx
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -204,6 +212,22 @@ def test_a_resource_item_counts_among_the_evidence_items(tmp_path: Path) -> None
     _exclude(folder, "r1")
     excluded = status.project_status(folder)
     assert (dict(excluded.evidence), excluded.resources, excluded.excluded) == ({"verified": 1, "unverified": 1, "missing": 2}, 0, 0)
+
+
+def test_a_rating_that_needs_no_quote_counts_in_no_output(tmp_path: Path) -> None:
+    folder = _write_project(tmp_path / "project")
+    settings = store.load_project(folder).settings
+    store.write_record(folder / "records" / "project.yaml", settings.model_copy(update={"matrices": [schema.MatrixSpec.model_validate(MATRIX)]}))
+    marked = xlsx.build_xlsx(store.load_project(folder), {})[1].marked_cells
+    cells, locators = {"mass": "R", "year": "B", "water": "?"}, {"mass": VERIFIED, "year": NEEDS_REVIEW}
+    _edit_work(folder, ALPHA, lambda work: work["matrix"].update(cells=cells, locators=locators))
+    project = store.load_project(folder)
+    counts = {"verified": 2, "unverified": 2, "missing": 2}  # the project's four plus the verified and the unverified rating
+    assert dict(status.project_status(folder).evidence) == counts
+    graph = graph_data.project_graph(project)
+    page = graph_page.render_page(graph, graph_layout.compute_overview(graph), pdf_paths={}, dark=True)
+    assert dict(page.diagnostics.evidence) == counts
+    assert xlsx.build_xlsx(project, {})[1].marked_cells == marked + 1  # the unverified rating alone
 
 
 def test_an_exclusion_of_an_openalex_id_that_is_no_candidate_refuses_the_status(tmp_path: Path) -> None:
@@ -463,6 +487,23 @@ def test_the_hints_cover_the_shown_works_only() -> None:
     assert set(_hints(_project(works, building_blocks=(_block(1),)))) == gaps
     excluding = replace(_project(works, building_blocks=(_block(1),)), exclusions=(schema.Exclusion(id="2020_C", reason="off topic"),))
     assert _hints(excluding) == {}
+
+
+def test_an_answer_that_lost_a_source_to_the_exclusions_is_named_by_its_question_or_the_project() -> None:
+    locator = {"quote": "a quote", "status": "needs_review", "source": SOURCE}
+    works = [_work(key, claims={"result": {"text": "It works.", "locator": locator}}) for key in ("2020_A", "2020_B")]
+
+    def answer(*keys: str) -> dict[str, Any]:
+        return {"text": "Yes.", "sources": [{"work": key, "item": "claims.result"} for key in keys]}
+
+    entries = (("T1", "Lost?", answer("2020_A", "2020_B")), ("T2", "Kept?", answer("2020_A")), ("T3", "Open?", None))
+    questions = tuple(
+        schema.GuidingQuestion.model_validate({"id": q, "name": name, "task": "t", "description": "d", "answer": given}) for q, name, given in entries
+    )
+    project = _project(works, {"title": "Demo", "answer": answer("2020_B")}, guiding_questions=questions)
+    assert "answers_without_source" not in _hints(project)
+    excluding = replace(project, exclusions=(schema.Exclusion(id="2020_B", reason="off topic"),))
+    assert _hints(excluding)["answers_without_source"] == (2, ("Demo", "Lost?"))
 
 
 def test_status_shows_ten_names_per_list_and_points_to_the_check_report(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

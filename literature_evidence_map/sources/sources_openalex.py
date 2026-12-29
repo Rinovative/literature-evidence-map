@@ -10,6 +10,8 @@ Design principles:
   - A field the answer lacks or holds in another type is empty, never guessed
   - A repository source (arXiv, an institutional repository) keeps its container and kind but names no publisher: its
     host organisation runs the repository and publishes nothing
+  - A work with an arXiv DOI whose venue is a repository was published in arXiv, also where OpenAlex names an
+    institutional repository that holds a copy: its venue is `arXiv (Cornell University)`, the name OpenAlex gives arXiv
   - A lookup by DOI may answer with another DOI of the same work, because OpenAlex merges a preprint with its published
     version; that DOI is kept as answered, an alias of the queried one
   - An author's name is that of the OpenAlex profile, which writes initials out. A profile can merge namesakes, though: where
@@ -40,6 +42,7 @@ from . import sources_typography as typography
 
 HOST = "api.openalex.org"
 _ID_PREFIX = "https://openalex.org/"
+_ARXIV_VENUE = "arXiv (Cornell University)"  # OpenAlex's name of arXiv
 # the source types of OpenAlex that name a container kind (`schema.Publication.container_kind`); any other names none
 _VENUE_KINDS = {"journal": "journal", "conference": "proceedings", "book series": "book", "repository": "repository"}
 
@@ -63,7 +66,8 @@ class SourceWork:
     referenced_ids : tuple[str, ...]
         OpenAlex ids of the reference list; empty for Crossref.
     venue, type : str | None
-        The journal or proceedings of the primary location and the work type, as the source names them.
+        The journal or proceedings of the primary location and the work type, as the source names them (the repository
+        of an arXiv work is arXiv, module Design principles).
     locations : tuple[str, ...]
         The landing-page and PDF URLs of every location, in source order (a repository copy among them).
     venue_kind : str | None
@@ -155,18 +159,22 @@ def _work(data: Mapping[str, Any]) -> SourceWork:
     primary, locations = data.get("primary_location"), data.get("locations")
     venue = primary.get("source") if isinstance(primary, dict) else None
     venue = venue if isinstance(venue, dict) else {}
+    doi = schema.normalize_doi(given) if (given := _text(data.get("doi"))) else None
+    journal = _text(venue.get("display_name"))
+    if venue.get("type") == "repository" and doi and doi.startswith(schema.ARXIV_DOI.format("")):
+        journal = _ARXIV_VENUE
     biblio = given if isinstance(given := data.get("biblio"), dict) else {}
     return SourceWork(
         source="openalex",
         id=work_id,
-        doi=schema.normalize_doi(doi) if (doi := _text(data.get("doi"))) else None,
+        doi=doi,
         title=_text(data.get("title")) or _text(data.get("display_name")),
         authors=tuple(name for authorship in (authorships if isinstance(authorships, list) else []) if (name := author_name(authorship))),
         year=year if isinstance(year, int) and not isinstance(year, bool) else None,
         publication_date=_text(data.get("publication_date")),
         open_access=schema.OpenAccess(is_oa=is_oa, url=_text(access.get("oa_url"))) if isinstance(is_oa, bool) and isinstance(access, dict) else None,
         referenced_ids=tuple(short for reference in (references if isinstance(references, list) else []) if (short := short_id(reference))),
-        venue=_text(venue.get("display_name")),
+        venue=journal,
         type=_text(data.get("type")),
         locations=tuple(
             url

@@ -8,8 +8,8 @@ Provides:
   raises `LockError`, a RuntimeError), the clearing of the project's write slot (`clear_slot`), the project folder a path
   lies in (`enclosing_project`) and the refusal of a folder inside any project (`require_outside`)
 - paths: the names of the entries of a project folder, relative to it (`OUTPUTS`, `PDFS`, `INBOX`, `RECORDS` with
-  `PROJECT_FILE`, `TAXONOMY`, `WORKS`, `RESOURCES`, `CANDIDATES`, `EXCLUSIONS_FILE`, `READING`, `FETCHED`,
-  `REPORTS`, `BUILD_STATE`, `ARCHITECTURE_FILE`, `ARCHITECTURE`, `LOCK` and `SLOT`) and the refusal of a folder that is no
+  `PROJECT_FILE`, `TAXONOMY`, `WORKS`, `RESOURCES`, `CANDIDATES`, `EXCLUSIONS_FILE`, `READING`, `TRANSLATIONS`,
+  `FETCHED`, `REPORTS`, `BUILD_STATE`, `ARCHITECTURE_FILE`, `ARCHITECTURE`, `LOCK` and `SLOT`) and the refusal of a folder that is no
   project folder of this version (`require_records`: the layout of version 0.1.0, a linked `RECORDS`, no `PROJECT_FILE`)
 """
 

@@ -169,6 +169,14 @@ def test_the_sub_theme_of_any_node_reaches_the_layout_input_with_its_label_and_c
     assert (prepared.subthemes["c1a"].label, prepared.subthemes["c1a"].cluster) == ("Sub A", "c1")
 
 
+def test_the_disc_of_a_work_grows_with_the_works_that_use_it_and_full_size_needs_twenty() -> None:
+    users = [f"w{i:02d}" for i in range(1, 6)]
+    edges = [(user, "w00", kind) for user in users for kind in ("extends", "cites")] + [("w00", "b0", "extends"), ("b0", "w01", "extends")]
+    graph = _graph([("w00", "c1"), *((user, "c1") for user in users), ("b0", "c1")], edges)
+    radii = {node.id: node.radius for node in graph_layout.get_layout_graph(graph).nodes}
+    assert radii == {"w00": 20.0, **dict.fromkeys(users, 12.0), "b0": 13.0}  # five of twenty users: half the growth; a block is no user
+
+
 def test_a_work_label_is_the_block_of_title_citation_and_keywords() -> None:
     graph = _graph([("w0", "c1")], [], ("c1",))
     terms = ("Constraint Projection", "Learned Constraints", "Iterative Correction")

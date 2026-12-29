@@ -2,8 +2,8 @@
 
 Responsibilities:
   - Check that a cached answer and a cached 404 miss make no second request, also from a new client
-  - Check the retry of a 429 with backoff, and the refusal of another host and of a caller's `mailto` or `api_key`
-    parameter before any request
+  - Check the retry of a 429 with backoff and the advice of one that remains, and the refusal of another host and of a
+    caller's `mailto` or `api_key` parameter before any request
   - Check that the real transport sends only https to the two hosts and refuses a redirect without naming the key
   - Check that the API key reaches only the request URL: no cache file name or content, no error message, no `repr`; an
     answer that echoes it, also JSON-escaped or from the cache, is refused
@@ -11,7 +11,7 @@ Responsibilities:
     and that a lookup by id answers that record, None for an id OpenAlex does not know
   - Check the publication data of an OpenAlex work: venue, its kind (another source type none), volume, publisher and
     pages as a range, a lone first page or none without a first page; a repository source with its venue and kind but
-    without publisher
+    without publisher, its venue arXiv for a work with an arXiv DOI
 
 Design principles:
   - The fake transport answers from a dictionary by URL and records every URL it receives; sleep and clock are fakes too
@@ -104,6 +104,12 @@ def test_a_429_is_retried_with_backoff(tmp_path: Path) -> None:
     assert client(tmp_path, transport, sleeps).get(openalex.HOST, "/works/doi:10.1000/alpha") == work_object()
     assert len(transport.calls) == 3
     assert [wait for wait in sleeps if wait >= 1] == [1.0, 2.0]
+
+
+def test_a_429_that_remains_after_the_retries_says_to_run_the_command_again_later(tmp_path: Path) -> None:
+    transport = FakeTransport({DOI_URL: [(429, "slow down")] * 4})
+    with pytest.raises(http.SourceError, match=r"HTTP 429 after 3 retries; .*run the same command again later"):
+        client(tmp_path, transport).get(openalex.HOST, "/works/doi:10.1000/alpha")
 
 
 def test_another_host_and_a_caller_mailto_or_api_key_are_refused_before_any_request(tmp_path: Path) -> None:
@@ -239,12 +245,17 @@ def test_an_author_has_the_profiles_name_unless_it_adds_a_word_the_paper_does_no
     assert openalex.author_name({"author": {"display_name": profile}, "raw_author_name": printed}) == name
 
 
-def test_a_repository_source_keeps_its_container_and_kind_but_names_no_publisher(tmp_path: Path) -> None:
-    source = {"display_name": "arXiv (Cornell University)", "type": "repository", "host_organization_name": "Cornell University"}
-    answer = work_object(doi=None, primary_location={"source": source})
+@pytest.mark.parametrize(
+    ("doi", "venue"),
+    [(None, "Example University Repository"), ("https://doi.org/10.48550/arXiv.2101.00001", "arXiv (Cornell University)")],
+    ids=["its-own-name", "arxiv-work"],
+)
+def test_a_repository_source_keeps_its_kind_without_publisher_and_is_arxiv_for_an_arxiv_work(tmp_path: Path, doi: str | None, venue: str) -> None:
+    source = {"display_name": "Example University Repository", "type": "repository", "host_organization_name": "Example University"}
+    answer = work_object(doi=doi, primary_location={"source": source})
     work = openalex.work_by_id(client(tmp_path, FakeTransport({"https://api.openalex.org/works/W11": [(200, answer)]})), "W11")
     assert work is not None
-    assert (work.venue, work.venue_kind, work.publisher) == ("arXiv (Cornell University)", "repository", None)
+    assert (work.venue, work.venue_kind, work.publisher) == (venue, "repository", None)
 
 
 def test_a_lookup_by_id_answers_the_source_work_and_none_for_an_unknown_id(tmp_path: Path) -> None:

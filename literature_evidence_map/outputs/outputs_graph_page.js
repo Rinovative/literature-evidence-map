@@ -337,7 +337,7 @@ const NetLayout = (() => {
     }
     return out;
   }
-  return {base,route,place,prepare};
+  return {base,route,place,prepare,radiusAlong};
 })();
 
 const D=GRAPH.dataset,U=GRAPH.ui;
@@ -606,7 +606,7 @@ function componentParents(id){
 const relationOrder=Object.keys(kind);
 // The project's start colouring (year or tier): the state a click on that colouring's legend switch would leave.
 const startPaperMode=U.paperColors;
-const S={check:'all',paperColorMode:startPaperMode,localMode:false,localCompact:false,localAnchor:null,topic:null,topicPapers:false,nodeKinds:new Set([...paperModeKeys[startPaperMode],'approach','methodGroup','topic',...activeResourceKinds]),place:null,sel:null,edge:null,hover:null,hoverEdge:null,expanded:new Set(),activeGroups:new Set(),compare:new Set(),hintVariant:null,types:new Set(Object.keys(kind)),tags:new Set(),allProof:false,zoom:1,cam:null,fit:null,pointer:null,focusDepth:0};
+const S={check:'all',tierRings:true,paperColorMode:startPaperMode,localMode:false,localCompact:false,localAnchor:null,topic:null,topicPapers:false,nodeKinds:new Set([...paperModeKeys[startPaperMode],'approach','methodGroup','topic',...activeResourceKinds]),place:null,sel:null,edge:null,hover:null,hoverEdge:null,expanded:new Set(),activeGroups:new Set(),compare:new Set(),hintVariant:null,types:new Set(Object.keys(kind)),tags:new Set(),allProof:false,zoom:1,cam:null,fit:null,pointer:null,focusDepth:0};
 let coordinates;
 const clusterAtlas=GRAPH.atlas;
 const bakedPaths=GRAPH.paths;
@@ -640,6 +640,8 @@ const guideForTask=new Map(guideData.map(row=>[row.task,row.id]));
 for(const row of guideData){
  topics.set(row.id,{id:row.id,type:'task',name:row.name,task:row.task,gids:new Map(),paperIds:new Set(),aliases:new Set()});
 }
+// The short answers by question id, the project's own under null and first; `D.answers` is absent without any.
+const answers=new Map((D.answers||[]).map(a=>[a.question,a]));
 for(const [item,entries] of Object.entries(D.comparisons)){
  for(const row of entries){
   const topic=topics.get(guideForTask.get(row.task)),gid=row.block,paper=ideas[item].paperId;
@@ -862,12 +864,17 @@ function matrixCard(matrix,p,scope){
  const cells=matrix.columns.map(([column,name])=>{
   const code=p.matrix[column],label=matrix.names[code];
   const tint=Object.hasOwn(matrix.codeColours,code)?matrix.codeColours[code]:null; // a code the project coloured: light and dark value, switched by the theme
-  return '<div title="'+esc(label)+'"><dt>'+esc(name)+'</dt><dd><abbr title="'+esc(label)+'"'+(tint?' data-coloured style="--code-light:'+esc(tint.light)+';--code-dark:'+esc(tint.dark)+'"':'')+'>'+esc(shortCode(code))+'</abbr></dd></div>';
+  // A rating the code could not confirm is light italic in its own colour, grey without one; its status word ends the title.
+  const status=statusOf({item:p.id+'/matrix.cells.'+column}),open=status&&status!=='verified',word=open?' · '+U.check.status[status]:'';
+  const look=tint?' data-coloured style="--code-light:'+esc(tint.light)+';--code-dark:'+esc(tint.dark)+'"':'';
+  return '<div title="'+esc(label+word)+'"><dt>'+esc(name)+'</dt><dd><abbr title="'+esc(label+word)+'"'+look+
+   (open?' role="img" data-status="'+esc(status)+'" aria-label="'+esc(shortCode(code)+word)+'"':'')+'>'+esc(shortCode(code))+'</abbr></dd></div>';
  }).join('');
  return '<section class="matrixCard" aria-label="'+esc(matrix.label)+'"><div class="matrixCaption">'+esc(matrix.label)+'</div><dl class="compactMatrix">'+cells+'</dl>'+(scope?'<p class="scopeNote">'+esc(scope)+'</p>':'')+codesMarkup(matrixCodes(matrix))+'</section>';
 }
 // Evidence status: the map stays unmarked; the details list every item with its status and locators,
-// and the legend filter dims what does not match. Missing is counted apart from unverified.
+// and the legend filter dims what does not match. Missing is counted apart from unverified. An item that needs
+// no quote has the status null: it is listed without a chip and counts nowhere.
 const checkStates=['all','verified','unverified','missing'];
 const checkSet=statuses=>new Set(statuses.filter(Boolean));
 // Every evidence item by its id `<owner>/<path>`, the `item` of each relation, idea, use and resource connection row.
@@ -890,22 +897,22 @@ function edgeChecks(e){
  else if(e.t!=='task'){const pair=e.pair||literaturePairs.get(pairKey(e.a,e.b));rows=pair?paperPairEvidence(pair):[e]}
  return checkFits(checkSet(rows.map(statusOf)));
 }
-function checkCounts(){
+function checkCounts(items=Object.values(D.evidence).flat()){
  const counts={verified:0,unverified:0,missing:0};
- for(const items of Object.values(D.evidence))for(const i of items)counts[i.status]++;
+ for(const {status} of items)if(status)counts[status]++;
  return counts;
 }
-const statusChip=s=>'<span class="checkChip" data-status="'+esc(s)+'">'+esc(U.check.status[s])+'</span>';
+const statusChip=s=>s?'<span class="checkChip" data-status="'+esc(s)+'">'+esc(U.check.status[s])+'</span>':'';
 // Page, place and quote of every locator of an item; the "no quote" label (`noQuote`) where a quote it needs is missing. Its
 // further passages follow collapsed; one the code did not find in the PDF text carries the `unverified` chip.
 const locatorPlace=l=>[l.page?U.check.page+' '+l.page:'',l.place||''].filter(Boolean).map(esc).join(' · ');
 function checkLocators(i){
- const none=' <span class="checkNote">'+esc(U.check.noQuote)+'</span>';
- const rows=i.locators.map(l=>'<div class="checkLocator">'+locatorPlace(l)+(l.quote?' <q>'+esc(l.quote)+'</q>':i.status==='verified'?'':none)+'</div>').join('');
+ const none=!i.status||i.status==='verified'?'':' <span class="checkNote">'+esc(U.check.noQuote)+'</span>';
+ const rows=i.locators.map(l=>'<div class="checkLocator">'+locatorPlace(l)+(l.quote?' <q>'+esc(l.quote)+'</q>':none)+'</div>').join('');
  const further=i.supporting||[];
  const more=further.length?'<details class="moreLocators"><summary>'+esc(further.length===1?U.check.furtherOne:U.check.furtherMany.replace('{n}',further.length))+'</summary>'+
   further.map(l=>'<div class="checkLocator">'+locatorPlace(l)+' <q>'+esc(l.quote)+'</q>'+(l.status==='verified'||l.status==='verified_normalized'?'':' '+statusChip('unverified'))+'</div>').join('')+'</details>':'';
- return (rows||(i.status==='verified'?'':'<div class="checkLocator">'+none+'</div>'))+more;
+ return (rows||(none&&'<div class="checkLocator">'+none+'</div>'))+more;
 }
 // The status and locators of the evidence item of a shown connection.
 function checkProof(x){
@@ -915,17 +922,17 @@ function checkProof(x){
 function statusPanel(id){
  const p=originalWorks[id],items=D.evidence[id]||[];
  if(!p&&!items.length)return '';
- const counts={verified:0,unverified:0,missing:0};
- for(const i of items)counts[i.status]++;
+ const counts=checkCounts(items);
  const summary='<p class="checkSummary">'+checkStates.slice(1).map(k=>'<span data-check-count="'+k+'">'+esc(U.check[k])+' '+counts[k]+'</span>').join(' · ')+'</p>';
  const values=p?[[U.check.area,p.area],[U.check.contribution,p.contribution],[U.check.method,p.method]].filter(([,v])=>v).map(([k,v])=>'<span>'+esc(k)+': '+esc(v)+'</span>').join(' · '):'';
  const bundle=p?(values?'<p class="checkBundle" data-check-classification><b>'+esc(U.check.classification)+'</b> '+values+'</p>':'')+
   (p.bibliographyFound?'':'<p class="checkBundle" data-check-bibliography="not-found"><b>'+esc(U.check.bibliography)+'</b> <span class="checkNote">'+esc(U.check.notFound)+'</span></p>'):'';
- const worst=list=>['missing','unverified'].find(s=>list.some(i=>i.status===s))||'verified';
+ const worst=list=>['missing','unverified','verified'].find(s=>list.some(i=>i.status===s)); // none without an item that needs a quote
  const row=i=>'<li data-check-item="'+esc(id+'/'+i.path)+'" data-status="'+esc(i.status)+'">'+statusChip(i.status)+' <b>'+esc(i.label)+'</b>'+
   (i.text&&i.text!==i.label?' <span class="checkText">'+esc(i.text)+'</span>':'')+checkLocators(i)+'</li>';
  const groups=U.evidenceGroups.map(([key,title])=>({key,title,held:items.filter(i=>i.group===key)})).filter(g=>g.held.length);
- const sections=groups.map(({key,title,held})=>'<details class="checkGroup" data-check-group="'+esc(key)+'"'+branchAttributes('check/'+id+'/'+key,groups.length===1)+'><summary>'+esc(title)+' <span class="branchCount">'+held.length+'</span>'+
+ const checked=list=>list.filter(i=>i.status).length; // the group's number, none for a group without an item that needs a quote
+ const sections=groups.map(({key,title,held})=>'<details class="checkGroup" data-check-group="'+esc(key)+'"'+branchAttributes('check/'+id+'/'+key,groups.length===1)+'><summary>'+esc(title)+(checked(held)?' <span class="branchCount">'+checked(held)+'</span>':'')+
   (worst(held)==='verified'?'':' '+statusChip(worst(held)))+'</summary><ul class="checkItems">'+held.map(row).join('')+'</ul></details>').join('');
  return '<details class="checkPanel" data-check-panel'+branchAttributes('check/'+id,false)+'><summary>'+esc(U.check.title)+' '+statusChip(worst(items))+'</summary>'+
   summary+(items.length?'<p class="checkNote" data-check-meaning>'+esc(U.check.meaning)+'</p>':'')+bundle+sections+'</details>';
@@ -983,6 +990,10 @@ function addGuideLayer(vs,edges){
 function methodTrail(tid,path){
  return [tid,...path].map(id=>nodeButton(id)).join(' <span aria-hidden="true">›</span> ');
 }
+// The paths of a question whose every step the map shows, each from its first method group to its building block.
+function shownTrails(tid,links=new Set(scene.edges.filter(e=>e.t==='task').map(e=>e.a+'/'+e.b))){
+ return (methodPaths[tid]||[]).filter(trail=>trail.every((to,i)=>links.has((i?trail[i-1]:tid)+'/'+to)));
+}
 function groupGuideLinks(gid){
  const trails=[];
  for(const [tid,paths] of Object.entries(methodPaths)){
@@ -1038,12 +1049,8 @@ function renderBranchRows(tid,records,renderRow,cols){
  return [...grouped.values()].map(g=>'<tr class="methodBranch"><th scope="row" colspan="'+cols+'">'+g.trail.map(nodeButton).join(' › ')+'</th></tr>'+g.rows.map(renderRow).join('')).join('');
 }
 
-const incoming=new Map(); // work -> the works that build on it, compare with it or cite it: they size its disc
-for(const {base,transfers} of literaturePairs.values()){const {b}=base||transfers[0];incoming.set(b,(incoming.get(b)||0)+1)}
 function paperStatus(id){return resourceById[id]?.kind || (S.paperColorMode==='tier'?tierKeyOf(id):publicationYearKey(papers[id].year))}
-const paperR=id=>Math.min(12,8+Math.sqrt(incoming.get(id)||0)*.9); // grows from the first one, up to 20
-const rad=id=>methodGroups.has(id)?13:topics.has(id)?15:(papers[id]?paperR(id):8.5);
-function node(id){const pos=coordinates.get(id);return {id,x:pos.x,y:pos.y,r:rad(id)}}
+function node(id){const pos=coordinates.get(id);return {id,x:pos.x,y:pos.y,r:nodeR(id)}}
 let scene={ids:[],edges:[],nodes:[],wires:[],idSet:new Set()};
 // Keep an unisolated copy of the active, filtered scene. Incident links determine
 // membership; the induced subgraph keeps documented links among the neighbours.
@@ -1296,7 +1303,7 @@ function cardLinks(groups){
  const nameOf=apart(apart(linkText,l=>l.label),l=>new URL(l.url,document.baseURI).pathname.split('/').filter(Boolean).pop()||new URL(l.url,document.baseURI).host);
  return shown.map(links=>links.map(l=>{
   const name=nameOf(l);
-  return '<a href="'+esc(safeUrl(l.url))+'" target="_blank" rel="noopener" title="'+esc(l.label)+'">'+esc(name)+' ↗</a>';
+  return '<a href="'+esc(safeUrl(l.url))+'" target="_blank" rel="noopener" title="'+esc(l.hint||l.label)+'">'+esc(name)+' ↗</a>';
  }).join(''));
 }
 const accessLinks=markup=>markup?'<div class="accessLinks">'+markup+'</div>':'';
@@ -1326,7 +1333,8 @@ function paperInfo(p){
  if(resourceById[p.id])return resourceInfo(resourceById[p.id]);
  const info=D.paperLabels[p.id],access=D.availability[p.id];
  const resources=[...new Set(resourceEdges.filter(e=>e.workId===p.id).map(e=>resourceById[e.resourceId]))];
- const own=[{label:'PDF',url:p.pdf},...['code','weights'].flatMap(kind=>access[kind].map(l=>({kind,...l})))];
+ const pdf=p.preprint?{label:'PDF (Preprint)',hint:'Das PDF ist die arXiv-Fassung; der Eintrag nennt die veröffentlichte. Zahlen und Seiten können abweichen.'}:{label:'PDF'};
+ const own=[{...pdf,url:p.pdf},...['code','weights'].flatMap(kind=>access[kind].map(l=>({kind,...l})))];
  const [primary,...shelf]=cardLinks([own,...resources.map(r=>r.links),GRAPH.webAccess[p.id]||[]]),extra=shelf.pop();
  return '<section class="infobox"><h2>'+esc(info.title)+'</h2><p class="paperCitation">'+esc(p.cite)+' · '+esc(p.title)+dateLabel(p)+'</p>'+
   (primary?'<div class="links primaryAccess" aria-label="Zugänge zur Arbeit">'+primary+'</div>':'')+
@@ -1421,22 +1429,44 @@ function groupInfo(g){
   '<p class="workSourcesEmpty">In dieser Ansicht ist keine Arbeit direkt mit dem Baustein verbunden.</p>';
  return '<section class="infobox"><h2>'+esc(g.name)+'</h2>'+hierarchyText(g.id)+componentParents(g.id)+groupGuideLinks(g.id)+list+'</section>';
 }
+// A short answer, marked when it is unverified, over the works and pages it rests on, each with its quotes behind a fold.
+function answerMarkup(answer){
+ if(!answer)return '';
+ const rows=answer.sources.map(({paper,page,quotes})=>{
+  const p=papers[paper],spot=!page?'':p.pdf?ref(p.pdf+'#page='+page,'PDF · Seite '+page):esc(U.check.page+' '+page);
+  return '<li>'+btn(p.cite,'paper',paper,'byAuthor')+spot+'<details class="moreLocators"><summary>Zitat</summary>'+
+   checkLocators({status:answer.status,locators:quotes.map(quote=>({quote}))})+'</details></li>';
+ }).join('');
+ const mark=answer.status==='verified'?'':' '+statusChip(answer.status);
+ return '<div class="answer"><p>'+esc(answer.text)+mark+'</p><ul class="answerSources">'+rows+'</ul></div>';
+}
+// The start panel's answers: the project's own as a sentence, then every answered question with its answer, as a button when it is on the map.
+function answerOverview(){
+ if(!answers.size)return '';
+ const asked=[...answers].filter(([id])=>id!==null);
+ const list=asked.map(([id,answer])=>'<li>'+(topics.has(id)?btn(answer.name,'topic',id,'byAuthor'):'<strong>'+esc(answer.name)+'</strong>')+answerMarkup(answer)+'</li>').join('');
+ return '<details class="evidence globalEvidence shortAnswers"'+branchAttributes('answers',true)+'><summary>Kurz beantwortet</summary>'+
+  answerMarkup(answers.get(null))+(list?'<ul class="answerList">'+list+'</ul>':'')+'</details>';
+}
+// The start panel's outline: every question of the map over its method groups, their building blocks and the works of each.
+function guideOutline(){
+ const works=visibleMethodWorks(),links=new Set(scene.edges.filter(e=>e.t==='task').map(e=>e.a+'/'+e.b));
+ const row=(id,trails,path)=>{ // `trails`: the paths below this node
+  const block=groups.has(id),blocks=block?[id]:[...new Set(trails.map(trail=>trail.at(-1)))];
+  const held=[...new Set(blocks.flatMap(gid=>[...(works.get(gid)||[])]))].sort(orderPapers);
+  const count=held.length+' '+(held.length===1?'Arbeit':'Arbeiten');
+  const name='<span class="outlineName"><span class="outlineMark">'+legendSymbol('node',topics.has(id)?'topic':block?'approach':'methodGroup')+'</span><span>'+nodeButton(id)+' <small>'+
+   (block?'':blocks.length+' '+(blocks.length===1?'Baustein':'Bausteine')+' · ')+count+'</small></span></span>';
+  if(block&&!held.length)return '<div class="outlineLeaf">'+name+'</div>';
+  const next=block?[]:[...new Set(trails.map(trail=>trail[0]))];
+  return '<details class="outlineRow"'+branchAttributes('outline/'+path+id,false)+'><summary>'+name+'</summary><div class="'+(block?'outlineWorks':'outlineBody')+'">'+
+   (block?held.map(pid=>relatedPaperButton(pid)).join(''):next.map(to=>row(to,trails.filter(trail=>trail[0]===to).map(trail=>trail.slice(1)),path+id+'/')).join(''))+'</div></details>';
+ };
+ return [...topics.keys()].map(tid=>[tid,shownTrails(tid,links)]).filter(([,trails])=>trails.length).map(([tid,trails])=>row(tid,trails,''));
+}
 function topicInfo(topic){
  const works=visibleMethodWorks(),unique=new Set(),records=[];
- const structure=scene.edges.filter(e=>e.t==='task');
- const visibleLinks=new Set(structure.map(e=>e.a+'/'+e.b));
- const trails=typeof methodPaths==='undefined'?[]:(methodPaths[topic.id]||[]);
- const visibleComponents=new Set();
- for(const trail of trails){
-  let from=topic.id;
-  if(trail.every(to=>{const linked=visibleLinks.has(from+'/'+to);from=to;return linked})){
-   visibleComponents.add(trail[trail.length-1]);
-  }
- }
- if(typeof methodPaths==='undefined'){
-  for(const e of structure)if(e.a===topic.id&&groups.has(e.b))visibleComponents.add(e.b);
- }
- for(const gid of visibleComponents){
+ for(const gid of new Set(shownTrails(topic.id).map(trail=>trail.at(-1)))){
   const docs=[...(works.get(gid)||[])].sort(orderPapers);
   docs.forEach(pid=>unique.add(pid));
   records.push({gid,docs});
@@ -1446,9 +1476,9 @@ function topicInfo(topic){
   '</th><td>'+(row.docs.length?row.docs.map(relatedPaperButton).join(' '):'–')+'</td></tr>',2);
  const n=records.length,summary=n+' '+(n===1?'Baustein':'Bausteine')+' · '+unique.size+' '+(unique.size===1?'Arbeit':'Arbeiten');
  const table=n?'<div class="topicMatches"><table><thead><tr><th scope="col">Baustein</th><th scope="col">Arbeiten</th></tr></thead><tbody>'+contents+'</tbody></table></div>':
-  (structure.some(e=>e.a===topic.id)&&typeof guideGroupsSummary==='function'?guideGroupsSummary(topic.id):
+  (scene.edges.some(e=>e.t==='task'&&e.a===topic.id)?guideGroupsSummary(topic.id):
    '<p class="workSourcesEmpty">In dieser Ansicht ist keine Untergliederung der Leitfrage sichtbar.</p>');
- return '<section class="infobox" data-guide="'+esc(topic.id)+'"><div class="topicCategory">Methodische Leitfrage</div><h2>'+esc(topic.name)+'</h2>'+hierarchyText(topic.id)+(n?'<p>'+summary+'</p>':'')+table+'</section>';
+ return '<section class="infobox" data-guide="'+esc(topic.id)+'"><div class="topicCategory">Methodische Leitfrage</div><h2>'+esc(topic.name)+'</h2>'+answerMarkup(answers.get(topic.id))+hierarchyText(topic.id)+(n?'<p>'+summary+'</p>':'')+table+'</section>';
 }
 
 function familyMark(type){
@@ -1500,17 +1530,17 @@ function branchAttributes(key,initiallyOpen){
 }
 function rememberBranches(container){
  for(const item of container.querySelectorAll('details[data-branch]')){
-  if((item.dataset.initial==='open')!==item.open)proofBranches.set(item.dataset.branch,item.open);
+  if((item.dataset.initial==='open')!==item.open||proofBranches.has(item.dataset.branch))proofBranches.set(item.dataset.branch,item.open);
  }
 }
 function byType(edges,focus,side){
  const types=relationOrder.filter(t=>edges.some(e=>e.t===t));
  return types.map((t,index)=>{
   const subset=sortedEdges(edges.filter(e=>e.t===t),focus);
-  const key=[S.topic,focus||'all',side,t].filter(Boolean).join('/');
+  const key=[S.topic,focus,side,t].filter(Boolean).join('/');
   const header=familyMark(t)+' <span class="branchCount">'+subset.length+'</span>';
   const body=subset.map(e=>proofRow(e,focus)).join('');
-  return '<details class="typeGroup" data-type="'+t+'"'+branchAttributes(key,Boolean(focus)&&index===0)+'><summary><span class="typeCaption">'+header+'</span></summary><div class="typeRows">'+body+'</div></details>';
+  return '<details class="typeGroup" data-type="'+t+'"'+branchAttributes(key,index===0)+'><summary><span class="typeCaption">'+header+'</span></summary><div class="typeRows">'+body+'</div></details>';
  }).join('');
 }
 function directionSection(edges,id,side,title,initiallyOpen){
@@ -1537,10 +1567,10 @@ function directDegreeIndex(edges){
  return index;
 }
 
-// A pair of papers is drawn as a single connection. An inherited component
-// supplies the primary label when the same papers also have a citation record.
+// A pair of papers is a single connection, named by the role the map draws with every connection type shown;
+// its other roles follow in the details, each with its own quote.
 const registerLinks=[
- ...Array.from(literaturePairs.values(),pair=>pair.transfers[0]||pair.base).filter(Boolean),
+ ...Array.from(literaturePairs.values(),pair=>visiblePaperRelation(pair,new Set(relationOrder))),
  ...resourceEdges,...membership,...componentEdges,...methodGroupEdges
 ];
 const registerDegree=directDegreeIndex(registerLinks);
@@ -1689,13 +1719,27 @@ function updateDetail(){
   }else appendNodeDegree(el,id);
   return;
  }
- el.innerHTML=(S.place?placeInfo(places.get(S.place)):'')+'<details class="evidence globalEvidence"'+branchAttributes('all',false)+'><summary>Verbindungen im sichtbaren Netz <span class="branchCount">'+scene.edges.length+'</span></summary><div class="groupsBody"></div></details>';
- fillOnOpen(el.lastElementChild,()=>byType(scene.edges,null,'all'));
+ el.innerHTML=S.place?placeInfo(places.get(S.place)):answerOverview();
+ const outline=guideOutline();
+ if(outline.length){
+  el.insertAdjacentHTML('beforeend','<details class="evidence globalEvidence guideOutline"'+branchAttributes('outline',false)+'><summary>Leitfragen, Methoden und Bausteine <span class="branchCount">'+outline.length+'</span></summary><div class="groupsBody"></div></details>');
+  fillOnOpen(el.lastElementChild,()=>outline.join(''));
+ }
  const rows=usedWorks();if(!rows.length)return;
  el.insertAdjacentHTML('beforeend','<details class="evidence globalEvidence usedWorks"'+branchAttributes('used',false)+'><summary>Meistgenutzte Arbeiten <span class="branchCount">'+rows.length+'</span></summary><div class="groupsBody"></div></details>');
  const used=el.lastElementChild;
  fillOnOpen(used,()=>usedTable(rows));
  used.addEventListener('click',e=>{
+  rememberBranches(used);
+  const row=e.target.closest('[data-used-open]');
+  if(row){
+   const id=row.dataset.usedOpen,open=!usedOpen.delete(id);
+   if(open)usedOpen.add(id);
+   row.setAttribute('aria-expanded',open);
+   const at=row.closest('tr');
+   if(open)at.insertAdjacentHTML('afterend',usedLinks(id));else at.nextElementSibling.remove();
+   return;
+  }
   const key=e.target.closest('[data-used-sort]')?.dataset.usedSort,all=e.target.closest('[data-used-all]');
   if(all)usedAll=!usedAll;else if(key)usedSort={key,flip:usedSort.key===key&&!usedSort.flip};else return;
   const left=used.querySelector('.topicMatches').scrollLeft;
@@ -1745,9 +1789,20 @@ function usedWorks(){
 // `up`: the first click on the header sorts upwards; the others start with the largest number.
 // The counts stand beside the title, where a phone shows them.
 const usedColumns=[{key:'title',label:'Arbeit',up:true},{key:'extends',label:'bauen darauf auf'},{key:'compares',label:'vergleichen sich'},{key:'cites',label:'zitieren'},
- {key:'year',label:'Jahr'},...(tierDefinitions.length?[{key:'tier',label:'Literaturstufe',up:true}]:[]),{key:'theme',label:'Thema',up:true}];
+ {key:'year',label:'Jahr'},...(tierDefinitions.length?[{key:'tier',label:'Stufe',up:true}]:[]),{key:'theme',label:'Thema',up:true}];
 const USED_ROWS=20; // shown at first; most of the others are only cited
 let usedSort={key:'extends',flip:false},usedAll=false;
+const usedOpen=new Set(); // the works whose connections are unfolded
+// The connections that lead to a work, by role, each with its passage: what the numbers of its row count.
+// A connection is one line: year, the work it starts from and what that work takes; it unfolds to its passage.
+const usedLink=e=>'<details class="usedLink"'+branchAttributes(['used',e.b,e.t,e.a].join('/'),false)+'><summary><span class="eYear">'+(yearFor(e,e.b)||'')+'</span><span><b>'+esc(shortTitle(e.a))+'</b> <span class="muted">'+esc(originalWorks[e.a].cite)+'</span>'+(e.t!=='cites'&&e.d?'<br>'+esc(e.d):'')+'</span></summary>'+proofRow(e,e.b)+'</details>';
+function usedLinks(id){
+ const edges=scene.edges.filter(e=>e.b===id);
+ return '<tr class="usedLinks"><td colspan="'+usedColumns.length+'">'+papersLegend.filter(t=>edges.some(e=>e.t===t)).map((t,index)=>{
+  const subset=sortedEdges(edges.filter(e=>e.t===t),id);
+  return '<details class="typeGroup" data-type="'+t+'"'+branchAttributes(['used',id,t].join('/'),index===0)+'><summary><span class="typeCaption">'+familyMark(t)+' <span class="branchCount">'+subset.length+'</span></span></summary>'+subset.map(usedLink).join('')+'</details>';
+ }).join('')+'</td></tr>';
+}
 function usedTable(rows){
  const column=usedColumns.find(c=>c.key===usedSort.key),upward=Boolean(column.up)!==usedSort.flip;
  const order=(a,b)=>{
@@ -1755,9 +1810,9 @@ function usedTable(rows){
   return (upward?d:-d)||b.extends-a.extends||b.compares-a.compares||b.cites-a.cites||a.cite.localeCompare(b.cite,'de');
  };
  const head=usedColumns.map(c=>'<th scope="col"'+(c===column?' aria-sort="'+(upward?'ascending':'descending')+'"':'')+'><button type="button" class="byAuthor" data-used-sort="'+c.key+'">'+esc(c.label)+'</button></th>').join('');
- const cell=(r,key)=>key==='title'?'<th scope="row">'+relatedPaperButton(r.id)+'</th>':'<td>'+esc(key==='year'?r.year||'':key==='tier'?tierStatus[tierKeyOf(r.id)].text:r[key])+(r.own[key]?' <span class="muted ownUse">+ '+r.own[key]+' eigene</span>':'')+'</td>';
+ const cell=(r,key)=>key==='title'?'<th scope="row"><div class="usedWork"><button type="button" class="usedToggle" data-used-open="'+esc(r.id)+'" aria-expanded="'+usedOpen.has(r.id)+'" aria-label="Verbindungen" title="Verbindungen"></button>'+relatedPaperButton(r.id)+'</div></th>':'<td>'+esc(key==='year'?r.year||'':key==='tier'?tierStatus[tierKeyOf(r.id)].text:r[key])+(r.own[key]?' <span class="muted ownUse">+ '+r.own[key]+' eigene</span>':'')+'</td>';
  return '<p class="muted">So viele Arbeiten im sichtbaren Netz nutzen eine Arbeit, jede einmal in ihrer stärksten Rolle gezählt; neue sind womöglich noch nicht genutzt. «Eigene» haben eine Autorin oder einen Autor mit ihr gemeinsam und zählen für die Reihenfolge nicht.</p><div class="topicMatches"><table><thead><tr>'+head+'</tr></thead><tbody>'+
-  rows.sort(order).slice(0,usedAll?rows.length:USED_ROWS).map(r=>'<tr data-used-work="'+esc(r.id)+'">'+usedColumns.map(c=>cell(r,c.key)).join('')+'</tr>').join('')+'</tbody></table></div>'+
+  rows.sort(order).slice(0,usedAll?rows.length:USED_ROWS).map(r=>'<tr data-used-work="'+esc(r.id)+'">'+usedColumns.map(c=>cell(r,c.key)).join('')+'</tr>'+(usedOpen.has(r.id)?usedLinks(r.id):'')).join('')+'</tbody></table></div>'+
   (rows.length>USED_ROWS?'<button type="button" class="byAuthor" data-used-all aria-expanded="'+usedAll+'">'+(usedAll?'Weniger zeigen':'Alle zeigen')+' <span class="branchCount">'+(usedAll?USED_ROWS:rows.length)+'</span></button>':'');
 }
 
@@ -1769,7 +1824,7 @@ function artwork(k){
  return '<svg class="sample" width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><path d="M1 5H'+(arrow?19:25)+'" fill="none" stroke="'+c+'" stroke-dasharray="'+d+'" stroke-width="1.7"/>'+(arrow?'<path d="M17 1L25 5L17 9Z" fill="'+c+'"/>':'')+'</svg>';
 }
 function initLegends(){
- $('#defs').innerHTML=Object.entries(kind).filter(([k])=>directional(k)).map(([k,s])=>'<marker id="tip-'+k+'" viewBox="0 0 9 8" refX="8.5" refY="4" markerWidth="11.5" markerHeight="11.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 .25L8.65 4 0 7.75 1.6 4Z" fill="'+s.c+'"/></marker>').join('');
+ $('#defs').innerHTML=Object.entries(kind).filter(([k])=>directional(k)).map(([k,s])=>'<marker id="tip-'+k+'" viewBox="0 0 9 8" refX="4" refY="4" markerWidth="'+HEAD+'" markerHeight="'+HEAD+'" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 .25L8.65 4 0 7.75 1.6 4Z" fill="'+s.c+'"/></marker>').join('');
  paintFacetControls();legendOnly();
 }
 const cap=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -2115,7 +2170,10 @@ function intersection(a,b){return Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(
 const labelCanvas=document.createElement('canvas').getContext('2d');
 const labelFont="'Segoe UI',Arial,sans-serif";
 const labelTextCache=new Map();
-function nodeR(id){return resourceById[id]?12:papers[id]?rad(id)+2:groups.has(id)?10:methodGroups.has(id)?13:17}
+function nodeR(id){return clusterAtlas.radii[id]}
+// Zoomed out, a disc shrinks more slowly than the map, so it stays visible in the overview and between the works half way in.
+const discGrowth=scale=>Math.min(1,scale)**-.32;
+function drawnR(id,scale){return nodeR(id)*discGrowth(scale)}
 function labelMetrics(id){
  if(labelTextCache.has(id))return labelTextCache.get(id);
  const p=papers[id],topic=topics.get(id),size=topic?17:p?15.5:15,weight=topic?650:500;
@@ -2521,6 +2579,30 @@ function labelPositions(nodes){
  }
  previousLabels=signature;storedLabels=placed;return placed;
 }
+// A link as the scale draws it. Its head ends just outside the target's shape, clear of a tier ring, and grows as the discs do;
+// the line leaves the source at its shape and ends inside the head, so the tip stays sharp, and a dash ends where the head begins.
+const HEAD=11.5,HEAD_HELD=.52,HEAD_LENGTH=.78; // size of a head at a scale of 1, and of that what lies between its tip and the line's end, and its back
+function linkLine(points,a,b,dash,scale){
+ const grown=discGrowth(scale),head=HEAD*grown,gap=Math.max(2,Math.min(18,1.3/scale)+.8/scale)+HEAD_HELD*head;
+ const from=(n,p)=>Math.hypot(p[0]-n.x,p[1]-n.y),edge=(n,p,size,more)=>{ // the place at the shape of a node, towards a point
+  const d=from(n,p)||1,x=(p[0]-n.x)/d,y=(p[1]-n.y)/d,r=Math.min(size*NetLayout.radiusAlong({r:nodeR(n.id),shape:shapeOf(n.id)},x,y)+more,.9*d);
+  return [Math.round((n.x+x*r)*10)/10,Math.round((n.y+y*r)*10)/10];
+ };
+ let i=0,j=points.length-1;
+ while(i<points.length-1&&from(a,points[i])<=nodeR(a.id))i++;
+ while(j>0&&from(b,points[j])<=grown*nodeR(b.id)+gap)j--;
+ const line=[edge(a,points[i],1,0),...points.slice(i,j+1),edge(b,points[j],grown,gap)];
+ let offset=0;
+ if(dash){
+  const [drawn,left]=dash.split(' ').map(Number),length=line.reduce((sum,p,k)=>k?sum+Math.hypot(p[0]-line[k-1][0],p[1]-line[k-1][1]):0,0);
+  offset=(drawn-length+(HEAD_LENGTH-HEAD_HELD)*head)%(drawn+left);
+ }
+ return {d:'M'+line.map(p=>p[0]+' '+p[1]).join('L'),offset};
+}
+function setLine(el,points,a,b){
+ const {d,offset}=linkLine(points,a,b,kind[el.dataset.rel].d,physicalScale());
+ el.setAttribute('d',d);el.setAttribute('stroke-dashoffset',offset.toFixed(1));
+}
 function marker(t){return directional(t)?' marker-end="url(#tip-'+t+')"':''}
 function nodeShape(n,r,shape){
  const spec=Object.values(resourceTypes).find(v=>v.shape===shape);
@@ -2536,7 +2618,7 @@ function nodeShape(n,r,shape){
 }
 function shapeOf(id){return resourceById[id]?resourceTypes[resourceById[id].kind].shape:papers[id]?'circle':groups.has(id)?'diamond':methodGroups.has(id)?'methodGroupBox':'hexagon'}
 function diagramNodes(){ // without the sizes that follow the scale (syncNodeZoom)
- return scene.nodes.map(n=>{
+ return [...scene.nodes].sort((a,b)=>nodeR(b.id)-nodeR(a.id)).map(n=>{ // a large disc never covers a small one
   const id=n.id,g=groups.get(id),m=methodGroups.get(id),p=papers[id],t=topics.get(id),focus=id===S.sel,lab=scene.labelMap.get(id),r=nodeR(id),stat=p&&statusInfo[paperStatus(id)];
   const count=g?groupPaperCount(g):0;
   const title=resourceById[id]?[resourceById[id].resource,stat.single,resourceById[id].description].filter(Boolean).join(' · '):p?[D.paperLabels[id].title,tierStatus['tier'+D.paperTiers[id]]?.text,p.cite,p.title,D.paperLabels[id].keywords.join(' · '),paperTags(id).join(' · ')].filter(Boolean).join(' · '):g?g.name+' · '+count+' '+(count===1?'Arbeit':'Arbeiten'):m?'Methodengruppe · '+m.name:[topicLabel(t.type),t.name,questionText(t)].filter(Boolean).join(' · ');
@@ -2546,7 +2628,7 @@ function diagramNodes(){ // without the sizes that follow the scale (syncNodeZoo
   const categoryKey=t?'topic':p?paperStatus(id):'';
   const tier=p&&!resourceById[id]?D.paperTiers[id]:null;
   const ring=tierStatus['tier'+tier]?.index; // the first two tiers keep a ring under the year colours
-  const yearTierRing=S.paperColorMode==='year'&&ring<2?
+  const yearTierRing=S.tierRings&&S.paperColorMode==='year'&&ring<2?
    '<circle class="yearTierRing'+(ring===1?' dashed':'')+'" aria-hidden="true" pointer-events="none" data-tier="'+esc(tier)+'" cx="'+n.x+'" cy="'+n.y+'" fill="none" stroke="'+tierStatus['tier'+tier].stroke+'" stroke-width="1.55" vector-effect="non-scaling-stroke"/>':'';
   const categoryMark=nodeCategoryMark(categoryKey,n.x,n.y,r,lacksPdf(id)&&stat.ink);
   const selectionRing=focus?'<circle cx="'+n.x+'" cy="'+n.y+'" class="selectionRing" fill="none" stroke="var(--graph-selection)" stroke-width="1.65" vector-effect="non-scaling-stroke"/>':'';
@@ -2556,18 +2638,20 @@ function diagramNodes(){ // without the sizes that follow the scale (syncNodeZoo
    '<circle class="nodeHit" fill="transparent" cx="'+n.x+'" cy="'+n.y+'"/>'+nodeShape(n,r,shapeOf(id))+' fill="'+fill+'"'+paleDisc(id,fill)+' stroke="'+stroke+'"/>'+categoryMark+'</g>';
  }).join('');
 }
-// What follows the scale at a node: its hit area, its rings, and its category mark, which shows from a radius of 6 px on.
+// What follows the scale at a node: its shape, its hit area, its rings, and its category mark, which shows from a radius of 6 px on.
 function syncNodeZoom(){
  const scale=physicalScale();
  for(const [id,el] of nodeEls){
-  const r=nodeR(id),part=name=>el.querySelector('.'+name),ring=part('yearTierRing'),mark=part('nodeCategoryMark');
-  part('nodeHit').setAttribute('r',Math.max(r+3,5.1/scale));
+  const r=drawnR(id,scale),part=name=>el.querySelector('.'+name),ring=part('yearTierRing'),mark=part('nodeCategoryMark'),hit=part('nodeHit');
+  const x=hit.getAttribute('cx'),y=hit.getAttribute('cy'),grown='translate('+x+' '+y+') scale('+r/nodeR(id)+') translate('+-x+' '+-y+')';
+  for(const shape of [part('nshape'),mark])shape?.setAttribute('transform',grown);
+  hit.setAttribute('r',Math.max(r+3,5.1/scale));
   part('selectionRing')?.setAttribute('r',r+Math.max(4,2.8/scale));
   if(mark)mark.style.display=r*scale>=6?'':'none';
   if(!ring)continue;
-  const ringR=r+Math.min(18,1.8/scale),turn=2*Math.PI*ringR*scale,dash=turn/Math.max(6,Math.round(turn/4.6)); // whole dashes, at least six, in screen pixels
-  ring.setAttribute('r',ringR);
-  if(ring.classList.contains('dashed'))ring.setAttribute('stroke-dasharray',.6*dash+' '+.4*dash);
+  const ringR=r+Math.min(18,1.3/scale),turn=2*Math.PI*ringR*scale,dash=turn/Math.max(6,Math.round(turn/4.6)),far=scale<.4; // whole dashes, at least six, in screen pixels; far out a thin whole ring
+  ring.setAttribute('r',ringR);ring.setAttribute('stroke-width',far?1.1:1.55);
+  if(ring.classList.contains('dashed'))ring.setAttribute('stroke-dasharray',far?'none':.6*dash+' '+.4*dash);
  }
 }
 let pathEls=new Map(),nodeEls=new Map(),wireCache=new Map(),lastGeometry='';
@@ -2610,9 +2694,10 @@ function drawWires(){
 // A picture of edges, each in its look [opacity, units, px] (edgeRest); an edge the Prüfstand filter does not match is dimmed in
 // every picture, also under a legend preview (class checkDim).
 function drawEdges(holder,wires,look){
+ const scale=physicalScale(),at=new Map(scene.nodes.map(n=>[n.id,n]));
  holder.innerHTML=edgeGround+wires.map(({e,route})=>{
-  const [opacity,units,px]=look(e.t),fits=edgeChecks(e);
-  return '<path class="netedge'+(fits?'':' checkDim')+'" data-id="'+esc(e.id)+'" data-from="'+esc(e.a)+'" data-to="'+esc(e.b)+'" data-rel="'+e.t+'" d="'+route.d+'" fill="none" stroke="'+kind[e.t].c+'"'+(kind[e.t].d?' stroke-dasharray="'+kind[e.t].d+'"':'')+marker(e.t)+
+  const [opacity,units,px]=look(e.t),fits=edgeChecks(e),{d,offset}=linkLine(route.points,at.get(e.a),at.get(e.b),kind[e.t].d,scale);
+  return '<path class="netedge'+(fits?'':' checkDim')+'" data-id="'+esc(e.id)+'" data-from="'+esc(e.a)+'" data-to="'+esc(e.b)+'" data-rel="'+e.t+'" d="'+d+'" fill="none" stroke="'+kind[e.t].c+'"'+(kind[e.t].d?' stroke-dasharray="'+kind[e.t].d+'" stroke-dashoffset="'+offset.toFixed(1)+'"':'')+marker(e.t)+
    ' style="opacity:'+(fits?opacity:.04)+';--edge-units:'+units+';--edge-px:'+px+'"/>';
  }).join('');
 }
@@ -2624,11 +2709,17 @@ function keepEdges(holder,look,...state){ // the picture of every edge, drawn an
 const EDGE_REST=.8; // resting edges a fifth quieter than their base; a selection's emphasis and dimming keep their values
 // The many edges of the whole network rest quietly while the map is drawn small and gain strength with its scale, up to `near` at a
 // scale of 1, so the fitted view of a small network shows them clearly. An edge is `units` of the map wide and never thinner than `px` on the screen. The zoom reaches both through two
-// properties of the edges (`--edge-near`, `--map-px`: map units per pixel), so a camera change touches no edge by itself.
+// properties of the edges (`--edge-near`, `--map-px`: map units per pixel); only the ends follow the drawn shapes edge by edge (linkLine).
 const edgeRest=(far,near)=>'calc('+far.toFixed(3)+' + '+(near-far).toFixed(3)+'*var(--edge-near,0))';
 function syncEdgeZoom(){
  const scale=physicalScale();
  for(const {style} of [$('#paths'),$('#quietPaths'),$('#litPaths')]){style.setProperty('--edge-near',Math.min(1,scale).toFixed(2));style.setProperty('--map-px',(1/scale).toFixed(3))}
+ const head=HEAD*discGrowth(scale),at=new Map(scene.nodes.map(n=>[n.id,n]));
+ for(const mark of $('#defs').children){mark.setAttribute('markerWidth',head);mark.setAttribute('markerHeight',head)}
+ for(const el of mapLayer.querySelectorAll('.netedge')){
+  const {id,from,to}=el.dataset,route=wireCache.get(id);
+  if(route&&at.has(from)&&at.has(to))setLine(el,route.points,at.get(from),at.get(to));
+ }
 }
 const edgeBase=t=>t==='task'?.75:t==='belongs'?.41:t==='cites'?.24:t==='extends'||t==='compares'?.32:.5;
 const edgeSize=t=>t==='belongs'||t==='cites'?[1.3,.5]:[2,.6];
@@ -2688,7 +2779,7 @@ const legendNodeKinds=['topic','methodGroup','approach',...periodKeys,...tierKey
 const legendNodeText={topic:'Leitfragen',methodGroup:'Methodengruppen',approach:'Bausteine',...Object.fromEntries(activePeriods.map(p=>[p.key,p.label])),...Object.fromEntries(tierKeys.map(k=>[k,tierStatus[k].text])),...Object.fromEntries(Object.entries(resourceTypes).map(([k,r])=>[k,r.plural]))};
 const legendNodeDescription={methodGroup:'Bündelt methodisch verwandte Bausteine einer Leitfrage.',topic:'Methodische Frage, die mehrere mögliche Lösungen zusammenfasst.',approach:'Methodisches Prinzip oder konkrete Umsetzung, die in der Literatur behandelt wird.',
  ...Object.fromEntries(activePeriods.map(p=>[p.key,'Publikationen mit Erscheinungsjahr '+p.label+'.'])),
- ...Object.fromEntries(tierKeys.map(k=>[k,(tierStatus[k].code?'Literaturstufe ':'')+tierStatus[k].text+'.'])),
+ ...Object.fromEntries(tierKeys.map(k=>[k,(tierStatus[k].code?'Stufe ':'')+tierStatus[k].text+'.'])),
  ...Object.fromEntries(Object.entries(resourceTypes).map(([k,r])=>[k,r.hint]))};
 
 const legendRelations=Object.fromEntries(Object.entries(kind).map(([type,style])=>[type,style.description||style.v]));
@@ -2701,7 +2792,7 @@ for(const p of D.papers){
 const legendFamilies=[
  {id:'method',label:'Methodik',node:['topic','methodGroup','approach'],rel:groups.size?['task','belongs']:[]},
  {id:'literature',label:'Literatur',paperMode:'year',node:periodKeys,rel:['extends','compares','cites']},
- {id:'literatureTier',label:'Literaturstufe',paperMode:'tier',node:tierKeys,rel:[]},
+ {id:'literatureTier',label:'Stufe',paperMode:'tier',node:tierKeys,rel:[]},
  {id:'resource',label:'Ressourcen',node:activeResourceKinds,rel:activeResourceKinds.length?['resourceDoc','resourceLink']:[]}
 ];
 const legendShortNames={topic:'Leitfragen',methodGroup:'Methodengruppen',approach:'Bausteine'};
@@ -2721,7 +2812,7 @@ function legendSymbol(dimension,key){
 function legendHelpContent(dimension){
  const [first,second]=tierDefinitions,named=t=>esc(t.code+' · '+t.label);
  const tierRings=first?named(first)+' hat einen durchgezogenen violetten Rand'+(second?', '+named(second)+' einen gestrichelten korallfarbenen Rand':'')+'. ':'';
- const tierHelp=first?'«Literaturstufe» färbt die Kreise nach der Einordnung der Arbeit. Beim Hineinzoomen steht das Kürzel im Kreis: '+tierDefinitions.map(t=>esc(t.code)).join(', ')+'. In der Architektur steht dieses Kürzel auch bei der Jahresfärbung im Kreis. Ein Klick auf die Zeilenbezeichnung wechselt die Einfärbung, ein Klick auf einen Eintrag der inaktiven Zeile zeigt direkt diese Auswahl. ':'';
+ const tierHelp=first?'«Stufe» färbt die Kreise nach der Einordnung der Arbeit. Beim Hineinzoomen steht das Kürzel im Kreis: '+tierDefinitions.map(t=>esc(t.code)).join(', ')+'. In der Architektur steht dieses Kürzel auch bei der Jahresfärbung im Kreis. Ein Klick auf die Zeilenbezeichnung wechselt die Einfärbung, ein Klick auf einen Eintrag der inaktiven Zeile zeigt direkt diese Auswahl. ':'';
  if(dimension==='node')return '<p><b>Leitfragen</b> sind gelbe Sechsecke. Beim Hineinzoomen erscheint darin ein Fragezeichen. <b>Methodengruppen</b> bündeln mögliche Lösungswege. <b>Bausteine</b> beschreiben einzelne Verfahren oder Entwurfsentscheidungen. Software trägt ein türkisfarbenes Achteck mit Codeklammern. Die Farben der Themenflächen, der Themenfilter und der kleinen Kartenübersicht bezeichnen dieselben Themen.</p>'+
   '<p><b>Arbeiten</b> erscheinen als Kreise. «Jahr» verwendet Grüntöne. Je dunkler die grüne Füllung, desto neuer die Publikation. '+tierRings+tierHelp+'Ein bereits online erschienener Artikel kann ein späteres Heftjahr haben. Der goldene Ring markiert die Auswahl. Benchmarks, Datensätze, Software und Industrielösungen haben eigene Symbole.</p>';
  const glossary=legendFamilies.flatMap(f=>f.rel).filter(k=>kind[k]).map(k=>'<div><dt>'+familyMark(k)+'</dt><dd>'+esc(kind[k].description||legendRelations[k])+'</dd></div>').join('');
@@ -2907,8 +2998,9 @@ function legendMarkup(dimension){
  const help=isNode?'Knoten und Farben lesen':'Verbindungen lesen';
  const commands='<span class="legendActions"><button type="button" data-legend-all="'+dimension+'" aria-label="Alle '+title+'typen einblenden">Alle</button><button type="button" data-legend-none="'+dimension+'" aria-label="Alle '+title+'typen ausblenden">Keine</button></span>';
  const rings=tierDefinitions.slice(0,2).map(t=>'<span title="'+esc(t.label)+'"><i class="tierRing'+t.index+'"></i>'+esc(t.code)+'</span>').join('');
- const note=(name,cls,content)=>'<div class="legendNote '+cls+'"><strong>'+name+'</strong><div>'+content+'</div></div>';
- const notes=(rings&&activePeriods.length?note('Jahresrand','yearTierNote',rings):'')+(D.papers.some(p=>lacksPdf(p.id))?note('Ohne PDF','noPdfNote','<span><i></i>blasse Füllung</span>'):'');
+ const note=(name,cls,content)=>'<div class="legendNote '+cls+'">'+(name.startsWith('<')?name:'<strong>'+name+'</strong>')+'<div>'+content+'</div></div>';
+ const ringSwitch='<button type="button" class="legendFamilyToggle" data-tier-rings aria-pressed="true" title="Den Rand der ersten beiden Stufen unter den Jahresfarben zeigen oder ausblenden"><i aria-hidden="true"></i>Stufenrand</button>';
+ const notes=(rings&&activePeriods.length?note(ringSwitch,'yearTierNote',rings):'')+(D.papers.some(p=>lacksPdf(p.id))?note('Ohne PDF','noPdfNote','<span><i></i>blasse Füllung</span>'):'');
  return '<div class="legendHead"><strong>'+title+'</strong>'+commands+'<span class="legendActiveCount" data-legend-count aria-label="Aktive Typen"></span>'+(isNode||!ARCH?'':'<span id="archEdgeCount" aria-live="polite"></span>')+'</div>'+rows+(isNode?notes+checkMarkup()+(ARCH?architectureRoleMarkup():''):'')+
   '<button class="legendHelpButton" type="button" data-legend-help="'+dimension+'" id="'+dimension+'LegendHelp" aria-expanded="false" aria-controls="'+dimension+'LegendGuide">'+help+'</button>';
 }
@@ -2951,7 +3043,8 @@ function legendOnly(){
    }
   }
   for(const button of element.querySelectorAll('[data-check]'))button.setAttribute('aria-pressed',String(S.check===button.dataset.check));
-  for(const button of element.querySelectorAll('.legendFamilyToggle')){
+  element.querySelector('[data-tier-rings]')?.setAttribute('aria-pressed',String(S.tierRings));
+  for(const button of element.querySelectorAll('[data-legend-group]')){
    const family=legendFamilies.find(f=>f.id===button.dataset.legendGroup);
    const types=family[dimension].filter(k=>keys.includes(k)),shown=types.filter(k=>active.has(k)).length;
    const state=shown===0?'false':shown===types.length?'true':'mixed';
@@ -3003,6 +3096,7 @@ function changeLegend(event){
  if(btn.hasAttribute('data-legend-help')){
   setLegendHelp(dimension,btn.getAttribute('aria-expanded')!=='true');return;
  }
+ if(btn.hasAttribute('data-tier-rings')){S.tierRings=!S.tierRings;legendOnly();if(legendScope(true).arch)renderArchitecture();else paintNetwork();return}
  if(btn.dataset.check){S.check=btn.dataset.check;legendOnly();highlight();updateDetail();return}
  const role=btn.dataset.archRole;
  const targetFamily=legendFamilies.find(f=>f.id===btn.dataset.legendGroup);
@@ -3376,7 +3470,7 @@ function search(){
   const label=D.paperLabels[p.id];
   add([label.title,p.title],[p.cite,p.year,...p.authors],[...label.keywords,...label.specificTerms,p.method,p.shortMethod,p.contribution,...paperTags(p.id)],['paper',p.id,label.title,[p.cite,...label.keywords].join(' · ')]);
  }
- for(const t of topics.values())add([t.name],[],[t.task,...t.aliases],['topic',t.id,t.name,topicLabel(t.type)]);
+ for(const t of topics.values())add([t.name],[],[t.task,...t.aliases,answers.get(t.id)?.text],['topic',t.id,t.name,topicLabel(t.type)]);
  for(const g of [...groups.values()].sort((a,b)=>b.allPapers.size-a.allPapers.size))add([g.name],[],[...g.tasks,...[...g.ids].map(id=>ideas[id].question)],['approach',g.id,g.name,g.allPapers.size+' '+(g.allPapers.size===1?'Arbeit':'Arbeiten')+(g.tasks.size?' · '+[...g.tasks].join(', '):'')]);
  for(const i of D.ideas)add([i.name],[papers[i.paperId].cite],[],['idea',i.id,i.name,'Umsetzung · '+papers[i.paperId].cite]);
  const opts=ranks.flat();
@@ -3579,8 +3673,8 @@ function followDrag(id){
  const at=coordinates.get(id),places=new Map(scene.nodes.map(n=>[n.id,n])),drawn=places.get(id),q=CSS.escape(id);
  places.set(id,at);nodeEls.get(id).setAttribute('transform','translate('+(at.x-drawn.x)+' '+(at.y-drawn.y)+')');
  for(const el of $('#litPaths').querySelectorAll('.netedge')){
-  const {from,to}=el.dataset,[a,b]=[from,to].map(k=>[places.get(k).x,places.get(k).y]);
-  el.setAttribute('d',bakedRoute({points:r2Trim([a,b],nodeR(from)+1,nodeR(to)+2)},false).d);
+  const [a,b]=[el.dataset.from,el.dataset.to].map(k=>({id:k,x:places.get(k).x,y:places.get(k).y}));
+  setLine(el,[[a.x,a.y],[b.x,b.y]],a,b);
  }
  for(const el of $('#quietPaths').querySelectorAll('[data-from="'+q+'"],[data-to="'+q+'"]'))el.style.display='none';
 }
@@ -4563,7 +4657,7 @@ function drawEdgePapers(svg,anchor,ids,edges){
  const marks=nodes.map(n=>{
   const label=D.paperLabels[n.id].title,code=n.tier?.code||'';
   const palette=statusInfo[paperStatus(n.id)];
-  const yearTier=S.paperColorMode==='year'&&n.tier?.index<2; // the first two tiers keep their ring under the year colours
+  const yearTier=S.tierRings&&S.paperColorMode==='year'&&n.tier?.index<2; // the first two tiers keep their ring under the year colours
   const line0=n.midY-(n.lines.length-1)*7-2;
   const hitY=n.midY-n.h/2;
   return '<g class="archPublication" role="button" tabindex="0" data-basis="'+n.basis+'" data-arch-paper="'+esc(n.id)+'" data-tier="'+esc(code)+'" data-radius="'+n.radius+'" aria-pressed="'+(openPublication===n.id)+'" aria-label="'+esc(label+' · '+n.year+' · '+code+(n.basis?' · Umsetzungsvorlage':''))+'"><title>'+esc(originalWorks[n.id].title+(n.basis?' · Umsetzungsvorlage: '+shownCore.get(n.id).join(' '):''))+'</title><rect class="hitArea" x="'+(n.left-1)+'" y="'+hitY+'" width="'+(n.w+2)+'" height="'+n.h+'"/>'+(n.basis?'<circle class="basisRing" cx="'+n.x+'" cy="'+n.y+'" r="11.5"/>':'')+'<circle class="paperDot" '+(['var(--graph-tier-0-fill)','var(--graph-year-4-fill)','var(--graph-year-5-fill)'].includes(palette.fill)?'data-light-glyph ':'')+'cx="'+n.x+'" cy="'+n.y+'" r="9" fill="'+palette.fill+'"'+paleDisc(n.id,palette.fill)+' stroke="'+(yearTier?n.tier.stroke:palette.stroke)+'"'+(yearTier&&n.tier.index===1?' stroke-dasharray="3 2"':'')+'/><text class="edgeTier"'+(n.tier&&lacksPdf(n.id)?' style="fill:'+n.tier.ink+'"':'')+' x="'+n.x+'" y="'+(n.y+3)+'">'+esc(code)+'</text><text class="edgePaperName" style="text-anchor:'+n.align+'">'+n.lines.map((s,j)=>'<tspan x="'+n.textX+'" y="'+(line0+j*14)+'">'+esc(s)+'</tspan>').join('')+'<tspan class="edgePaperYear" x="'+n.textX+'" y="'+(line0+(n.lines.length-1)*14+12)+'">'+esc(n.year)+'</tspan></text></g>';

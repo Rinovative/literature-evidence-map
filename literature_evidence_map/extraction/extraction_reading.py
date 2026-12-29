@@ -48,7 +48,7 @@ WORK_LIST, BRIEF, TARGETS = "works.md", "brief.md", "targets.md"
 _PAGES = "pages"  # the page-text folder of the cache folder, as `sources_identify` keeps it
 _HELD = "another writer of the project runs"
 _LANGUAGES: Mapping[schema.Language, str] = {"de": "German", "en": "English"}
-_FILED = ("tier", "cluster", "area", "method", "contribution", "also_clusters", "method_tags")  # what the lists offer
+_FILED = ("tier", "cluster", "area", "method", "method_short", "contribution", "also_clusters", "method_tags")  # the reader's fields
 _QUOTE = "verbatim passage of the body, 20 letters or more"
 # an address on a site that holds code, weights or data, read on over a line end after `/`, `-` or `_`
 _LINK = re.compile(
@@ -65,18 +65,22 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 ## Per work
 - `classification`: every field not filed yet, with values of the lists below only. The tier is the work's role for this project, not its quality;
   `core` follows the tier and is given with it; without tiers it is true for a work at the heart of the topic. Leave out a field whose list is not
-  below, and `method` when no listed one fits.
+  below, and `method` when no listed one fits. `method_short` is the term of `display.title` by itself.
 - What is filed stays: your file leaves out everything that the lines `Filed:` at the top of `<key>.txt` name (values, texts, claim slots, matrix
   columns, implementations, relations). Add only what the paper gives beyond it: a missing slot or cell, another approach, a further relation. Where
   you would decide otherwise, say so in your answer.
-- `display`: `description`, one sentence on what the work does and why it matters for this project, and 2 to 5 `keywords`, first the
-  two that say most about the work: the map names them below its title.
+- `display`: `title`, the name of the work on the map, for every work a term, ` · ` and what the work is, in the paper's own words and language,
+  never translated. The term is the abbreviation the authors give their own model, method, software or data, then its words («FNO · Fourier Neural
+  Operator»). Without one of their own it is the method the work is built on, by its usual abbreviation or name, then up to about six words of the
+  title without that term («FEM · Crack growth in welded joints»; «Review · …» for a review). Where `targets.md` shows works on
+  the same method, take the term in their spelling. `description`, one sentence on what the work does and why it matters for this project, and 2 to
+  5 `keywords`, first the two that say most about the work: the map names them below its title.
 - `claims`: `result` where the project uses it, any other slot only when the paper states it.
 - `add_implementations`: one, or two for two separate approaches, each with 1 to 3 `assignments` of a building block to the guiding question it
   serves.
 - `matrix`: only cells the paper supports, each with its quote and a code of the column's own matrix; join several codes of a cell with `+`.
-- `add_relations`: only to works of `targets.md` in this folder, which lists the key and title of every work of the project; read it when a paper
-  builds on, compares itself with or cites work that could be one of them.
+- `add_relations`: only to works of `targets.md` in this folder, which lists the key, the term and the title of every work of the project; read it
+  when a paper builds on, compares itself with or cites work that could be one of them.
 - `links`: the code (`code`), weights (`weights`) or data (`access`, with `kind: data`) the authors publish for this work, not the software of others
   they use. The line `Links:` at the top of `<key>.txt` names the addresses of such sites in the text; look at the passage before you take one.
 - Leave out a section the example below does not show. Never write a status or an id of your own.
@@ -161,6 +165,11 @@ def _clusters(taxonomy: store.Taxonomy) -> dict[str, str]:
     return {section.key: section.text for section in sorting.sections(taxonomy) if section.key not in parents}
 
 
+def _code(code: str) -> str:
+    """Return a code as an update file has to write it: in quotes where YAML would read a plain `NO` as false."""
+    return yaml.safe_dump(code, allow_unicode=True).removesuffix("\n").removesuffix("\n...")
+
+
 def _method(entry: schema.MethodEntry) -> str:
     """Return the row of a method with its family, where the project names one."""
     return f"`{entry.name}`{f' (family {entry.family})' if entry.family else ''}: {entry.description}"
@@ -176,7 +185,7 @@ def _lists(project: store.Project) -> list[str]:
     lines += _section("Areas (`area`)", (f"`{entry.name}`: {entry.description}" for entry in _current(taxonomy.areas)))
     lines += _section("Methods (`method`)", map(_method, _current(taxonomy.methods)))
     lines += _section(
-        "Method families (`method_tags`, those beyond the family of the method)", (f"`{e.code}`: {e.label}" for e in taxonomy.method_families)
+        "Method families (`method_tags`, those beyond the family of the method)", (f"`{_code(e.code)}`: {e.label}" for e in taxonomy.method_families)
     )
     lines += _section("Keywords by group (`keywords`)", (f"{group.group}: {', '.join(group.terms)}" for group in taxonomy.keywords))
     lines += _section("Claim slots (`claims`)", [", ".join(settings.claims)] if settings.claims else [])
@@ -187,10 +196,10 @@ def _lists(project: store.Project) -> list[str]:
     )
     lines += _section("Method groups (which blocks serve which question)", groups)
     lines += _section("Building blocks (`block`)", (f"`{block.id}` {block.name}: {block.description}" for block in taxonomy.building_blocks))
-    lines += _section("Aspects (`aspects`, `transfer_aspects`)", (f"`{aspect.code}`: {aspect.label}" for aspect in taxonomy.aspects))
+    lines += _section("Aspects (`aspects` of an implementation)", (f"`{_code(aspect.code)}`: {aspect.label}" for aspect in taxonomy.aspects))
     for matrix in settings.matrices:
         lines += _section(f"Matrix columns ({matrix.label})", (f"`{column.key}`: {column.label}" for column in matrix.columns))
-        lines += _section(f"Matrix codes ({matrix.label})", (f"`{code.code}`: {code.meaning}" for code in matrix.codes))
+        lines += _section(f"Matrix codes ({matrix.label})", (f"`{_code(code.code)}`: {code.meaning}" for code in matrix.codes))
     return lines
 
 
@@ -209,9 +218,9 @@ def example(project: store.Project) -> dict[str, Any]:
     supporting = [{"quote": "a further verbatim passage for a part the first quote leaves open", "page": 1, "place": "Abstract"}]
     entry: dict[str, Any] = {
         "key": "<key>",  # no real key, which a copied example would overwrite
-        "classification": {"contribution": "procedure", "core": tier is None or tier.core}
+        "classification": {"contribution": "procedure", "core": tier is None or tier.core, "method_short": "FNO"}
         | {name: value for name, value in choices.items() if value},
-        "display": {"description": "One sentence."} | ({"keywords": keywords} if keywords else {}),
+        "display": {"title": "FNO · Fourier Neural Operator", "description": "One sentence."} | ({"keywords": keywords} if keywords else {}),
     }
     if settings.claims:
         first, *others = settings.claims
@@ -267,6 +276,7 @@ def _filed(work: schema.Work, *, tiers: bool) -> str:
     if work.classification.tier or (work.classification.core and not tiers):  # `core` follows the tier and is open as long as that is
         named.append(f"core {str(work.classification.core).lower()}")
     named += [f"links.{name}" for name in ("code", "weights", "access") if getattr(work.links, name)]
+    named += ["display.title"] if work.display.title != work.metadata.title else []  # a name of its own
     named += [f"display.{name}" for name in ("description", "keywords") if getattr(work.display, name)]
     named += [f"claims.{slot}" for slot, claim in work.claims if claim is not None]
     named += [f"matrix.{column}" for column, code in work.matrix.cells.items() if code is not None]
@@ -358,7 +368,8 @@ def write_texts(folder: Path, cache: Path, keys: Sequence[str] = ()) -> Reading:
         rows = [(work.key, work.metadata.title, len(texts[work.key])) for work in written]
         files[WORK_LIST] = "\n".join([*identify.table("Works to read", ["Key", "Title", "Pages"], rows), ""]).lstrip("\n")
         files[BRIEF] = render_brief(project)
-        targets = [f"- `{key}`: {work.metadata.title}" for key, work in project.works.items()]
+        named = {key: (work.classification.method_short, work.metadata.title) for key, work in project.works.items()}
+        targets = [f"- `{key}`: {' · '.join(part for part in names if part)}" for key, names in named.items()]
         files[TARGETS] = "\n".join(["# Works a relation may name (`target`)", "", *targets, ""])
         if target.exists():
             shutil.rmtree(target)

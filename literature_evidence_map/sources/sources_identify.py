@@ -4,8 +4,10 @@ Responsibilities:
   - Identify a PDF by its own DOI (`identify_by_pdf_doi`): first the one DOI its first pages stamp with a label in a
     header or footer line before the document's references, counted only when the found work's title stands in the
     title block of the first page with text; else the DOIs, labelled or not, of those pages before the references and of
-    the PDF's own metadata (`pdf_metadata`), of which exactly one work's title may count (`title_counts`); OpenAlex
-    answers a DOI, Crossref where OpenAlex does not know it
+    the PDF's own metadata (`pdf_metadata`), of which exactly one work's title may count (`title_counts`), else the DOI of
+    the arXiv stamp (`arxiv_doi`) by the same title rule; OpenAlex answers a DOI, Crossref where OpenAlex does not know it
+  - Read the arXiv stamp's id and version (`arxiv_stamp`), from which a filed PDF without download address takes its
+    source (`sources_import.pdf_source`)
   - Decide whether a work's title counts for a PDF (`title_counts`, of the work's `title_key` and the PDF's
     `title_words`): the one title rule of these further DOIs and of the import's title route
   - Give the metadata a first identification by a found work sets on an empty record (`identified_metadata`): the
@@ -33,9 +35,14 @@ Design principles:
     letters belong to their word (`Li-Ion` holds no `Li`), but the mark of the first affiliation may stand on the surname,
     as the text of many publishers' PDFs prints it (`Bar-Sinaia,1` for `Bar-Sinai`); a work without title or author, or with a surname of fewer
     than `SURNAME_LETTERS` letters, never counts
-  - A further DOI (not the stamp) counts only when exactly one work's title does: two DOIs of one work are one, several
-    works are conflicting evidence, which raises, more than `_MAX_DOIS` DOIs give none, and a DOI ambiguous at a line end
-    is read as the stamp's is. The metadata is read only where the stamp gives no work; what cannot be read of it is none
+  - A further DOI (not the stamped one) counts only when exactly one work's title does: two DOIs of one work are one,
+    several works are conflicting evidence, which raises, more than `_MAX_DOIS` DOIs give none, and a DOI ambiguous at a
+    line end is read as the stamped one is. The metadata is read only where the stamp gives no work; what cannot be read
+    of it is none
+  - arXiv prints no DOI on its PDFs, but its stamp `arXiv:<id>` with an optional version, the new or the old form of the
+    id: opening a line of the first page with text before the references it gives the DOI `10.48550/arxiv.<id>`, tried
+    last, so it never stands against a DOI the PDF prints. A number within a line or in a reference list is another
+    paper's, and two different stamps give none
   - The title block of the first page with text ends at its first line opening with an abstract or section heading, or
     earlier at its first heading-like line; a page without such an opening has none. The title text is the title block,
     else the first `_HEAD_LETTERS` letters of that page before the references and its first heading-like line, so it
@@ -101,6 +108,8 @@ _BREAK = r"[^\S\r\n]*(?:\r\n|\r|\n)[^\S\r\n]*"  # a line end with the spaces aro
 _WRAP = rf"(?:(?<=[./_-]){_BREAK}(?=[\w.;()/:+#<>\[\]-])\S+)*"
 _DOI_RUN = rf"10\.\d{{4,9}}/\S+{_WRAP}"
 _DOI_ANY = re.compile(rf"(?<![\w.]){_DOI_RUN}")  # a DOI with or without a label, anywhere (`_further_groups`)
+# the stamp of arXiv opening a line: its id in the new or the old form, then its version or nothing (`arxiv_stamp`)
+_ARXIV_STAMP = re.compile(r"^[^\S\n]*arXiv:(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?(?![\w/])", re.MULTILINE)
 _MARKUP = re.compile(r"[<>\"']")  # what delimits the tags and attribute values of an XMP packet
 _XMP = re.compile(rb"<x:xmpmeta.*?</x:xmpmeta>", re.DOTALL)  # an uncompressed XMP packet in a PDF's bytes
 # a reference heading at a line's start, optionally numbered, any case: no text from the document's first one on is its own
@@ -234,6 +243,21 @@ def title_text(texts: Sequence[str]) -> str:
     rows = page.split("\n")
     starts = itertools.accumulate((len(row) + 1 for row in rows), initial=0)  # each line's offset in the joined text
     return page[: min(end, next((start for start, row in zip(starts, rows, strict=False) if _loose(row)), end))]
+
+
+def arxiv_stamp(texts: Sequence[str]) -> tuple[str, str] | None:
+    """Return the id and the version (`v2`, "" without one) of the arXiv stamp of the first page with text before the references.
+
+    None without a stamp or with stamps of two different ids.
+    """
+    found = dict(_ARXIV_STAMP.findall(_first_page(texts)))  # the version by id
+    return found.popitem() if len(found) == 1 else None
+
+
+def arxiv_doi(texts: Sequence[str]) -> str | None:
+    """Return the DOI of the arXiv stamp (`arxiv_stamp`), None without one."""
+    stamp = arxiv_stamp(texts)
+    return schema.normalize_doi(schema.ARXIV_DOI.format(stamp[0])) if stamp else None
 
 
 def letters(text: str, *, title: bool = False) -> str:
@@ -372,10 +396,10 @@ def identify_by_pdf_doi(
     The stamped DOI (`_pdf_doi`) counts only when its work's title reaches `PDF_TITLE_SIMILARITY` in the title block of
     the first page with text (`_front_matter`, module Design principles); of a DOI ambiguous at a line end only the one
     reading OpenAlex or Crossref resolves, and only with its title so, else the PDF has none. Where it gives no work, the
-    further DOIs of the pages and of `metadata` (`pdf_metadata`, iterated only then) are tried (`_gathered`), at most
-    `_MAX_DOIS`. The work returned is the answer of its own DOI (`_own_doi`) as the provider gives it. Without any DOI the
-    result is `(None, None, "no DOI in the PDF text")`; a rejected stamped DOI keeps its reason where no further DOI
-    counts, unless they are too many to look up.
+    further DOIs of the pages and of `metadata` (`pdf_metadata`, iterated only then) are tried (`_gathered`), unless they
+    are more than `_MAX_DOIS`, and after them the one of the arXiv stamp (`arxiv_doi`). The work returned is the answer of
+    its own DOI (`_own_doi`) as the provider gives it. Without any DOI the result is `(None, None, "no DOI in the PDF
+    text")`; a rejected stamped DOI keeps its reason where no other DOI counts, unless they are too many to look up.
 
     Raises
     ------
@@ -387,13 +411,15 @@ def identify_by_pdf_doi(
     if found is not None:
         return doi, found, why
     groups = _further_groups(texts, metadata)
-    names = ", ".join(group[0] for group in groups)
-    if len(groups) > _MAX_DOIS:
-        return None, None, f"{len(groups)} DOIs in the PDF text and metadata, more than {_MAX_DOIS}: {names}"
-    if (own := _gathered(client, groups, texts)) is not None:
+    many = len(groups) > _MAX_DOIS
+    preprint = [(stamp,)] if (stamp := arxiv_doi(texts)) else []
+    if (own := (None if many else _gathered(client, groups, texts)) or _gathered(client, preprint, texts)) is not None:
         own_doi, work = own
         return own_doi, *_own_doi(client, work, own_doi)
-    if doi or not groups:  # a rejected stamp, or no DOI at all
+    names = ", ".join(group[0] for group in (groups if many else [*groups, *preprint]))
+    if many:
+        return None, None, f"{len(groups)} DOIs in the PDF text and metadata, more than {_MAX_DOIS}: {names}"
+    if doi or not names:  # a rejected stamp, or no DOI at all
         return doi, None, why
     return None, None, f"no DOI resolves to one work whose title and first author stand at the top of the first page: {names}"
 

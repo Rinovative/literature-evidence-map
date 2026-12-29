@@ -8,8 +8,10 @@ Responsibilities:
     panel with every kind of evidence item under its short label,
     the geometry atlas with the sub-theme of a node and its region and the further places of a node (page key, sub-theme
     key or the theme itself, label, works), none for a node with one place; an item's further
-    passages (`supporting`) and a place that is only the page sent empty; words copied per build; the start colouring
-    the project chose (`ui.paperColors`); the keyword groups with a menu of their own as an ordered list
+    passages (`supporting`) and a place that is only the page sent empty; an item that needs no quote without a status;
+    words copied per build; the start colouring the project chose (`ui.paperColors`); the keyword groups with a menu of their own as an ordered list;
+    the short answers with each work and page once, an item's two quotes on two pages both, and `preprint` on a paper
+    whose PDF is one, neither without cause
 
 Design principles:
   - The fixture is the shared synthetic project (`graph_project`)
@@ -98,6 +100,12 @@ def test_an_item_carries_its_further_passages_and_a_place_that_is_only_the_page_
     assert entry["status"] == "verified"  # a further passage never changes the item's status
 
 
+def test_an_item_that_needs_no_quote_is_sent_without_a_status() -> None:
+    first = shared.KEYS[0]
+    items = _items(_payloads(_work(shared.project(), first, matrix=schema.WorkMatrix(cells={"count": "B", "mass": "?"})))["dataset"])
+    assert [items[f"{first}/matrix.cells.{column}"]["status"] for column in ("count", "mass")] == ["missing", None]
+
+
 def test_the_status_filter_offers_all_and_the_three_statuses_in_the_project_language() -> None:
     check = _payloads(shared.project())["ui"]["check"]
     assert [check[key] for key in ("all", "verified", "unverified", "missing")] == ["alle", "geprüft", "ungeprüft", "fehlt"]
@@ -110,6 +118,28 @@ def test_the_words_of_a_build_are_its_own() -> None:
     expected = copy.deepcopy(first)
     first["status"]["missing"] = first["hint"]["missing"] = "changed"
     assert _payloads(project)["ui"]["check"] == expected
+
+
+def test_answers_name_each_work_and_page_once_and_a_paper_says_when_its_pdf_is_the_preprint() -> None:
+    first, project = shared.KEYS[0], shared.project()
+    plain = _payloads(project)["dataset"]
+    assert ("answers" in plain, "preprint" in plain["papers"][0]) == (False, False)
+    sources = [schema.AnswerSource(work=first, item=item) for item in ("implementations[B1]", "relations[r2]")]
+    settings = project.settings.model_copy(update={"answer": schema.Answer(text="Own", sources=sources)})
+    metadata, idea = project.works[first].metadata, project.works[first].implementations[0]
+    assert metadata.pdf is not None
+    assert idea.transfer is not None
+    pdf = metadata.pdf.model_copy(update={"source": "https://arxiv.org/pdf/2001.00001"})
+    passage = shared.locator("verified").model_copy(update={"page": 5, "quote": "another quote", "status": "needs_review"})
+    transfer = idea.transfer.model_copy(update={"locator": passage})  # how and the relation quote page 2 alike
+    changed = {
+        "metadata": metadata.model_copy(update={"pdf": pdf, "doi": "10.1/x"}),
+        "implementations": [idea.model_copy(update={"transfer": transfer})],
+    }
+    data = _payloads(dataclasses.replace(_work(project, first, **changed), settings=settings))["dataset"]
+    assert data["papers"][0]["preprint"] is True
+    pages = [{"paper": first, "page": 2, "quotes": ["a quote"]}, {"paper": first, "page": 5, "quotes": ["another quote"]}]
+    assert data["answers"] == [{"question": None, "name": None, "text": "Own", "status": "unverified", "sources": pages}]
 
 
 def test_relation_tables_follow_role_and_id() -> None:
@@ -250,6 +280,7 @@ def test_the_atlas_and_paths_are_the_geometry() -> None:
     payloads = graph_payloads.page_payloads(graph, geometry, pdf_base=None, pdf_paths={})
     atlas = payloads["atlas"]
     assert atlas["positions"] == {key: [node.x, node.y] for key, node in geometry.nodes.items()}
+    assert atlas["radii"] == {key: node.radius for key, node in geometry.nodes.items()}
     assert atlas["labels"] == {
         key: {"lines": list(node.lines), "roles": list(node.roles), "box": list(node.box)}
         for key, node in geometry.nodes.items()

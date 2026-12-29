@@ -18,20 +18,24 @@ Responsibilities:
     support (none without such a work); a node of the hierarchy that no work reaches takes the cluster of the node above
     it, so only what hangs on works without a cluster stays Unassigned
   - Leave a node that no work reaches over any chain of edges off the map (`map_graph`); the projection keeps it with
-    its evidence, which `status` and the check report count
+    its evidence, which `status` and the check report count, and the answer to such a question stays
   - Record every other place of a node (`elsewhere`, `Membership`): for a work each further cluster it names, a
     sub-theme with its theme and a root as the theme itself, without its own sub-theme and root; for every other node
     each place (theme and sub-theme, or the theme alone) of the works that link it, through every node it reaches for a
     node of the hierarchy, with their number, the most works first and ties in the taxonomy's order, without the node's
     own place and its own theme as a whole
-  - Give every shown item its evidence status (`outputs_checks.item_status`: verified, unverified or missing) with its
-    primary locators and its further passages (`project_checks.supporting_locators`), every work whether its
-    bibliography was found (`outputs_checks.bibliography_found`), and order the works chronologically
+  - Give every shown item its evidence status (`outputs_checks.item_status`: verified, unverified or missing, none for an
+    item that needs no quote) with its primary locators and its further passages
+    (`project_checks.supporting_locators`), every work whether its bibliography was found
+    (`outputs_checks.bibliography_found`), and order the works chronologically
   - Carry the record values the page shows beside them: a work's contribution, keywords, links and method tags (its own and
-    the family of its method, `schema.MethodEntry`, each once), a resource's
+    the family of its method, `schema.MethodEntry`, each once) and whether its PDF is the preprint of the published
+    version (`schema.Metadata.holds_preprint`), a resource's
     provenance and links, an implementation's question, a guiding question's task, a resource link's origin, and the
     project's vocabulary (method families, keyword groups, tiers, the matrices with columns and codes)
     with the colouring the page starts with (`presentation.graph_colours`)
+  - Carry the short answers the project gives (`outputs_checks.shown_answers`), the project's own first, each with the
+    node id of its guiding question, its status and every primary quote of the items it rests on with its page
   - Serialise the projection as canonical JSON (`to_json`)
 
 Design principles:
@@ -113,7 +117,7 @@ class EvidenceItem:
     id: str
     owner: str
     path: str
-    status: Status
+    status: Status | None  # None for an item that needs no quote
     text: str
     locators: tuple[LocatorView, ...]
     label: str | None = None
@@ -155,6 +159,7 @@ class WorkFacts:
     weights: tuple[LinkView, ...]
     access: tuple[LinkView, ...]
     links_note: str | None
+    preprint: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,8 +306,29 @@ class Vocabulary:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceView:
+    """A primary quote of an item a short answer rests on: the work's key, the item's path on it, and the quote with its page."""
+
+    work: str
+    path: str
+    page: int | None
+    quote: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnswerView:
+    """A short answer with the node id and name of its guiding question (None: the project's own), its status and its sources."""
+
+    question: str | None
+    name: str | None
+    text: str
+    status: Status
+    sources: tuple[SourceView, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class GraphData:
-    """The projection of one project: vocabulary, clusters, nodes, edges, relation and evidence details, chronology."""
+    """The projection of one project: vocabulary, clusters, nodes, edges, relation and evidence details, chronology, answers."""
 
     title: str
     language: schema.Language
@@ -317,6 +343,7 @@ class GraphData:
     diagnostics: Diagnostics
     implementations: tuple[ImplementationFacts, ...] = ()
     vocabulary: Vocabulary = Vocabulary()
+    answers: tuple[AnswerView, ...] = ()
 
 
 def node_id(kind: NodeKind, key: str) -> str:
@@ -408,6 +435,7 @@ def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], f
         weights=_links(links.weights),
         access=_links(links.access),
         links_note=links.note,
+        preprint=metadata.holds_preprint,
     )
     return GraphNode(
         work.key,
@@ -647,6 +675,20 @@ def _vocabulary(project: store.Project) -> Vocabulary:
     )
 
 
+def _answers(project: store.Project) -> tuple[AnswerView, ...]:
+    """Return the short answers of a shown project in their order (`outputs_checks.shown_answers`)."""
+    return tuple(
+        AnswerView(
+            None if answer.question is None else node_id("question", answer.question.id),
+            None if answer.question is None else answer.question.name,
+            answer.text,
+            answer.status,
+            tuple(SourceView(work.key, path, locator.page, locator.quote) for work, path, locator in answer.sources),
+        )
+        for answer in checks.shown_answers(project)
+    )
+
+
 def _chronology(work: schema.Work) -> tuple[bool, str, str]:
     """Return the chronological sort key: publication date, else year, then key; undated last."""
     metadata = work.metadata
@@ -705,6 +747,7 @@ def project_graph(project: store.Project) -> GraphData:
             )
         ),
         vocabulary=_vocabulary(project),
+        answers=_answers(project),
     )
 
 

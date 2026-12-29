@@ -17,6 +17,7 @@ Responsibilities:
   - Check the list-item ids (pattern with at most nine digits, uniqueness)
   - Check the optional publication data: a work with it round trips,
     providers other than Crossref first refused and numbering only as a string
+  - Check that every string field of a shown record is marked as a text of the project's own or named here as one that stays
   - Check that no model coerces types, accepts unknown fields or holds a non-finite number
   - Check the split author names (a comma, a bracket and blanks refused): none, or exactly one per author
 
@@ -27,6 +28,7 @@ This module does NOT:
   - Read project folders or check references between records (test_project_store owns that)
 """
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, get_args
@@ -34,6 +36,7 @@ from typing import Any, get_args
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from literature_evidence_map.project import project_architecture as architecture
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
 
@@ -212,6 +215,30 @@ def test_every_model_is_frozen_and_forbids_extras() -> None:
     assert all(model.model_config["extra"] == "forbid" and model.model_config["frozen"] and model.model_config["strict"] for model in models)
 
 
+def test_every_string_field_of_a_shown_record_is_marked_as_an_own_text_or_known_to_stay_untranslated() -> None:
+    kept = """
+        AnswerSource item work; Assignment block question; BuildingBlock id; Classification also_clusters cluster method_short tier;
+        Colour dark light; DescribedBy work; Display title; GuidingQuestion id; HierarchyChild child evidence; Implementation legacy_id;
+        Link kind url; Locator place quote; MatrixCode code; MatrixColumn key; MatrixSpec key; MethodGroup children guides id members;
+        Price currency; Product model; ProjectSettings inclusion_criteria literature slide_templates; Relation id target;
+        Resource citation key legacy_id origin_url provider publisher; ResourceWorkLink id origin_url work; SlideFigure caption; Tier key;
+        TopicCluster key parent; Work key legacy_id; WorkMatrix cells locators supporting;
+        Architecture cards choice_requires core modules requires signals; Arrow signal source target; Base scopes; LaneRule parts; Lanes titles;
+        Master labels paths; MasterSection items variants; Module works; Overall figure; Route signal source target; Section modules signals;
+        SignalName glyph; Stage added added_choices figure id ids visible_choices; When any_choices choices has lacks no_choices
+    """
+    apart = (
+        "SourceRef Metadata PdfFile OpenAccess Publication AuthorName Exclusion Candidate CandidateHit Discovery OaLocation FetchAttempt FetchReceipt"
+    )
+    models = [model for model in (*schema._Record.__subclasses__(), *architecture._Model.__subclasses__()) if model.__name__ not in apart.split()]
+    unmarked: dict[str, list[str]] = {}
+    for model in (*models, schema.MethodEntry):
+        for name, field in model.model_fields.items():
+            if re.search(r"\bstr\b", str(field.annotation)) and "OwnText" not in str(field.rebuild_annotation()):
+                unmarked.setdefault(model.__name__, []).append(name)
+    assert {name: sorted(fields) for name, fields in unmarked.items()} == {row.split()[0]: row.split()[1:] for row in kept.split(";")}
+
+
 @pytest.mark.parametrize("key", ["2020_Smith_Foo", "nd_Smith_Jones_etal_Foo_Bar", "2020ab_Mueller_Network", "2020_" + "A" * 71])
 def test_work_key_accepts_d6_keys(key: str) -> None:
     assert TypeAdapter(schema.WorkKey).validate_python(key) == key
@@ -303,6 +330,21 @@ def test_a_pdf_source_is_a_download_address_or_a_bare_file_name_never_a_path() -
     for source in ("/home/someone/a.pdf", "inbox/a.pdf", "C:\\Users\\someone\\a.pdf", "http://example.org/a.pdf", ""):
         with pytest.raises(ValidationError, match="source"):
             schema.PdfFile(name="x.pdf", source=source)
+
+
+@pytest.mark.parametrize(
+    ("source", "doi", "preprint"),
+    [
+        ("https://arxiv.org/pdf/2101.00001", "10.1000/x", True),
+        ("https://arxiv.org/pdf/2101.00001", "10.48550/arXiv.2101.00001", False),
+        ("https://arxiv.org/pdf/2101.00001", None, False),
+        ("https://example.org/arxiv.org/x.pdf", "10.1000/x", False),
+        ("x.pdf", "10.1000/x", False),
+    ],
+)
+def test_a_pdf_is_the_preprint_when_it_comes_from_arxiv_and_the_entry_names_another_version(source: str, doi: str | None, *, preprint: bool) -> None:
+    pdf = schema.PdfFile(name="2020_Alpha_Network.pdf", source=source)
+    assert schema.Metadata(title="T", citation_label="T", doi=doi, pdf=pdf).holds_preprint is preprint
 
 
 def test_claim_slots_are_distinct_claims_field_names() -> None:

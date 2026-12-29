@@ -3,7 +3,8 @@
 Responsibilities:
   - Project the records of the shown works (`outputs_checks.shown_project`, no excluded work) onto the sheets, in this
     order: works (a row per work with the project's `presentation.xlsx_columns` first, theme and sub-theme as a column
-    each), one sheet per matrix of the project (the works that show something in it), by method (family, method, works),
+    each, and «Preprint» in the PDF version column where the filed PDF is the preprint of the published entry,
+    `schema.Metadata.holds_preprint`), one sheet per matrix of the project (the works that show something in it), by method (family, method, works),
     builds on (a work and the works that extend, adopt from or use it), implementations (guiding question, building
     block, implementations) and the legend (what each sheet holds with its number of rows, the tiers and the codes of
     the matrices, the order of the works, the marking rule)
@@ -15,10 +16,10 @@ Responsibilities:
     of `code` and `weights` to their first address (module notes)
   - Fill a matrix cell with a pale tone of its code's `light` colour under black text, joined codes with that of their
     first coloured one; no other cell has a fill
-  - Mark every statement, matrix cell and relation whose item is not `verified` (`outputs_checks.item_status`) in italic
-    grey, a tinted cell in italics alone, a text of the implementations sheet followed by its status word, and the title
-    of every work whose bibliography was not found in OpenAlex or Crossref (`outputs_checks.bibliography_found`) the same
-    way, followed by its label
+  - Mark every statement, matrix cell and relation whose item is `unverified` or `missing` (`outputs_checks.item_status`;
+    a cell that needs no quote has no status and stays unmarked) in italic grey, a tinted cell in italics alone, a text
+    of the implementations sheet followed by its status word, and the title of every work whose bibliography was not
+    found in OpenAlex or Crossref (`outputs_checks.bibliography_found`) the same way, followed by its label
   - Serialise the workbook in memory and return its bytes with the rows per sheet, the number of marked cells, the
     counts of the `unverified` and `missing` statement items and the works not found; a process temporary folder
     (openpyxl's scratch) inside a project refuses first
@@ -47,8 +48,8 @@ This module does NOT:
 Notes:
   The item path whose status decides: `how` and `transfer` by `implementations[<legacy_id>]`, a claim by
   `claims.<name>`, the scope by `matrix.scope`, a matrix cell by `matrix.cells.<column>`, a relation by
-  `relations[<id>]`. The works sheet counts the claims, the scope and every `how` and `transfer` whose item is not
-  `verified`; the build summary counts each of these items once (an implementation's `how` and `transfer` as one), not
+  `relations[<id>]`. The works sheet counts the claims, the scope and every `how` and `transfer` whose item is
+  `unverified` or `missing`; the build summary counts each of these items once (an implementation's `how` and `transfer` as one), not
   the matrix cells and relations, nor the other evidence items of the graph projection that `status` and the page count.
   Links: a PDF as `../pdfs/<path>` and an http(s) address, both percent-encoded; any other address gets no link and the
   text stays plain. A work's web page is its DOI's (an arXiv id is stored as its DOI), without a DOI the open-access
@@ -103,7 +104,7 @@ _MAX_NAME, _NOT_NAME = 31, re.compile(r"[\[\]:*?/\\\s]+")  # Excel's rules for a
 _ROLES = ("extends", "adopts", "uses")  # the relations of the «builds on» sheet, the strongest first
 _CODE = "code."  # prefix of a matrix column's key: a project's column key may equal one of the fixed keys
 _IDENTITY = ("label", "year", "tier", "method")  # the columns before a matrix's own, which stay in view
-_WORK_COLUMNS = ("result", "limit", "title", "code", "weights", "implementations", "unchecked", "key")  # after the chosen columns
+_WORK_COLUMNS = ("result", "limit", "title", "code", "weights", "implementations", "pdf_version", "unchecked", "key")  # after the chosen columns
 _METHOD_COLUMNS = ("label", "year", "tier", "method_short", "mechanism", "result", "key")
 _RELATION_COLUMNS = ("role", "label", "year", "tier", "detail", "page", "key")
 _IMPLEMENTATION_COLUMNS = ("label", "tier", "name", "how", "transfer", "aspects", "transfer_aspects", "key")
@@ -158,7 +159,7 @@ _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "theme": ("Thema", "Theme"),
         "subtheme": ("Unterthema", "Sub-theme"),
         "method": ("Methode", "Method"),
-        "method_short": ("Kurzname", "Short name"),
+        "method_short": ("Begriff", "Term"),
         "area": ("Bereich", "Area"),
         "contribution": ("Beitragsart", "Contribution"),
         "mechanism": ("Mechanismus", "Mechanism"),
@@ -167,6 +168,7 @@ _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "code": ("Code", "Code"),
         "weights": ("Gewichte", "Weights"),
         "implementations": ("Umsetzungen", "Implementations"),
+        "pdf_version": ("PDF-Fassung", "PDF version"),
         "unchecked": ("Ungeprüfte Aussagen", "Unchecked statements"),
         "scope": ("Geltung", "Scope"),
         "role": ("Beziehung", "Relation"),
@@ -329,9 +331,9 @@ def _linked(word: str, links: list[schema.Link]) -> _Styled | None:
 
 
 def _marked(work: schema.Work, path: str, text: str, statuses: Mapping[checks.Status, str] | None = None) -> _Cell:
-    """Return the text of the work's item at the path, marked unless the item is `verified`, then followed by its status word if words are given."""
+    """Return the text of the work's item at the path, marked when `unverified` or `missing`, then followed by its status word if words are given."""
     status = checks.item_status(work, path)
-    return text if status == "verified" else _Styled(f"{text} [{statuses[status]}]" if statuses else text, marked=True)
+    return text if status is None or status == "verified" else _Styled(f"{text} [{statuses[status]}]" if statuses else text, marked=True)
 
 
 def _statements(work: schema.Work) -> list[tuple[str, schema.Statement]]:
@@ -409,7 +411,8 @@ class _View:
                 "code": _linked(self.headers["code"], links.code),
                 "weights": _linked(self.headers["weights"], links.weights),
                 "implementations": len(work.implementations),
-                "unchecked": sum(checks.item_status(work, path) != "verified" for path, _ in _statements(work)),
+                "pdf_version": "Preprint" if metadata.holds_preprint else None,
+                "unchecked": sum(checks.item_status(work, path) in checks.OPEN for path, _ in _statements(work)),
             }
             rows.append(_Row(f"work {work.key}", cells))
         columns = (column for name in settings.presentation.xlsx_columns for column in _CHOSEN.get(name, (name,)))
@@ -427,7 +430,7 @@ class _View:
             if work.matrix.scope is not None:
                 cells["scope"] = _marked(work, "matrix.scope", work.matrix.scope.text)
             for key, code in held.items():
-                unconfirmed = checks.item_status(work, f"matrix.cells.{key}") != "verified"
+                unconfirmed = checks.item_status(work, f"matrix.cells.{key}") in checks.OPEN
                 tint = next((tints[part] for part in code.split("+") if part in tints), None)
                 cells[f"{_CODE}{key}"] = _Styled(code, marked=unconfirmed, tint=tint)
             rows.append(_Row(f"work {work.key}", cells))

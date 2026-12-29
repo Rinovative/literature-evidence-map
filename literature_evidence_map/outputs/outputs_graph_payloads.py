@@ -4,8 +4,9 @@ Responsibilities:
   - Map a projection (`outputs_graph_data`) and its overview geometry (`outputs_graph_layout`) onto the renderer's
     `dataset`, `clusterAtlas`, `paperWebAccess` and matrices with their legends (`page_payloads`)
   - Add what the renderer needs beyond those tables: the build-time positions, regions, captions and routes of the
-    geometry, the evidence status of every shown item with its locators, the contribution of a work, the
-    colouring the page starts with (`ui.paperColors`, year or tier) and the project's labels in its language
+    geometry, the evidence status of every shown item with its locators, the contribution of a work, whether its PDF is
+    the preprint, the short answers with their sources, the colouring the page starts with (`ui.paperColors`, year or
+    tier) and the project's labels in its language
   - Add the project's architecture extension as `architecture` when it has one (module notes)
 
 Design principles:
@@ -27,11 +28,12 @@ Notes:
     2. Texts and titles are bare, without a status marker (` [unverified]`, the bibliography label); the status fields
       of `outputs_checks` carry the state: `bibliographyFound` and `contribution` on a
       paper, `item` (the evidence item id) on every relation, idea, use and resource connection row (`workItem` for a
-      resource's describing work), and `evidence` (owner -> items with path, group, label, text, status, locators and
-      further passages `supporting`, each passage with its stored status). `ui.evidenceGroups` lists the groups as
-      [key, title] in the panel's order: statements (claims and a product's setup), one per matrix (its cells, the scope
-      with the first), building blocks (implementations and used blocks), one per role of a relation to a work, and the
-      links to and from resources; a label leaves out what its group's title says. A place equal to the store's fallback
+      resource's describing work), and `evidence` (owner -> items with path, group, label, text, status (null for an item
+      that needs no quote), locators and further passages `supporting`, each passage with its stored status).
+      `ui.evidenceGroups` lists the groups as [key, title] in the panel's order: statements (claims and a product's
+      setup), one per matrix (its cells, the scope with the first), building blocks (implementations
+      and used blocks), one per role of a relation to a work, and the links to and from resources;
+      a label leaves out what its group's title says. A place equal to the store's fallback
       `page <page>` is sent empty; an idea's `target` is its work's PDF, else the DOI page, labelled with the word of the
       project language.
     3. Matrices: a paper's `matrix` holds the cells of every matrix by column key, which only one matrix has; the empty
@@ -54,6 +56,10 @@ Notes:
     8. Fields the renderer does not read are not written (`methodBranches`, task and transfer fields, further claims,
       slide fields, method group guides, members and children, `publicationAccess`).
     9. The resource kind is the record's (`industrial`); the renderer keys its shapes by it.
+    10. A paper has `preprint` (true) only when its PDF is the preprint of the published version. `answers` exists only
+      with a short answer, the project's own first (`question` and `name` null), then the questions' in their order, also
+      of a question that is not on the map; `sources`
+      holds each work and page of an answer once, with the distinct quotes of its items there.
   Atlas: `groups` holds one entry per region of the geometry (page key: the cluster key, the Unassigned region under
   `outputs_graph_layout.unassigned_key`) with its centre (`x`, `y`, where the page moves its camera), its `outline`
   (list of [x, y]), its caption (lines and box; the page paints it at a fixed screen size) and the colour of its index
@@ -302,7 +308,7 @@ class _Adapter:
             "dateRank": rank,
             "bibliographyFound": work.bibliography_found,
             "authors": list(work.authors),
-        }
+        } | ({"preprint": True} if work.preprint else {})
 
     def idea(self, item: graph_data.ImplementationFacts) -> dict[str, Any]:
         identifier = f"{item.work}/implementations[{item.id}]"
@@ -412,6 +418,17 @@ class _Adapter:
             paths[question] = sorted(found)
         return paths
 
+    def answers(self) -> list[dict[str, Any]]:
+        """Return every short answer with its sources, each work and page once with its quotes (module notes, rule 10)."""
+        found = []
+        for answer in self.graph.answers:
+            places: defaultdict[tuple[str, int | None], dict[str | None, None]] = defaultdict(dict)  # quotes in order, once
+            for source in answer.sources:
+                places[source.work, source.page][source.quote] = None
+            sources = [{"paper": work, "page": page, "quotes": list(quotes)} for (work, page), quotes in places.items()]
+            found.append({"question": answer.question, "name": answer.name, "text": answer.text, "status": answer.status, "sources": sources})
+        return found
+
     def dataset(self) -> dict[str, Any]:
         graph, vocabulary = self.graph, self.graph.vocabulary
         works = [(node, node.work) for node in graph.nodes if node.work is not None]
@@ -453,7 +470,7 @@ class _Adapter:
             "paperTiers": {node.id: work.tier or "" for node, work in works},
             "evidence": dict(evidence),
             **self.relation_tables(),
-        }
+        } | ({"answers": self.answers()} if graph.answers else {})
 
     def matrix(self, matrix: graph_data.Matrix) -> dict[str, Any]:
         """Return a matrix with its legend: its codes with the first part of their meaning, the combined codes of its cells, the empty cell."""
@@ -497,6 +514,7 @@ class _Adapter:
             },
             "sub": {node.id: node.subtheme_key for node in graph.nodes if node.subtheme_key is not None},
             "positions": {key: [value.x, value.y] for key, value in sorted(geometry.nodes.items())},
+            "radii": {key: value.radius for key, value in sorted(geometry.nodes.items())},
             "labels": {
                 key: {"lines": list(value.lines), "roles": list(value.roles), "box": list(value.box)}
                 for key, value in sorted(geometry.nodes.items())

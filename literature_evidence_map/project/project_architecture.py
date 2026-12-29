@@ -23,6 +23,8 @@ Design principles:
     digits, `_` or `-`, so safe as a CSS custom-property suffix and an attribute value) with a name, a validated
     colour and a glyph; every section names at least one in `signals`, whose glyphs stand in its head, and the `signal`
     of an arrow or a route names one
+  - The texts the project wrote in its own language carry the schema's mark (`project_schema.Own`); the ones inside the
+    drawings are the text elements and accessible labels of their markup
   - A `when` condition holds when every module of `has` is shown, none of `lacks`, every choice of `choices` is chosen,
     none of `no_choices` and, if given, at least one of `any_choices`; the first matching entry of a list wins, except for
     `hints`, which all show when they match
@@ -76,28 +78,28 @@ class Text(_Model):
     """A text that shows when its condition holds; without a condition it always does."""
 
     when: When | None = None
-    text: str
+    text: schema.Own
 
 
 class Override(_Model):
     """Conditional replacements of a module's purpose, guidance (role, input, configuration) and project note."""
 
     when: When
-    purpose: str | None = None
-    guidance: tuple[str, str, str] | None = None
-    project: str | None = None
+    purpose: schema.Own | None = None
+    guidance: tuple[schema.Own, schema.Own, schema.Own] | None = None
+    project: schema.Own | None = None
 
 
 class Module(_Model):
     """A building block: stored name, diagram label, optional shown name, purpose, linked works and guidance."""
 
-    name: str
-    label: str
-    title: str | None = None
-    purpose: str
+    name: schema.Own
+    label: schema.Own
+    title: schema.Own | None = None
+    purpose: schema.Own
     works: tuple[str, ...]
-    guidance: tuple[str, str, str] | None = None
-    basis_title: str | None = None
+    guidance: tuple[schema.Own, schema.Own, schema.Own] | None = None
+    basis_title: schema.Own | None = None
     overrides: tuple[Override, ...] = ()
 
 
@@ -106,8 +108,8 @@ class Arrow(_Model):
 
     source: str = Field(alias="from")
     target: str = Field(alias="to")
-    title: str
-    label: str | None = None
+    title: schema.Own
+    label: schema.Own | None = None
     gutter: bool = False
     signal: Signal | None = None
 
@@ -115,8 +117,8 @@ class Arrow(_Model):
 class Section(_Model):
     """A section of the upper diagram and its group in the module editor (`menu` when that title differs)."""
 
-    title: str
-    menu: str | None = None
+    title: schema.Own
+    menu: schema.Own | None = None
     titles: tuple[Text, ...] = ()
     optional: bool
     modules: tuple[str, ...]
@@ -128,23 +130,23 @@ class Stage(_Model):
     """A development stage: its texts, the modules and choices it shows and adds, its copy and its figure."""
 
     id: str
-    label: str
-    description: str
-    question: str
-    important_when: str
+    label: schema.Own
+    description: schema.Own
+    question: schema.Own
+    important_when: schema.Own
     ids: tuple[str, ...]
     added: tuple[str, ...]
     added_choices: tuple[str, ...]
     visible_choices: tuple[str, ...]
-    copy_text: str = Field(alias="copy")
+    copy_text: schema.Own = Field(alias="copy")
     figure: str
 
 
 class Overall(_Model):
     """The view of every module and variant after the last stage: a line for the stage picker, its copy and its figure."""
 
-    description: str
-    copy_text: str = Field(alias="copy")
+    description: schema.Own
+    copy_text: schema.Own = Field(alias="copy")
     figure: str
 
 
@@ -155,8 +157,8 @@ class Route(_Model):
     end: int = Field(alias="to")
     source: str
     target: str
-    title: str
-    label: str | None = None
+    title: schema.Own
+    label: schema.Own | None = None
     main: bool = False
     when: When | None = None
     offset: float = 0
@@ -196,7 +198,7 @@ class Masters(_Model):
 class SignalName(_Model):
     """A signal family: its name in the key, its colour in both themes and its glyph (SVG path markup) in the heads of the sections."""
 
-    name: str
+    name: schema.Own
     colour: schema.Colour
     glyph: str
 
@@ -218,16 +220,16 @@ class Lanes(_Model):
 class Base(_Model):
     """The detail copy shown when an edited stage leaves no flow of its own, and the scopes it names."""
 
-    copy_text: str = Field(alias="copy")
+    copy_text: schema.Own = Field(alias="copy")
     scopes: tuple[str, ...]
 
 
 class Card(_Model):
     """The method cards of a module's variants (one per variant) with a title and a note."""
 
-    title: str
-    items: tuple[tuple[str, str], ...]
-    note: str
+    title: schema.Own
+    items: tuple[tuple[schema.Own, schema.Own], ...]
+    note: schema.Own
 
 
 class Architecture(_Model):
@@ -237,13 +239,13 @@ class Architecture(_Model):
     core: tuple[str, ...]
     requires: dict[str, tuple[str, ...]]
     choice_requires: dict[str, tuple[str, ...]] = Field(default_factory=dict)
-    variants: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]]
+    variants: dict[str, tuple[tuple[schema.Own, schema.Own, tuple[str, ...]], ...]]
     sections: tuple[Section, ...]
     stages: tuple[Stage, ...] = Field(min_length=1)
     overall: Overall
     base: Base
-    basis: dict[str, dict[str, str]]
-    project: dict[str, str]
+    basis: dict[str, dict[str, schema.Own]]
+    project: dict[str, schema.Own]
     hints: tuple[Text, ...] = ()
     routes: tuple[Route, ...]
     masters: Masters

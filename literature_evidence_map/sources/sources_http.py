@@ -2,7 +2,8 @@
 
 Responsibilities:
   - Fetch one JSON object per request URL from `api.openalex.org` or `api.crossref.org` over https with a generic user
-    agent, sequentially at most 10 requests per second, with up to 3 retries and exponential backoff on 429 and 5xx
+    agent, sequentially at most 10 requests per second, with up to 3 retries and exponential backoff on 429 and 5xx; a
+    429 that remains says to run the command again later
   - Send the OpenAlex API key, when one is given, as the `api_key` query parameter of OpenAlex requests
   - Cache every answer as `<cache>/<host>/<sha256 of the URL without the key>.json`, a 404 as a miss, and serve the cache
     before any request; that URL (`request_url`) is also the one a search run records; remove the cached answer its
@@ -262,6 +263,8 @@ class JsonClient:
             if status != _RETRIED and status < _SERVER_ERROR:
                 break
         msg = f"{url}: HTTP {status}" + (f" after {_RETRIES} retries" if status == _RETRIED or status >= _SERVER_ERROR else "")
+        if status == _RETRIED:
+            msg += "; the service limits its requests, so run the same command again later: answers already received are kept"
         raise SourceError(msg)
 
 

@@ -2,8 +2,11 @@
 
 Responsibilities:
   - Check each branch of the item status: `verified` with every primary quote confirmed (either verified status),
-    `missing` without a primary quote, `unverified` with a primary locator of any other status, and `verified` for an
-    item that needs no quote
+    `missing` without a primary quote, `unverified` with a primary locator of any other status, and none for an item
+    that needs no quote (a rating of `?` or an en dash alone, a catalogue setup)
+  - Check the shown answers: the project's own first, a question without one left out, every primary quote of an item
+    shown, `unverified` with one source whose whole item is not verified, and an answer gone with one source that is an
+    excluded work or a relation to it
   - Check the bibliography rule: found when the identification names OpenAlex or Crossref, not found when it names
     another source or none
 
@@ -14,12 +17,16 @@ This module does NOT:
   - Test the quote rule per kind of item (test_project_checks owns it) or render an output
 """
 
+import dataclasses
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from literature_evidence_map.outputs import outputs_checks as rule
+from literature_evidence_map.project import project_init
 from literature_evidence_map.project import project_schema as schema
+from literature_evidence_map.project import project_store as store
 
 
 def _locator(status: str = "verified", quote: str | None = "q") -> dict[str, Any]:
@@ -50,8 +57,49 @@ def test_a_quote_required_item_takes_the_status_of_its_primary_locators(how: dic
     assert rule.item_status(work, "implementations[I1]") == expected
 
 
-def test_an_item_that_needs_no_quote_is_verified() -> None:
-    assert rule.item_status(_work(matrix={"cells": {"mass": "?"}}), "matrix.cells.mass") == "verified"
+@pytest.mark.parametrize(("code", "expected"), [("\N{EN DASH}", None), ("?", None), ("S+?", "missing")])
+def test_a_rating_has_a_status_only_with_a_code_that_needs_a_quote(code: str, expected: str | None) -> None:
+    assert rule.item_status(_work(matrix={"cells": {"mass": code}}), "matrix.cells.mass") == expected
+
+
+def test_a_catalogue_setup_has_no_status() -> None:
+    setup = {"text": "Mounted.", "locator": {"status": "unverified", "source": {"artifact": "agent", "ref": "catalogue"}}}
+    product = {"category": "c", "configuration": "k", "model": "m", "price": {"text": "on request"}, "setup": setup}
+    data = {"key": "r1", "kind": "industrial", "name": "N", "description": "D", "product": product}
+    assert rule.item_status(schema.Resource.model_validate(data), "product.setup") is None
+
+
+def test_an_answer_shows_every_quote_it_rests_on_and_none_is_shown_that_lost_a_source(tmp_path: Path) -> None:
+    good, open_, out = "2020_Alpha_Network", "2021_Beta_Network", "2022_Gamma_Network"
+    project_init.init_project(tmp_path / "p", "T", "en")
+    project = store.load_project(tmp_path / "p")
+    result, approach, relation = "claims.result", "implementations[I1]", "relations[r1]"
+    both = _implementation(_locator(quote="how"), _locator(quote="transfer"))
+    second = _implementation(_locator("unverified", None), _locator(quote="transfer"))
+    extends = {"id": "r1", "role": "extends", "target": out, "detail": "d", "citing": _locator()}
+    works = {
+        good: _work(key=good, claims={"result": {"text": "r", "locator": _locator()}}, implementations=[both]),
+        open_: _work(key=open_, claims={"result": {"text": "r", "locator": _locator("no_text")}}, implementations=[second], relations=[extends]),
+        out: _work(key=out, claims={"result": {"text": "r", "locator": _locator()}}),
+    }
+
+    def answer(*items: tuple[str, str]) -> dict[str, Any]:
+        return {"text": "Yes.", "sources": [{"work": work, "item": item} for work, item in items]}
+
+    given = {"Q1": answer((open_, approach)), "Q2": answer((good, result), (open_, result)), "Q3": None}
+    given |= {"Q4": answer((good, result), (out, result)), "Q5": answer((good, result), (open_, relation))}  # an excluded work, a relation to it
+    entries = ({"id": q, "name": q, "task": "t", "description": "d", "answer": a} for q, a in given.items())
+    questions = tuple(schema.GuidingQuestion.model_validate(entry) for entry in entries)
+    settings = project.settings.model_copy(update={"answer": schema.Answer.model_validate(answer((good, approach)))})
+    taxonomy = dataclasses.replace(project.taxonomy, guiding_questions=questions)
+    held = dataclasses.replace(project, settings=settings, taxonomy=taxonomy, works=works, exclusions=(schema.Exclusion(id=out, reason="off topic"),))
+    shown = rule.shown_answers(rule.shown_project(held))
+    quotes = [[(work.key, locator.quote) for work, _, locator in item.sources] for item in shown]
+    assert [(item.question.id if item.question else None, quoted, item.status) for item, quoted in zip(shown, quotes, strict=True)] == [
+        (None, [(good, "how"), (good, "transfer")], "verified"),
+        ("Q1", [(open_, "transfer")], "unverified"),  # the status of the whole item, whose first statement has no quote
+        ("Q2", [(good, "q"), (open_, "q")], "unverified"),
+    ]
 
 
 @pytest.mark.parametrize(("artifact", "found"), [("openalex", True), ("crossref", True), ("pdf", False), (None, False)])

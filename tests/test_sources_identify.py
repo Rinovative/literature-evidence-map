@@ -10,6 +10,8 @@ Responsibilities:
     an undecodable value), or beside a cited one whose title is not on the page count; two works raise, and more than five
     DOIs (named also after a rejected stamp), one after the reference heading, one of a work without title or authors and
     one holding an e-mail address in the metadata give none; none of the many nor the address is requested
+  - Check the arXiv stamp of the first page, in the new and the old form of the id: not the same number in the references,
+    none for two different stamps, and never against the work of a DOI the PDF prints
   - Check the title rule through such a DOI: its work's first author must follow the title as a whole word of the text
     within 40 letters; and that the title text ends before the abstract or with the word of the 1200th letter
   - Check the outcomes of `identify_by_pdf_doi`: a DOI whose work's title is not in the title block of the first page
@@ -283,6 +285,30 @@ def test_a_further_doi_counts_when_exactly_one_works_title_stands_in_the_title_t
 ) -> None:
     client = identify.cache_client(cache, {}, FakeApi(_known()))
     assert identify.identify_by_pdf_doi(client, pages, metadata)[0] == doi
+
+
+@pytest.mark.parametrize(
+    ("page", "doi"),
+    [
+        (f"{TOP}\narXiv:2101.00001v2 [cs.LG] 4 Aug 2023", "10.48550/arxiv.2101.00001"),
+        (f"{TOP}\narXiv:hep-th/9901001v1 1 Jan 1999", "10.48550/arxiv.hep-th/9901001"),
+        (f"{TOP}\nReferences\n[1] A work.\narXiv:2101.00001v2", None),
+        (f"{TOP}\narXiv:2101.00001v2\narXiv:2101.00002v1", None),
+    ],
+    ids=["new-form", "old-form", "only-in-the-references", "two-stamps"],
+)
+def test_the_arxiv_stamp_of_the_first_page_identifies_a_pdf(cache: Path, page: str, doi: str | None) -> None:
+    work = oa_work(2, "Beta Method", 2021, ("Cy Brown",))
+    stamped = ("2101.00001", "2101.00002", "hep-th/9901001")
+    client = identify.cache_client(cache, {}, FakeApi({f"{OPENALEX}/doi:10.48550/arxiv.{one}": (200, work) for one in stamped}))
+    assert identify.identify_by_pdf_doi(client, [page])[0] == doi
+
+
+def test_a_doi_the_pdf_prints_wins_over_its_arxiv_stamp_whose_work_has_the_same_title(cache: Path) -> None:
+    published, preprint = (oa_work(number, "Beta Method", 2021, ("Cy Brown",)) for number in (2, 3))
+    answers = {f"{OPENALEX}/doi:10.1000/beta": (200, published), f"{OPENALEX}/doi:10.48550/arxiv.2101.00001": (200, preprint)}
+    page = f"{TOP}\nPublished as 10.1000/beta in 2022\narXiv:2101.00001v2"
+    assert identify.identify_by_pdf_doi(identify.cache_client(cache, {}, FakeApi(answers)), [page])[0] == "10.1000/beta"
 
 
 @pytest.mark.parametrize(

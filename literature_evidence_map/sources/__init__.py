@@ -11,7 +11,7 @@ Provides:
   manual list (`run_fetch`, `Downloader`)
 - identify: identification of a PDF by its own DOI, the metadata of a first identification, the cache client, page
   texts and title similarity, and the report tables (`identify_by_pdf_doi`, `identified_metadata`, `cache_client`,
-  `load_texts`, `pdf_title_score`, `table`, `literal`)
+  `load_texts`, `pdf_title_score`, `table`, `literal`) and the id and version of its arXiv stamp (`arxiv_stamp`)
 - importer: import of PDFs, each attached to the work its own DOI or its title identifies or filed as a new work with the
   provider's metadata (`import_pdfs`)
 - publication: the publication data of a work from Crossref, supplemented or on a miss replaced by OpenAlex (`lookup`,

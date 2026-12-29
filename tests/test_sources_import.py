@@ -15,8 +15,11 @@ Responsibilities:
     abstract, two records hold it (the reason names them), it only opens the PDF's longer title or it has fewer than 30
     letters; the longest known title wins whatever line numbers and hyphenation do; a PDF whose DOIs name two works with
     its title never takes this route; an archive in the inbox is listed as not read
+  - Check a PDF with an arXiv stamp: it is filed as the stamp's work, unless a work without PDF has its title, which
+    then takes it by title, or a work with a PDF has its title and first author, which refuses it; and its source is the
+    stamp's arXiv address, a fetched one's still the address of its receipt
   - Check that a PDF with a stamped DOI is attached although its metadata cannot be decoded
-  - Check the records with the source of each PDF (its bare file name, or the address of a fetched one), the copied PDFs
+  - Check the records with the source of each PDF (its bare file name without stamp, or the address of a fetched one), the copied PDFs
     and the report of that import, and a new conference paper filed under the year of its proceedings with
     its split author names
   - Check the removal: a mixed import deletes the attached, created and duplicate PDFs from `inbox/` and
@@ -338,7 +341,7 @@ def _import_fetched(project: Path, *pdfs: Path) -> tuple[list[importer.PdfResult
 
 
 def test_a_fetched_pdf_without_doi_is_filed_by_the_id_of_its_receipt(project: Path) -> None:
-    beta = _fetched(project, "W2", ["Beta Method by C. Brown."])
+    beta = _fetched(project, "W2", ["Beta Method by C. Brown.\narXiv:2101.00001v2"])  # the address counts before the stamp
     gamma = _fetched(project, "W9", ["Gamma Field by Gina Gray."])
     (attached, created), api = _import_fetched(project, beta, gamma)
     works = store.load_project(project).works
@@ -419,6 +422,52 @@ def test_a_pdf_without_doi_whose_title_is_a_candidates_is_filed_as_the_work_open
     result = _title_run(project, [f"{GRAPH}\nIda Ivy\nAbstract\nWe study."], answers)
     assert (result.outcome, result.reason.startswith("by title")) == ("created", True)
     assert store.load_project(project).works[result.key or ""].metadata.identified_from == schema.SourceRef(artifact="openalex", ref="W77")
+
+
+@pytest.mark.parametrize(("known", "outcome", "reason"), [(False, "created", ""), (True, "attached", "by title")])
+def test_the_work_of_an_arxiv_stamp_gives_way_only_to_a_record_with_the_pdfs_title_and_the_stamp_is_the_source(
+    project: Path,
+    known: bool,  # noqa: FBT001 - a parameter of the test
+    outcome: str,
+    reason: str,
+) -> None:
+    if known:
+        _known_work(project, "2024_Lee_Spectral_Operators", SPECTRAL)
+    doi = "10.48550/arxiv.2101.00001"
+    answers = {f"{OPENALEX}/doi:{doi}": _answer(77, SPECTRAL, 2024, ("Annabelle Lin",), doi)}
+    result = _title_run(project, [f"{SPECTRAL}\nAnnabelle Lin\nAbstract\nWe study.\narXiv:2101.00001v1"], answers)
+    assert (result.outcome, result.reason) == (outcome, reason)
+    pdf = store.load_project(project).works[result.key or ""].metadata.pdf
+    assert pdf is not None
+    assert pdf.source == "https://arxiv.org/abs/2101.00001v1"  # with the printed version, not the file's name
+
+
+@pytest.mark.parametrize(
+    ("author", "candidate", "printed", "outcome"),
+    [
+        ("Annabelle Lin", False, "arXiv:2101.00001v1", "refused"),
+        ("Annabelle Lin", True, "arXiv:2101.00001v1", "refused"),  # the title route finds the preprint among the open candidates
+        ("Beth Jones", False, "arXiv:2101.00001v1", "created"),  # another paper of this title
+        ("Annabelle Lin", False, "doi: 10.1000/own", "created"),  # a paper with a DOI of its own
+    ],
+    ids=["preprint", "preprint-among-the-candidates", "another-author", "printed-doi"],
+)
+def test_a_stamped_preprint_openalex_keeps_apart_is_refused_when_the_published_work_holds_a_pdf(
+    project: Path, author: str, *, candidate: bool, printed: str, outcome: str
+) -> None:
+    key, dois = "2024_Lee_Spectral_Operators", {77: "10.48550/arxiv.2101.00001", 78: "10.1000/own"}
+    data = _work(key, SPECTRAL, pdf="0" * 64)
+    data["metadata"]["authors"] = [author]
+    store.write_record(project / "records" / "works" / f"{key}.yaml", schema.Work.model_validate(data))
+    if candidate:
+        found = {"id": "W77", "title": SPECTRAL, "authors": ["Annabelle Lin"], "discoveries": [{"run": "r1", "route": "seed"}]}
+        candidates.record(project, candidates.load(project, ()), schema.Candidate.model_validate(found))
+    answers = {f"{OPENALEX}/doi:{doi}": _answer(number, SPECTRAL, 2024, ("Annabelle Lin",), doi) for number, doi in dois.items()}
+    answers[f"{OPENALEX}/W77"] = answers[f"{OPENALEX}/doi:{dois[77]}"]
+    before = len(store.load_project(project).works)
+    result = _title_run(project, [f"{SPECTRAL}\nAnnabelle Lin\nAbstract\nWe study.\n{printed}"], answers)
+    refused = (result.key, result.reason) == (key, f"work {key} holds the PDF {key}.pdf")
+    assert (result.outcome, refused, len(store.load_project(project).works) - before) == (outcome, outcome == "refused", int(outcome == "created"))
 
 
 @pytest.mark.parametrize(("until_pdf", "note"), [(False, "; records/exclusions.yaml leaves this work out of the outputs"), (True, "")])

@@ -8,7 +8,8 @@ Responsibilities:
     bibliography was not found and the refused classifications with their problems, and, only when the outputs name
     `pptx`, the count of works with a detail slide; every hint of `status` with all its names (`outputs_status.project_hints`) in a
     section of its own after the open items; 10 statements drawn with a quote for the owner to check against the PDF; the `.bib`
-    section (its values from the database, not checked against the PDF, and the build's `outputs_bib.BibDiagnostics`,
+    section (the marks its entries carry, read from `outputs_bib.render` of the shown works: values from the database, not
+    checked against the PDF, or entered by hand; and the build's `outputs_bib.BibDiagnostics`,
     the works without publication data, the `@misc` fallbacks with intended type and missing fields or with the
     unsupported publication type and the works from OpenAlex alone); and the works new or changed since the previous
     build
@@ -16,9 +17,9 @@ Responsibilities:
 
 Design principles:
   - The items of a work are those of the graph projection and its stored slide texts, listed once by
-    `outputs_status.evidence_items`, each with the status every output marks it by (`outputs_checks.item_status`); the
-    aggregate counts are those of `status`, which counts the same items and the resources' items, which the lists and
-    the draw leave out
+    `outputs_status.evidence_items`, each with the status every output marks it by (`outputs_checks.item_status`); an item
+    that needs no quote has none and is in no count or open list; the aggregate counts are those of `status`, which
+    counts the same items and the resources' items, which the lists and the draw leave out
   - Every primary quote of a statement can be drawn, under the statement's own slot (an implementation's `how` and
     `transfer` are two); the draw is a sort by the hash of build stamp, work key, slot, page and quote, so the same
     input and stamp give the same report
@@ -47,7 +48,6 @@ from . import outputs_status as status
 
 SAMPLE = 10  # statements drawn for the owner to check
 _HASH_CHARS = 10
-_OPEN: tuple[checks.Status, ...] = ("unverified", "missing")
 _WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(  # key: (German, English)
     {
         "title": ("Prüfbericht des Builds", "Build check report"),
@@ -90,6 +90,10 @@ _HINTS: Mapping[status.HintName, tuple[str, str]] = MappingProxyType(  # name: (
         "blocks_without_work": ("Bausteine ohne Arbeit", "building blocks without a work"),
         "groups_without_work": ("Methodengruppen, deren Bausteine keine Arbeit nutzt", "method groups whose building blocks no work uses"),
         "questions_without_implementation": ("Leitfragen ohne zugeordnete Umsetzung", "guiding questions without an assigned implementation"),
+        "answers_without_source": (
+            "Kurzantworten, die sich auf eine ausgeschlossene Arbeit stützen und darum nirgends stehen: neu schreiben",
+            "short answers that rest on an excluded work and so are shown nowhere: write them anew",
+        ),
         "clusters_without_work": ("Cluster und Unterthemen ohne Arbeit", "clusters and sub-themes without a work"),
         "keywords_without_work": ("Schlagwörter, die keine Arbeit trägt", "keywords no work carries"),
         "entries_without_work": ("Einträge von Listen, die keine Arbeit nutzt", "list entries no work uses"),
@@ -118,9 +122,9 @@ def _flat(text: str | None) -> str:
 
 
 def record_hashes(loaded: store.Project) -> dict[str, str]:
-    """Return the short hash of the stored record of every shown work by its key."""
-    shown = checks.shown_project(loaded).works
-    return {key: hashlib.sha256(loaded.works[key].model_dump_json().encode("utf-8")).hexdigest()[:_HASH_CHARS] for key in shown}
+    """Return the short hash of the stored record of every shown work by its key, the words of its diagrams aside, which say nothing new of it."""
+    shown, words = checks.shown_project(loaded).works, {"relations": {"__all__": {"gist", "group"}}}
+    return {key: hashlib.sha256(loaded.works[key].model_dump_json(exclude=words).encode("utf-8")).hexdigest()[:_HASH_CHARS] for key in shown}
 
 
 def _quotes(work: schema.Work, path: str, text: str) -> Iterator[tuple[str, str, schema.Locator]]:
@@ -189,7 +193,7 @@ def render_report(folder: Path, loaded: store.Project, stamp: str, *, bib: bib_m
         "",
         f"## {words['open']}",
     ]
-    for name in _OPEN:
+    for name in checks.OPEN:
         per_work = Counter(key for key, mark in marks if mark == name)
         lines.append(f"- {labels[name]} ({len(per_work)}): {_keys([f'{key} ({count})' for key, count in sorted(per_work.items())], words['none'])}")
     lines.append(f"- {checks.BIBLIOGRAPHY_LABELS[language]} ({len(state.not_found)}): {_keys(list(state.not_found), words['none'])}")
@@ -204,12 +208,15 @@ def render_report(folder: Path, loaded: store.Project, stamp: str, *, bib: bib_m
     drawn = sorted(quotes, key=lambda quote: hashlib.sha256(f"{stamp}/{quote[0]}/{quote[1]}/{quote[3].page}/{quote[3].quote}".encode()).digest())
     lines += ["", f"## {words['sample']}"]
     for number, (key, slot, said, locator) in enumerate(drawn[:SAMPLE], 1):
+        mark = checks.item_status(works[key], slot)
         lines += [
-            f"{number}. `{key}` · `{slot}` · {labels[checks.item_status(works[key], slot)]} · {words['page']} {locator.page or '-'}",
+            f"{number}. `{key}` · `{slot}` · {f'{labels[mark]} · ' if mark else ''}{words['page']} {locator.page or '-'}",
             f"   - {words['text']}: {_flat(said)}",
             f"   - {words['quote']}: {_flat(locator.quote)}",
         ]
-    lines += ["", "## BibTeX", f"- {words['bib_values']}: {bib_module.MARK[language]}"]
+    built = bib_module.render(works, language)[0].decode("utf-8")  # the build's own `.bib`, whose module alone decides the mark of a work
+    carried = [mark[language] for mark in (bib_module.MARK, bib_module.HAND_MARK) if mark[language] in built]
+    lines += ["", "## BibTeX", f"- {words['bib_values']}: {'; '.join(carried) or words['none']}"]
     fallbacks = [f"{key} (@{kind}: {', '.join(missing)})" if missing else f"{key} ({kind})" for key, kind, missing in bib.fallbacks]
     for word, keys in (("no_publication", list(bib.without_publication)), ("fallback", fallbacks), ("openalex_only", list(bib.openalex_only))):
         lines.append(f"- {words[word]} ({len(keys)}): {_keys(keys, words['none'])}")

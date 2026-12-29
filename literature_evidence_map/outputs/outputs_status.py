@@ -6,15 +6,16 @@ Responsibilities:
   - Count the shown works (`outputs_checks.shown_project`) with and without PDF, the excluded works and the shown resources;
     the evidence items of the shown works and resources by their status (`evidence_items`: the graph projection's
     items of those owners, `outputs_graph_data.project_graph`, plus every stored slide statement of the shown works,
-    `outputs_checks.slide_statements`, the statuses of `outputs_checks.item_status`); every other work count and key
-    list holds shown works only
+    `outputs_checks.slide_statements`, the statuses of `outputs_checks.item_status`; an item that needs no quote has none
+    and does not count); every other work count and key list holds shown works only
   - List those evidence items once (`evidence_items`), which the check report also draws its open lists and quotes from
   - Name the works whose bibliography was not found (`outputs_checks.bibliography_found`), whose stored classification
     the project would refuse (`project_store.classification_problems`) and, only when the project's outputs name `pptx`,
     the works with a detail slide (`outputs_slides.has_texts`, the deck's own test), a choice that is no gap
   - Name what the project lacks (`project_hints`, one `Hint` per gap, in a fixed order): works without a building block,
     blocks without a work, method groups none of whose blocks (those of their subgroups included) a work uses, guiding
-    questions no implementation is assigned to, clusters and sub-themes without a work, keywords no work carries,
+    questions no implementation is assigned to, short answers no output shows because a source of theirs is excluded
+    (by their question, the project's own by its title), clusters and sub-themes without a work, keywords no work carries,
     methods, areas, method families, matrix codes and aspects that no work uses, methods in use without a family,
     blocks and leaf clusters of more than `LARGE_GROUP` works, topic clusters with works but none of the first tier, a
     tier that repeats the area, works without a link to another work, a project without any code or weights link, and
@@ -29,7 +30,7 @@ Responsibilities:
 Design principles:
   - Read only: no lock, no write; every rule is the one its owner applies, none is repeated here
   - Hints only: they refuse nothing and change no exit status, stored data or other output than `status` and the check
-    report; every count and name covers the shown works alone
+    report; every count and name covers the shown works alone, but for the answers, of which the shown project lacks some
 
 This module does NOT:
   - Read page texts, verify quotes, query an API or print anything (`cli_status` does)
@@ -60,6 +61,7 @@ HintName = Literal[
     "blocks_without_work",
     "groups_without_work",
     "questions_without_implementation",
+    "answers_without_source",
     "clusters_without_work",
     "keywords_without_work",
     "entries_without_work",
@@ -155,15 +157,17 @@ def _per_question(taxonomy: store.Taxonomy, works: Collection[schema.Work]) -> C
     return tuple((question.name, assigned[question.id]) for question in taxonomy.guiding_questions)
 
 
-def evidence_items(project: store.Project) -> Sequence[tuple[str, str, str, str]]:
-    """Return owner id, item path, text and status of every evidence item of the shown works and resources.
+def evidence_items(project: store.Project) -> Sequence[tuple[str, str, str, checks.Status | None]]:
+    """Return owner id, item path, text and status (None for an item that needs no quote) of every evidence item of the shown works and resources.
 
     The graph projection's items first (a resource's owner id is its node id, never a work key), then the stored slide
     statements of the shown works; the items of an excluded work or resource are left out.
     """
     works = checks.shown_project(project).works
     graph = graph_data.project_graph(project).evidence
-    items = [(item.owner, item.path, item.text, item.status) for item in graph if item.owner in works or item.owner not in project.works]
+    items: list[tuple[str, str, str, checks.Status | None]] = [
+        (item.owner, item.path, item.text, item.status) for item in graph if item.owner in works or item.owner not in project.works
+    ]
     slides_of = ((key, work, path, statement) for key, work in works.items() for path, statement in checks.slide_statements(work))
     return items + [(key, path, statement.text, checks.item_status(work, path)) for key, work, path, statement in slides_of]
 
@@ -282,7 +286,7 @@ def _unquoted_numbers(works: Sequence[schema.Work]) -> list[str]:
 
 
 def project_hints(project: store.Project) -> tuple[Hint, ...]:
-    """Return what the shown works of the project lack (module responsibilities), in a fixed order, a hint with nothing to name left out."""
+    """Return what the project lacks as it is shown (module responsibilities), in a fixed order, a hint with nothing to name left out."""
     shown = checks.shown_project(project)
     works, taxonomy = list(shown.works.values()), shown.taxonomy
     used = {work.key: _blocks_of(work) for work in works}
@@ -290,6 +294,9 @@ def project_hints(project: store.Project) -> tuple[Hint, ...]:
     carried = {term for work in works for term in work.display.keywords}
     methods = {work.classification.method for work in works}
     empty_clusters, large_clusters, without_first_tier = _cluster_hints(shown, works)
+    answers = [(project.settings.title, project.settings.answer, shown.settings.answer)]  # each name with the stored answer and the shown one
+    pairs = zip(project.taxonomy.guiding_questions, taxonomy.guiding_questions, strict=True)
+    answers += [(question.name, question.answer, left.answer) for question, left in pairs]
 
     def named(name: HintName, names: Sequence[str]) -> Hint:
         return Hint(name, len(names), tuple(names))
@@ -301,6 +308,7 @@ def project_hints(project: store.Project) -> tuple[Hint, ...]:
         named("blocks_without_work", [block.name for block in blocks if not per_block[block.id]]),
         named("groups_without_work", _unused_groups(taxonomy.method_groups, per_block)),
         named("questions_without_implementation", [name for name, count in _per_question(taxonomy, works) if not count]),
+        named("answers_without_source", [name for name, stored, left in answers if stored and not left]),
         named("clusters_without_work", empty_clusters),
         named("keywords_without_work", list(dict.fromkeys(term for group in taxonomy.keywords for term in group.terms if term not in carried))),
         named("entries_without_work", _unused_entries(shown, works)),

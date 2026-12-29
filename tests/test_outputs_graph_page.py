@@ -24,10 +24,13 @@ Responsibilities:
     empty-result note, and none in a menu with one entry; the methods menu
     naming each code; the question picker and the search hint only for the kinds the project has; «Gesamtnetz»
     putting dragged nodes back in both maps, where a drag moves the map and only the selected node by itself, whose own
-    edges alone take new routes; «Nur Nachbarn» opening the compact view, also of an unused block, which «Kompakt» leaves; the matrix filter offering
+    edges alone take new routes; every arrow head just outside the drawn shape of its target at three scales;
+    «Nur Nachbarn» opening the compact view, also of an unused block, which «Kompakt» leaves; the matrix filter offering
     single codes only and finding a combined cell by each of them; a matrix code with a colour
     drawn in it on a work's matrix card in each theme and one without a colour not; one menu and one card block per matrix with a cell,
-    a code of two matrices with the meaning, colour and legend of its own; a tier key
+    a code of two matrices with the meaning, colour and legend of its own; a rating the code could not confirm marked on
+    the card, an item that needs no quote listed without a badge and in no count; a pair of works named in the details by
+    the role the map draws, its other roles with their quotes; a tier key
     kept inside its attribute; links only to http(s) or relative targets; a selected work's sub-theme in the cluster
     context box and its PDF link through its folder below `pdfs/`; the status, locators and text of every
     evidence item with exact counts, in groups closed at first that name their worst status; an item's further passage
@@ -42,11 +45,14 @@ Responsibilities:
     lifting the paths of a family and the relations of a type, the templates of a block and its variants shown first, a
     symbol per family in every section, the map's commands gone and each part folding at its heading; the dark start
     of a dark build under a light system setting and the toggle to light, the light start of a light build under a dark
-    system setting and a stored choice winning over it; an English project without German interface words
+    system setting and a stored choice winning over it; an English project without German interface words; the short
+    answers in the start panel and in their question's panel, their texts as text, with a button to each work and none
+    of this without answers, and the PDF link of a work that holds the preprint naming it
   - The search ranking a title before every other hit and an implementation without an assignment opening its work; the
     question menu with descriptions; a card naming its links by kind and showing an address once, a refused link
     counting nowhere; the table of the most used works (counts by strongest role, shared authors, sorting, selection,
-    cluster and filter); the author groups behind a work's foreign users;
+    cluster and filter), a row unfolding to the connections it counts; the outline from the questions to the works;
+    the author groups behind a work's foreign users;
     discs growing with incoming relations and the second tier's ring in whole dashes
   - Every browser test asserts on close that the page raised no error and requested nothing but itself
 
@@ -132,9 +138,9 @@ _PICK_PART_OF_COMBINED = """() => {
 _REGIONS = ("Diffusion image generators", "Guided sampling and evaluation", "Latent diffusion", "Inpainting models", "Validation data")
 _GERMAN = (  # interface words of the German page that an English page must not show
     *("Arbeit", "Leitfrage", "Baustein", "Methodengruppe", "Ressource", "Verbindung", "Knoten", "Themencluster", "Wissensgraph"),
-    *("Ohne PDF", "Füllung", "Jahresrand", "Verfügbarkeit", "Stufe", "Rand", "Kreis", "Thema", "Gezählt", "bauen", "eigene", "gemeinsam"),
+    *("Ohne PDF", "Füllung", "Verfügbarkeit", "Stufe", "Rand", "Kreis", "Thema", "Gezählt", "bauen", "eigene", "gemeinsam"),
     *("Prüfstand", "geprüft", "fehlt", "Zitat", "Ohne Zuordnung", "einblenden", "Schlagw", "Einpassen", "Gesamtnetz", "Zuordnung"),
-    *("genügt", "nötig", "Häkchen"),
+    *("genügt", "nötig", "Häkchen", "beantwortet", "Fassung"),
 )
 
 
@@ -729,7 +735,7 @@ def test_the_legend_and_its_help_name_the_tiers_of_the_project(browser: "Browser
     opened.close()
     first, both = "A · Tier A hat einen durchgezogenen violetten Rand", ", B2 · Tier B2 einen gestrichelten korallfarbenen Rand"
     assert [part in text for part in (f"{first}.", f"{first}{both}.")] == [len(tiers) == 1, len(tiers) > 1]
-    assert (f"steht das Kürzel im Kreis: {', '.join(tiers)}." in text, "Rand" in text, "«Literaturstufe»" in text) == (bool(tiers),) * 3
+    assert (f"steht das Kürzel im Kreis: {', '.join(tiers)}." in text, "Rand" in text, "«Stufe»" in text) == (bool(tiers),) * 3
     assert entries == [[tier, f"Tier {tier}"] for tier in tiers] + ([["", "Ohne Stufe"]] if len(tiers) == 1 else [])
 
 
@@ -1152,6 +1158,67 @@ def test_the_table_of_the_most_used_works_ranks_by_others_and_follows_the_filter
     assert (selected, isolated, filtered) == ("Other", [third], [["Base", "0 + 1 eigene", "0", "0"]])
 
 
+def test_a_most_used_work_unfolds_to_the_connections_its_numbers_count(browser: "Browser", tmp_path: Path) -> None:
+    works = {
+        "Base": {"year": 2010},
+        "Old": {"year": 2015, "relations": [("cites", "Base"), ("uses", "Base")]},
+        "New": {"year": 2024, "relations": [("extends", "Base"), ("cites", "Old")]},
+        "Rival": {"year": 2020, "relations": [("compares", "Base")]},
+    }
+    opened = _Tab(browser, _write_page(_network(works), tmp_path / "graph.html"))
+    page = opened.page
+    page.click(".usedWorks > summary")
+    toggle, links = page.locator('[data-used-open="Base"]'), page.locator(".usedWorks .usedLinks")
+    closed = (toggle.get_attribute("aria-expanded"), links.count())
+    toggle.click()
+    read = """() => [...document.querySelectorAll('.usedLinks .typeGroup')].map(
+        g => [g.dataset.type, g.open, ...[...g.querySelectorAll('.usedLink > summary b')].map(b => b.textContent)])"""
+    unfolded = page.evaluate(read)
+    page.locator(".usedLink > summary").first.click()
+    quote = page.locator(".usedLink[open] q").first.is_visible()
+    page.locator(".usedLink[open] .ev button").first.click()  # to the work and back: the row is still unfolded
+    selected = page.evaluate("S.sel")
+    page.click("#home")
+    kept = [page.evaluate(read), page.locator(".usedLink[open] > summary b").all_text_contents()]
+    page.locator(".usedLinks .typeGroup > summary").nth(1).click()
+    page.click('[data-used-sort="year"]')
+    sorted_ = [group[1] for group in page.evaluate(read)]
+    page.locator(".usedLink[open] > summary").click()
+    page.click('[data-used-sort="year"]')
+    shut = page.locator(".usedLink[open]").count()
+    page.click('[data-used-open="Base"]')
+    after = links.count()
+    opened.close()
+    assert closed == ("false", 0)
+    assert unfolded == [["extends", True, "New", "Old"], ["compares", False, "Rival"]]
+    assert (kept, sorted_, shut) == ([unfolded, ["New"]], [True, True], 0)  # with the passage that was open, until it is closed
+    assert (quote, selected, after) == (True, "New", 0)
+
+
+def test_the_outline_leads_from_each_question_over_its_groups_and_blocks_to_the_works(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_incomplete("none"), tmp_path / "graph.html"))
+    page = opened.page
+    page.click(".guideOutline > summary")
+    page.evaluate("document.querySelectorAll('.guideOutline .outlineRow').forEach(row => { row.open = true; })")
+    read = """() => [...document.querySelectorAll('.guideOutline .outlineRow, .guideOutline .outlineLeaf')].map(row => [
+        ...['.outlineName button', '.outlineName small'].map(part => row.querySelector(part).textContent),
+        [...row.querySelectorAll(':scope > .outlineWorks > button')].map(work => work.dataset.val)])"""
+    rows = page.evaluate(read)
+    page.locator('.guideOutline [data-val="block:A001"]').click()
+    selected = page.evaluate("S.sel")
+    page.click("#home")
+    kept = page.locator(".guideOutline .outlineRow[open]").count()
+    page.click('[data-legend-rel="belongs"]')  # a block whose connections are hidden has nothing to unfold
+    bare = page.evaluate(read)
+    page.click('[data-legend-rel="task"]')
+    gone = page.locator(".guideOutline").count()
+    opened.close()
+    assert rows == [["Guide", "1 Baustein · 1 Arbeit", []], ["Group", "1 Baustein · 1 Arbeit", []], ["Block", "1 Arbeit", [HUB]]]
+    assert (selected, kept) == ("block:A001", 3)
+    assert bare == [["Guide", "1 Baustein · 0 Arbeiten", []], ["Group", "1 Baustein · 0 Arbeiten", []], ["Block", "0 Arbeiten", []]]
+    assert gone == 0
+
+
 def test_a_work_names_the_author_groups_behind_its_foreign_users_only_when_they_are_fewer(browser: "Browser", tmp_path: Path) -> None:
     works = {
         "Base": {"authors": ["Bo Lind"]},
@@ -1198,18 +1265,52 @@ def test_a_long_table_of_the_most_used_works_shows_its_first_rows_until_all_are_
     assert seen == [(20, "Alle zeigen 26", "false"), (26, "Weniger zeigen 20", "true"), (20, "Alle zeigen 26", "false")]
 
 
-def test_a_disc_grows_with_the_works_that_use_it_and_the_second_tier_ring_has_whole_dashes_at_every_size(browser: "Browser", tmp_path: Path) -> None:
+def test_a_disc_grows_with_the_works_that_use_it_and_shrinks_more_slowly_than_the_map(browser: "Browser", tmp_path: Path) -> None:
     opened = _Tab(browser, _write_page(_star(), tmp_path / "graph.html"), width=390)
-    radius = "id => Number(document.querySelector(`#nodes .node[data-id='${id}'] .nshape`).getAttribute('r'))"
-    radii = [opened.page.evaluate(radius, name) for name in ("Method", "Survey")]
-    dashes = """zoom => { cameraTo(zoom, S.cam.x, S.cam.y); paintNetwork(); const scale = svg.getScreenCTM().a;
-      return [...document.querySelectorAll('.yearTierRing')].map(c => 2 * Math.PI * c.getAttribute('r') * scale
-        / c.getAttribute('stroke-dasharray').split(' ').reduce((sum, part) => sum + Number(part), 0)); }"""
-    counts = [{round(count, 3) for count in opened.page.evaluate(dashes, zoom)} for zoom in (0.45, 1, 6)]
+    seen = """scale => { cameraTo(scale * nativeZoom(), S.cam.x, S.cam.y);
+      const width = id => document.querySelector(`#nodes .node[data-id='${id}'] .nshape`).getBBox().width;
+      const grown = id => document.querySelector(`#nodes .node[data-id='${id}'] .nshape`).transform.baseVal.consolidate().matrix.a;
+      const rings = [...document.querySelectorAll('.yearTierRing')].map(c => [2 * Math.PI * c.getAttribute('r') * scale,
+   c.getAttribute('stroke-dasharray')]);
+      return {radii: ['Method', 'Survey'].map(id => width(id) / 2), grown: grown('Survey'),
+        dashes: rings.map(([turn, dash]) => dash === 'none' ? 0 : turn / dash.split(' ').reduce((sum, part) => sum + Number(part), 0))}; }"""
+    far, half, near = (opened.page.evaluate(seen, scale) for scale in (0.1, 0.5, 2))
+    first = opened.page.evaluate("document.querySelector('#nodes .node').dataset.id")
     opened.close()
-    assert radii == [14, 10]  # the largest disc from 20 incoming relations on, the smallest without one
-    assert [min(found) >= 6 and all(n == int(n) for n in found) for found in counts] == [True] * 3
-    assert (min(counts[0]), min(counts[2]) > 6) == (6, True)  # the smallest ring needs the minimum
+    assert far["radii"] == pytest.approx([28, 12], abs=0.1)  # the most used work and one no work uses, in map units
+    assert first == "Method"  # the largest disc lies below the others
+    assert (far["grown"] > half["grown"] > 1, near["grown"]) == (True, 1)
+    assert far["grown"] * 0.1 < half["grown"] * 0.5  # still smaller on the screen the further out
+    assert set(far["dashes"]) == {0}  # far out a whole ring, closer whole dashes
+    assert all(count >= 6 and count == pytest.approx(round(count)) for view in (half, near) for count in view["dashes"])
+
+
+def test_an_arrow_head_ends_just_outside_the_shape_its_link_leads_to_at_every_scale(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(graph_data.project_graph(shared.project()), tmp_path / "graph.html"))
+    tips = """scale => { cameraTo(scale * nativeZoom(), S.cam.x, S.cam.y);
+      const head = Number(document.querySelector('#defs marker').getAttribute('markerWidth'));
+      return [...document.querySelectorAll('#paths .netedge')].map(line => {
+        const end = line.getPointAtLength(line.getTotalLength()), node = scene.nodes.find(n => n.id === line.dataset.to);
+        const shape = nodeEls.get(node.id).querySelector('.nshape'), drawn = shape.transform.baseVal.consolidate().matrix.inverse();
+        const held = Math.hypot(end.x - node.x, end.y - node.y), tip = held - HEAD_HELD * head;
+        const inside = far => { const place = svg.createSVGPoint();
+          place.x = node.x + (end.x - node.x) * far / held; place.y = node.y + (end.y - node.y) * far / held;
+          return shape.isPointInFill(place.matrixTransform(drawn)); };
+        return [shapeOf(node.id), inside(tip), inside(tip - Math.max(2.5, 3 / scale))]; }); }"""
+    seen = {scale: opened.page.evaluate(tips, scale) for scale in (0.15, 0.6, 2)}
+    opened.close()
+    assert {shape for shape, *_ in seen[2]} >= {"circle", "diamond", "square"}
+    assert all((covered, near) == (False, True) for rows in seen.values() for _, covered, near in rows)
+
+
+def test_the_tier_ring_row_of_the_legend_switches_the_rings_off_and_on(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_tiered(("A", "B")), tmp_path / "graph.html"))
+    switch, seen = opened.page.locator("#nodeLegend [data-tier-rings]"), []
+    for _ in range(3):
+        seen.append((switch.get_attribute("aria-pressed"), opened.page.locator(".yearTierRing").count() > 0))
+        switch.click()
+    opened.close()
+    assert seen == [("true", True), ("false", False), ("true", True)]
 
 
 def test_a_dragged_node_reroutes_only_its_own_edges_and_the_whole_network_button_puts_it_back(browser: "Browser", tmp_path: Path) -> None:
@@ -1386,9 +1487,80 @@ def test_a_card_shows_one_block_per_matrix_with_a_cell_and_the_scope_once_below_
     hub, second, bare = cards.values()
     assert hub["blocks"] == [["<b>Inputs</b>", False], ["Tasks", True]]
     empty = ["o. B.", "Ohne Bewertung"]
-    assert [cell[:2] for cell in hub["cells"]] == [["T", "Taken in"], empty, ["T+E", "Trained + Tested"], empty]
-    assert (second["blocks"], second["cells"][1]) == ([["<b>Inputs</b>", False]], ["T", "Taken in", "rgb(11, 93, 140)"])  # its own matrix's colour
+    assert [cell[:2] for cell in hub["cells"]] == [["T", "Taken in · fehlt"], empty, ["T+E", "Trained + Tested · fehlt"], empty]  # no quote
+    assert (second["blocks"], second["cells"][1]) == ([["<b>Inputs</b>", False]], ["T", "Taken in · fehlt", "rgb(11, 93, 140)"])  # its own colour
     assert (bare["blocks"], bare["line"]) == ([], "<b>Inputs</b> · Ohne Bewertung")
+
+
+def _rated() -> graph_data.GraphData:
+    """Return the fixture with an unverified, a verified and an open rating of the hub, an open one alone of the second work and a catalogue setup."""
+    project = shared.project()
+    columns = [schema.MatrixColumn(key=key, label=key) for key in ("camera", "radar", "lidar")]
+    codes = [
+        schema.MatrixCode(code="B", meaning="Balance", colour=schema.Colour(light="#0b5d8c", dark="#8fd3ff")),
+        schema.MatrixCode(code="V", meaning="Checked"),
+        schema.MatrixCode(code="?", meaning="Open"),
+    ]
+    settings = project.settings.model_copy(update={"matrices": [schema.MatrixSpec(key="m", label="Matrix", columns=columns, codes=codes)]})
+    review = shared.locator("verified").model_copy(update={"status": "needs_review"})
+    rated = schema.WorkMatrix(cells={"camera": "B", "radar": "V", "lidar": "?"}, locators={"camera": review, "radar": shared.locator("verified")})
+    first, second = project.works.values()
+    works = {
+        first.key: first.model_copy(update={"matrix": rated}),
+        second.key: second.model_copy(update={"matrix": schema.WorkMatrix(cells={"lidar": "?"})}),
+    }
+    setup = schema.Statement(text="Mounted in front", locator=shared.locator())
+    product = schema.Product(category="c", configuration="k", model="m", price=schema.Price(text="on request"), setup=setup)
+    resources = {key: item.model_copy(update={"product": product}) for key, item in project.resources.items()}
+    return graph_data.project_graph(store.Project(settings, project.taxonomy, works, resources))
+
+
+def test_a_card_marks_only_the_rating_that_is_not_confirmed(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_rated(), tmp_path / "graph.html", dark=False), fragment="#paper=" + HUB)
+    cells = opened.page.evaluate("""[...document.querySelectorAll('#info .compactMatrix abbr')].map(
+      a => [a.textContent, a.title, a.getAttribute('aria-label'), getComputedStyle(a).fontStyle, getComputedStyle(a).color])""")
+    group = opened.page.locator('#info [data-check-group="matrix:0"]')
+    assert (group.locator(".branchCount").text_content(), group.locator("li").count()) == ("2", 3)  # the open rating is listed, not counted
+    opened.close()
+    assert cells == [
+        ["B", "Balance · ungeprüft", "B · ungeprüft", "italic", "rgb(11, 93, 140)"],  # a coloured code keeps its colour
+        ["V", "Checked", None, "normal", "rgb(83, 100, 90)"],
+        ["?", "Open", None, "normal", "rgb(83, 100, 90)"],
+    ]
+
+
+def test_an_item_that_needs_no_quote_is_listed_without_a_badge_and_counts_nowhere(browser: "Browser", tmp_path: Path) -> None:
+    second = shared.KEYS[1]
+    path = _write_page(_rated(), tmp_path / "graph.html")
+    opened = _Tab(browser, path, fragment="#paper=" + second)
+    page = opened.page
+    panel = page.locator("#info [data-check-panel]")
+    assert panel.locator("li[data-check-item]").count() == 1  # the open rating stays listed
+    assert panel.locator(".checkChip, .branchCount").count() == 0  # neither the panel nor its group nor the item wears a badge, nor a number
+    assert [text.split()[-1] for text in panel.locator("[data-check-count]").all_text_contents()] == ["0", "0", "0"]
+    page.click('#nodeLegend [data-check="verified"]')
+    assert page.locator(f'#nodes .node.checkDim[data-id="{second}"]').count() == 1  # an unquoted item matches no status
+    opened.close()
+    opened = _Tab(browser, path, fragment="#resource=resource%3Ar1")
+    setup = opened.page.locator('#info [data-check-panel] [data-check-item="resource:r1/product.setup"]')
+    assert (setup.locator(".checkLocator").text_content(), setup.locator(".checkChip, .checkNote").count()) == ("Seite 3 · Sec. 2", 0)
+    opened.close()
+
+
+def test_the_details_name_a_pair_of_works_by_the_role_the_map_draws_and_keep_its_other_roles(browser: "Browser", tmp_path: Path) -> None:
+    project = shared.project()
+    relations = [
+        schema.Relation(id=f"r{number}", role=role, target=shared.KEYS[1], detail=f"{role} it", citing=shared.locator("verified"))
+        for number, role in enumerate(("compares", "uses"), 1)
+    ]
+    works = {**project.works, HUB: project.works[HUB].model_copy(update={"relations": relations})}
+    graph = graph_data.project_graph(store.Project(project.settings, project.taxonomy, works, project.resources))
+    opened = _Tab(browser, _write_page(graph, tmp_path / "graph.html"), fragment="#paper=" + HUB)
+    drawn = opened.page.locator(f'#litPaths .netedge[data-from="{HUB}"][data-to="{shared.KEYS[1]}"]')
+    pair = opened.page.locator("#info .focusedEvidence .ev.edge", has=opened.page.locator(f'[data-check-item="{HUB}/relations[r1]"]'))
+    assert (drawn.get_attribute("data-rel"), pair.get_attribute("data-type")) == ("extends", "extends")
+    assert pair.locator(".checkProof q").all_text_contents() == ["a quote", "a quote"]  # each role with its own quote
+    opened.close()
 
 
 def test_blocks_of_the_same_name_are_one_node_per_id(tab: _Tab) -> None:
@@ -1467,7 +1639,8 @@ def test_the_four_check_choices_dim_exactly_what_does_not_match(tab: _Tab, built
     page, evidence = tab.page, built[0].evidence
     statuses: defaultdict[str, set[str]] = defaultdict(set)
     for item in evidence:
-        statuses[item.owner].add(item.status)
+        if item.status is not None:
+            statuses[item.owner].add(item.status)
     nodes = page.evaluate("[...document.querySelectorAll('#nodes .node')].map(n => n.dataset.id)")
     assert page.locator("#nodeLegend [data-check] span").all_text_contents() == ["alle", "geprüft", "ungeprüft", "fehlt"]
     totals = Counter(item.status for item in evidence)
@@ -1686,17 +1859,65 @@ def test_a_route_label_takes_its_own_routes_family_beside_another_route_between_
     assert families == ["clock"]  # the labelled route's family, not the later route's `data`
 
 
+def _answered(language: schema.Language = "de") -> graph_data.GraphData:
+    """Return the shared fixture with answers and the hub's PDF the preprint.
+
+    The project's own answer is verified, that of its question unverified, and a third one is to a question off the map.
+    """
+    project = shared.project(language)
+    hub = project.works[HUB]
+    assert hub.metadata.pdf is not None
+    pdf = hub.metadata.pdf.model_copy(update={"source": "https://arxiv.org/pdf/2001.00001"})
+    doubted = shared.locator("verified").model_copy(update={"page": 3, "status": "needs_review"})
+    relations = [hub.relations[0].model_copy(update={"citing": doubted}), *hub.relations[1:]]
+    hub = hub.model_copy(update={"metadata": hub.metadata.model_copy(update={"pdf": pdf, "doi": "10.1/x"}), "relations": relations})
+
+    def answer(text: str, item: str) -> schema.Answer:
+        return schema.Answer(text=text, sources=[schema.AnswerSource(work=HUB, item=item)])
+
+    question = project.taxonomy.guiding_questions[0].model_copy(update={"answer": answer("Drift <b>decides</b>.", "relations[r1]")})
+    loose = schema.GuidingQuestion(id="T9", name="Off <i>map</i>", task="t", description="d", answer=answer("Too.", "relations[r2]"))
+    taxonomy = dataclasses.replace(project.taxonomy, guiding_questions=(question, loose))
+    settings = project.settings.model_copy(update={"answer": answer("Both cite.", "relations[r2]")})
+    works = {**project.works, HUB: hub}
+    graph = graph_data.project_graph(store.Project(settings, taxonomy, works, project.resources))
+    return dataclasses.replace(graph, nodes=tuple(node for node in graph.nodes if node.id != "question:T9"))
+
+
+def test_the_answers_stand_in_the_start_and_question_panel_and_the_preprint_is_named(browser: "Browser", tmp_path: Path, tab: _Tab) -> None:
+    assert tab.page.locator("#info .shortAnswers, #info .answer").count() == 0  # a project without answers
+    opened = _Tab(browser, _write_page(_answered(), tmp_path / "graph.html"))
+    page = opened.page
+    start = page.locator("#info .shortAnswers[open]")
+    assert start.locator(".answer > p").all_inner_texts() == ["Both cite.", "Drift <b>decides</b>. ungeprüft", "Too."]
+    assert start.locator(".answerList > li > strong").all_inner_texts() == ["Off <i>map</i>"]  # no button: the map does not hold it
+    assert start.locator(".answerSources > li > a").all_inner_texts() == ["PDF · Seite 2 ↗", "PDF · Seite 3 ↗", "PDF · Seite 2 ↗"]
+    assert start.locator(".answerSources q").all_text_contents() == ["a quote"] * 3
+    start.locator(".answerList > li > button").click()
+    card = page.locator('#info [data-guide="question:T1"]')
+    assert card.locator("h2 + .answer > p").inner_text() == "Drift <b>decides</b>. ungeprüft"
+    card.locator(".answerSources button").click()
+    assert page.evaluate("S.sel") == HUB
+    link = page.locator("#info .primaryAccess a").first
+    assert (link.inner_text(), (link.get_attribute("title") or "").startswith("Das PDF ist die arXiv-Fassung")) == ("PDF (Preprint) ↗", True)
+    opened.close()
+
+
 def test_an_english_project_shows_no_german_interface_word(browser: "Browser", tmp_path: Path) -> None:
-    graph = _changed(_tiered(("A",), "en"), lambda work: dataclasses.replace(work, keywords=("fog",)))  # one work has neither a tier nor a PDF
+    graph = _changed(_tiered(("A",), "en"), lambda work: dataclasses.replace(work, keywords=("fog",), preprint=True))  # one work has no tier, no PDF
     graph = dataclasses.replace(graph, vocabulary=dataclasses.replace(graph.vocabulary, keyword_menus=(("Weather", ("fog",)),)))
+    graph = dataclasses.replace(graph, answers=_answered("en").answers)
     path = _write_page(graph, tmp_path / "graph.html")
     opened = _Tab(browser, path, fragment="#paper=" + HUB)
-    text = opened.page.evaluate(
-        """() => { const body = document.body.cloneNode(true); body.querySelectorAll('script,style').forEach(e => e.remove());
+    read = """() => { const body = document.body.cloneNode(true); body.querySelectorAll('script,style').forEach(e => e.remove());
         const attributes = [...document.querySelectorAll('*')].flatMap(e => ['title', 'aria-label', 'placeholder'].map(a => e.getAttribute(a) || ''));
-        return [document.title, body.textContent, usedTable(usedWorks()), ...attributes].join('\\n'); }"""
-    )
+        const unfolded = [usedTable(usedWorks()), ...usedWorks().map(row => usedLinks(row.id)), ...guideOutline()];
+        return [document.title, body.textContent, ...unfolded, ...attributes].join('\\n'); }"""
+    text = opened.page.evaluate(read)
+    opened.page.evaluate("(clearSelection(), paintNetwork(), updateDetail())")  # the start panel with the answers
+    text += opened.page.evaluate(read)
     opened.close()
+    assert "In short" in text
     assert [word for word in _GERMAN if word in text] == []
 
 

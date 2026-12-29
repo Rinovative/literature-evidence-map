@@ -8,6 +8,7 @@ Responsibilities:
   - Check the author field (the split names as `Family, Given`, one without given part braced; display names, braced
     when they hold «and»), the one-pass escaping with UTF-8 kept, the bare DOI and the page range with any
     dash written `--`, and that the same works give the same bytes in key order
+  - Check the mark of a work no provider gave, and that `select` finds its block and one from a database
   - Check the cited keys of a BibTeX and a biblatex `.aux`, a `.tex` with its spaced and unbraced includes and a key
     list, the refusal of a wildcard before anything is written, the subset of `bib-subset` with an unknown key (exit
     1, the known entry written), and that a second subset of the name replaces the first, whose changes by hand are kept
@@ -41,8 +42,9 @@ NOW = dt.datetime(2026, 12, 19, 14, 5, tzinfo=dt.UTC)
 
 
 def _work(key: str = KEY, publication: dict[str, Any] | None = None, **metadata: object) -> schema.Work:
-    """Return a work by Jane Doe from 2020 with the given publication data and metadata fields."""
+    """Return a work by Jane Doe from 2020, identified by OpenAlex, with the given publication data and metadata fields."""
     fields = {"title": "Flow of Pixels", "citation_label": "Doe (2020)", "authors": ["Jane Doe"], "year": 2020, "publication": publication}
+    fields["identified_from"] = {"artifact": "openalex", "ref": "W1"}
     record = {"key": key, "legacy_id": key[:4], "metadata": fields | metadata, "classification": {"core": False}, "display": {"title": "Flow"}}
     return schema.Work.model_validate(record)
 
@@ -130,6 +132,13 @@ def test_the_same_works_give_the_same_bytes_in_key_order() -> None:
     assert text.index(f"@misc{{{KEY},") < text.index(f"@misc{{{OTHER},")
     assert "\r" not in text
     assert text.endswith("}\n")
+
+
+def test_the_entry_of_a_work_no_provider_gave_is_marked_as_entered_by_hand_and_the_subset_finds_both_kinds() -> None:
+    data = bib.render({KEY: _work(), OTHER: _work(OTHER, identified_from=None)}, "en")[0]
+    assert f"\n@comment{{{KEY}: from the database, not checked against the PDF}}\n".encode() in data
+    assert f"\n@comment{{{OTHER}: entered by hand, found in no database}}\n".encode() in data
+    assert bib.select(data, [OTHER, KEY]) == (data, ())
 
 
 @pytest.mark.parametrize(

@@ -18,9 +18,11 @@ Design principles:
   - Only one work is cited at a place: a title inside a longer matching one gives way to it, a title the text continues
     with a part marker is another part (open when no longer title matches), and of works with equal titles only the one
     whose year the entry holds counts
-  - The first author's surname stands as a whole word at most `_AUTHOR_REACH` letters before the title with no entry
-    border between (`_BORDER`); the pair is open when a title of fewer than `_LONG_TITLE` letters has not its year in the
-    entry, or a longer one only years more than one off, perhaps another version of the work
+  - The first author's surname stands as a whole word before the title with no entry border between (`_BORDER`), at most
+    `_AUTHOR_REACH` letters plus those of all the work's author names away: an entry prints the author list between the
+    two, so the reach depends on the work and grows with a long list
+  - The pair is open when a title of fewer than `_LONG_TITLE` letters has not its year in the entry, or a longer one only
+    years more than one off, perhaps another version of the work
   - A pair only OpenAlex names is listed, never proposed: its reference lists hold works the PDF does not cite
 
 This module does NOT:
@@ -53,7 +55,7 @@ from . import sources_typography as typography
 UPDATE_FILE = common.paths.REPORTS / "cite-links.yaml"
 REPORT_FILE = common.paths.REPORTS / "cite-links.md"
 _LONG_TITLE = 30  # letters from which a title needs no year beside it
-_AUTHOR_REACH = 160  # the letters before a title within which its first author's surname starts
+_AUTHOR_REACH = 160  # the letters before a title beside its author names' within which the surname starts; the characters `_same_part` reads
 _ENTRY_REACH = 300  # the characters after a title in which a short title's year may stand, up to the entry's border
 _MAX_QUOTE = 200  # characters of a quote
 _CONFIRMED = ("verified", "verified_normalized")  # the statuses of a quote found in the page texts
@@ -122,13 +124,14 @@ class Links:
 
 @dataclass(frozen=True, slots=True)
 class _Title:
-    """What the match compares of a work: the letters of title and first author's surname, its year and the numbers of its title."""
+    """What the match compares of a work: the letters of title and first author's surname, its year, its title's numbers and its author reach."""
 
     key: str
     letters: str
     surname: str
     year: int | None
     numbers: frozenset[str]
+    reach: int  # the letters before the title within which the surname starts
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +150,8 @@ def _numbers(text: str) -> frozenset[str]:
 
 def _title(work: schema.Work) -> _Title:
     meta = work.metadata
-    return _Title(work.key, *identify.title_key(meta.title, meta.authors), meta.year, _numbers(typography.clean_title(meta.title)))
+    reach = _AUTHOR_REACH + sum(len(identify.letters(name)) for name in meta.authors)
+    return _Title(work.key, *identify.title_key(meta.title, meta.authors), meta.year, _numbers(typography.clean_title(meta.title)), reach)
 
 
 def _references(pages: Sequence[str]) -> _References | None:
@@ -200,15 +204,15 @@ def _same_part(text: _References, start: int, end: int, title: _Title) -> bool:
     return not _BARE_PART.match(after) or (following is not None and following[1] in title.numbers)
 
 
-def _author(text: _References, start: int, surname: str) -> int | None:
-    """Return the raw position of the last whole word equal to the surname before the title's letter `start`, None beyond reach or an entry border."""
-    title, low = text.index[start], text.index[max(0, start - _AUTHOR_REACH)]
+def _author(text: _References, start: int, work: _Title) -> int | None:
+    """Return the raw position of the last whole word equal to the work's surname before the title's letter `start`, None beyond reach or a border."""
+    title, low = text.index[start], text.index[max(0, start - work.reach)]
     last = text.index[start - 1] + 1 if start else 0  # a line ending with the year right before the title is no border
     while low and not text.raw[low - 1].isspace():
         low -= 1
     for word in reversed(_words(text.raw[low:title])):
         start -= len(word)
-        if word == surname:
+        if word == work.surname:
             return None if _BORDER.search(text.raw, text.index[start], last) else text.index[start]
     return None
 
@@ -259,7 +263,7 @@ def _cited(citing: str, pages: Sequence[str], text: _References, titles: Iterabl
     for (start, end), works in sorted(_hits(text, titles).items(), key=lambda item: item[0]):
         first, stop = text.index[start], text.index[end - 1] + 1
         page = bisect_right(text.pages, first)
-        authors = {title: at for title in works if (at := _author(text, start, title.surname)) is not None}
+        authors = {title: at for title in works if (at := _author(text, start, title)) is not None}
         parts = {title: at for title, at in authors.items() if _same_part(text, first, stop, title)}
         dated = {title: at for title, at in parts.items() if title.year in _years(text, at, stop)} if len(parts) > 1 else parts
         for title, at in (dated or parts or authors).items():

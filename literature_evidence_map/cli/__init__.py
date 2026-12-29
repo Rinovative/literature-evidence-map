@@ -15,6 +15,8 @@ Command modules:
 - cli_store: `store`, the operating agent's findings validated and written into a project
 - cli_cite_links: `cite-links`, the citation links between a project's works proposed as an update file for `store`
 - cli_figures: `figures`, the figures of works the deck can cut, as crops and page images in the cache folder
+- cli_connections: `connections`, the connections without words for the deck's diagrams listed for an agent and its answers checked and filed
+- cli_translate: `translate`, the project's own texts listed for translating agents and their translations checked and filed
 - cli_build: `build`, the literature-network page, the workbook, the deck and the `.bib` in `outputs/`, in place of the previous ones
 - cli_recover_texts: `recover-texts`, the OCR of PDFs without a usable text layer
 - cli_bib_refresh: `bib-refresh`, the publication data of every work refreshed from Crossref and OpenAlex

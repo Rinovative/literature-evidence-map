@@ -9,7 +9,10 @@ Responsibilities:
     templates as relative paths without `.` or `..` segments (`PROJECT_PATH_PATTERN`; a reader resolves links) and
     its presentation choices (`Presentation`: distinct columns, at least one slide column, a tier choice only with tiers)
     and the name of its aspect list (`aspects_label`: a valid Excel sheet title)
+  - Hold the short answers of a project (`Answer`: a text and the stored items of works it rests on, at least one), one per
+    guiding question and one for the project as a whole
   - Hold a work's authors split into family and given part (`AuthorName`), optional and then exactly one per author
+  - Tell whether a work's PDF is its preprint (`Metadata.holds_preprint`), the one rule the outputs show it by
   - Hold a work's publication data from Crossref and OpenAlex (`Publication`: one merged set of string values, the
     providers that supplied them), optional so a record without it loads and dumps unchanged
   - Hold the slide texts and figure choices of a work's detail slide (`Slide`: four statements and at most three groups
@@ -24,6 +27,8 @@ Responsibilities:
     normaliser of the repository and the form a candidate's DOI must have
   - Resolve a dotted field path on a record (`resolve_field`, a malformed path refused before resolving), the one rule for
     the item paths of the outputs
+  - Mark the fields whose text the project wrote in its own language (`Own`, the marker `OwnText`), the one place that says
+    what a second language translates; keys, ids, cell codes, quotes, places, names of works and people and URLs carry none
 
 Design principles:
   - Every model forbids unknown fields and coerces nothing, so a YAML value must have the declared type; `schema_version`
@@ -46,7 +51,9 @@ This module does NOT:
 """
 
 import re
+import urllib.parse
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from http import HTTPStatus
 from types import MappingProxyType
 from typing import Annotated, Literal, Self
@@ -141,12 +148,24 @@ PDF_SOURCE_PATTERN = r"^(?:https://.+|[^/\\]+)$"  # a download address or a bare
 FETCHED_DIGEST_CHARS = 12  # hex characters of the sha256 in a fetched PDF's name
 _SHEET_TITLE_MAX, _SHEET_TITLE_FORBIDDEN = 31, "[]:*?/\\"  # Excel's rules for a sheet title, which the project's name for its aspects becomes
 
+
+@dataclass(frozen=True, slots=True)
+class OwnText:
+    """Marks a string field that holds a text of the project in its own language; pydantic ignores the marker."""
+
+
+Own = Annotated[str, OwnText()]
 WorkKey = Annotated[str, StringConstraints(pattern=WORK_KEY_PATTERN, max_length=keys.MAX_KEY)]
 ResourceKey = Annotated[str, StringConstraints(pattern=RESOURCE_KEY_PATTERN, max_length=MAX_RESOURCE_KEY_CHARS)]
 Weight = Annotated[float, Field(ge=layout.graph.MIN_WEIGHT, le=layout.graph.MAX_WEIGHT)]
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 OpenAlexId = Annotated[str, StringConstraints(pattern=OPENALEX_ID_PATTERN)]
+ARXIV_DOI = "10.48550/arxiv.{}"  # the DataCite DOI of an arXiv id without version, normalised for a normalised id
+_ARXIV_HOSTS = frozenset({"arxiv.org", "www.arxiv.org", "export.arxiv.org"})
 NonBlank = Annotated[str, StringConstraints(pattern=r"\S")]
+OwnNonBlank = Annotated[NonBlank, OwnText()]
+NO_GIST = "-"  # the words of a comparison whose sentence says no more than that there is one
+Gist = Annotated[str, StringConstraints(pattern=r"\S", max_length=60), OwnText()]  # a few words that stand in a drawing
 ProjectPath = Annotated[str, StringConstraints(pattern=PROJECT_PATH_PATTERN)]
 Theme = Literal["dark", "light"]
 _VERIFIED = ("verified", "verified_normalized")
@@ -270,7 +289,7 @@ class Locator(_Record):
 class Statement(_Record):
     """A claim with its locator, the primary evidence, and further quotes that support it."""
 
-    text: str
+    text: Own
     locator: Locator
     supporting: list[Locator] = []
 
@@ -278,7 +297,7 @@ class Statement(_Record):
 class Link(_Record):
     """A labelled URL."""
 
-    label: str
+    label: Own
     url: str
     kind: str | None = None
 
@@ -312,8 +331,8 @@ class Tier(_Record):
     """A literature tier; `core` marks the tiers that count as core works; key and label name its PDF subfolder."""
 
     key: str
-    label: str
-    description: str
+    label: Own
+    description: Own
     core: bool
 
     @field_validator("key", "label")
@@ -327,7 +346,7 @@ class MatrixColumn(_Record):
     """One column of a matrix; the key is a field-path name (`matrix.cells.<key>`), unique over all matrices of the project."""
 
     key: Annotated[str, StringConstraints(pattern=COLUMN_KEY_PATTERN)]
-    label: str
+    label: Own
 
 
 class Colour(_Record):
@@ -344,7 +363,7 @@ class MatrixCode(_Record):
     """
 
     code: Annotated[str, StringConstraints(pattern=r"^[^+]+$")]
-    meaning: str
+    meaning: Own
     colour: Colour | None = None
 
 
@@ -352,7 +371,7 @@ class MatrixSpec(_Record):
     """One matrix of a project: its columns and the code list of their cells (the store checks key, columns and codes for repetitions)."""
 
     key: str
-    label: str
+    label: Own
     columns: list[MatrixColumn] = []
     codes: list[MatrixCode] = []
 
@@ -387,6 +406,20 @@ class Presentation(_Record):
         return value
 
 
+class AnswerSource(_Record):
+    """A stored item an answer rests on: the work's key and the item's path on it (`claims.result`, `relations[r1]`); the store checks both."""
+
+    work: str
+    item: str
+
+
+class Answer(_Record):
+    """A short answer in the agent's words with the stored items it rests on, whose quotes are its evidence."""
+
+    text: OwnNonBlank
+    sources: Annotated[list[AnswerSource], Field(min_length=1)]
+
+
 class ProjectSettings(_Record):
     """Content of `project.yaml`; `search` is optional, its defaults apply to a project that does not set it.
 
@@ -397,11 +430,11 @@ class ProjectSettings(_Record):
     workbook show in their headings: 1 to 31 characters without a character Excel forbids there (`[`, `]`, `:`, `*`, `?`, `/`, backslash) and
     without leading or trailing whitespace. `literature` names the existing literature the project starts from
     (`sources_collect`): files and folders, absolute or relative to the project folder, and `zotero:<collection>`; with `search_allowed` false the
-    project only orders these works, with true it may search further.
+    project only orders these works, with true it may search further. `answer` is the project's answer as a whole, None until it is written.
     """
 
     schema_version: Annotated[int, Field(ge=SCHEMA_VERSION, le=SCHEMA_VERSION)]  # a strict int: Literal[3] would take YAML `3.0` for 3
-    title: str
+    title: Own
     language: Language
     outputs: list[Output] = []
     light_outputs: list[Output] = []
@@ -415,7 +448,8 @@ class ProjectSettings(_Record):
     matrices: list[MatrixSpec] = []
     claims: list[ClaimName] = ["result", "limit"]  # the claim slots the project uses, each a review item of every work
     presentation: Presentation = Presentation()
-    aspects_label: str | None = None
+    aspects_label: Own | None = None
+    answer: Answer | None = None
 
     @field_validator("aspects_label")
     @classmethod
@@ -452,12 +486,13 @@ class ProjectSettings(_Record):
 
 # ---------------------------------------------------------------- taxonomy/
 class GuidingQuestion(_Record):
-    """Entry of `guiding_questions.yaml`."""
+    """Entry of `guiding_questions.yaml`; `answer` is what the project's works say to it, None until it is written."""
 
     id: str
-    name: str
-    task: str
-    description: str
+    name: Own
+    task: Own
+    description: Own
+    answer: Answer | None = None
 
 
 class TopicCluster(_Record):
@@ -468,8 +503,8 @@ class TopicCluster(_Record):
     """
 
     key: str
-    label: str
-    short: str
+    label: Own
+    short: Own
     parent: str | None = None
 
     @field_validator("short")
@@ -483,8 +518,8 @@ class MethodGroup(_Record):
     """Entry of `method_groups.yaml`: the guiding questions it serves, its building blocks and its subgroups."""
 
     id: str
-    name: str
-    description: str
+    name: Own
+    description: Own
     guides: list[str] = []
     members: list[str] = []
     children: list[str] = []
@@ -494,7 +529,7 @@ class HierarchyChild(_Record):
     """A child block in the hierarchy of a building block, with the implementations that evidence it."""
 
     child: str
-    detail: str
+    detail: Own
     evidence: list[str] = []
 
 
@@ -502,23 +537,23 @@ class BuildingBlock(_Record):
     """Entry of `building_blocks.yaml`."""
 
     id: str
-    name: str
-    description: str
+    name: Own
+    description: Own
     hierarchy: list[HierarchyChild] = []
 
 
 class CodeLabel(_Record):
     """Entry of `method_families.yaml` and `aspects.yaml`."""
 
-    code: str
-    label: str
+    code: Own
+    label: Own
 
 
 class KeywordGroup(_Record):
     """Entry of `keywords.yaml`; with `menu` the page shows the group as a filter menu of its own instead of among the keywords."""
 
-    group: str
-    terms: list[str] = []
+    group: Own
+    terms: list[Own] = []
     menu: bool = False
 
 
@@ -528,20 +563,24 @@ class VocabularyEntry(_Record):
     A retired entry is no new choice; a work that stores it keeps it valid (`project_store.classification_problems`).
     """
 
-    name: NonBlank
-    description: str
+    name: OwnNonBlank
+    description: Own
     retired: bool = False
 
 
 class MethodEntry(VocabularyEntry):
     """Entry of `methods.yaml`: `family` is a code of `method_families.yaml`, a method tag of every work of the method in the graph projection."""
 
-    family: str | None = None
+    family: Own | None = None
 
 
 # ---------------------------------------------------------------- works/<key>.yaml
 class PdfFile(_Record):
-    """The filed PDF of a work; `source` is the download address of a fetched one, else the bare name of the file given, never a path."""
+    """The filed PDF of a work.
+
+    `source` is the download address of a fetched one, else the arXiv address of the stamp on its first pages with the
+    printed version, else the bare name of the file given, never a path.
+    """
 
     name: str
     sha256: str | None = None
@@ -626,6 +665,13 @@ class Metadata(_Record):
             _refuse(self, [(("author_names",), names, f"author_names holds {names} names for {authors} authors: one per author, or none")])
         return self
 
+    @property
+    def holds_preprint(self) -> bool:
+        """Whether the filed PDF is the arXiv version while the entry names the published one: its source an arXiv address, the DOI none of arXiv."""
+        source = (self.pdf.source if self.pdf else None) or ""
+        published = self.doi is not None and not normalize_doi(self.doi).startswith(ARXIV_DOI.format(""))
+        return published and urllib.parse.urlsplit(source).hostname in _ARXIV_HOSTS
+
 
 class Classification(_Record):
     """Tier, topic cluster, area, contribution type and method classification of a work.
@@ -635,11 +681,11 @@ class Classification(_Record):
 
     tier: str | None = None
     core: bool
-    area: str | None = None
+    area: Own | None = None
     contribution: Contribution | None = None
-    method: str | None = None
+    method: Own | None = None
     method_short: str | None = None
-    method_tags: list[str] = []
+    method_tags: list[Own] = []
     cluster: str | None = None
     also_clusters: list[str] = []
 
@@ -647,11 +693,11 @@ class Classification(_Record):
 class Display(_Record):
     """Texts the outputs show."""
 
-    title: str
-    description: str | None = None
-    keywords: list[str] = []
-    specific_terms: list[str] = []
-    display_keywords: list[str] = []
+    title: str  # a term, ` · ` and what the work is, in the paper's own words, which no translation touches; `method_short` is the term
+    description: Own | None = None
+    keywords: list[Own] = []
+    specific_terms: list[Own] = []
+    display_keywords: list[Own] = []
 
 
 class Claims(_Record):
@@ -674,7 +720,7 @@ class WorkLinks(_Record):
     code: list[Link] = []
     weights: list[Link] = []
     access: list[Link] = []
-    note: str | None = None
+    note: Own | None = None
 
 
 class WorkMatrix(_Record):
@@ -689,7 +735,7 @@ class WorkMatrix(_Record):
 
     scope: Statement | None = None
     cells: dict[str, str | None] = {}
-    labels: dict[str, str] = {}
+    labels: dict[str, Own] = {}
     locators: dict[str, Locator] = {}
     supporting: dict[str, list[Locator]] = {}
 
@@ -702,31 +748,46 @@ class Assignment(_Record):
 
 
 class Implementation(_Record):
-    """One implementation of a work; its `legacy_id` selects it in a field path, its `how` locator comes from the legacy paper page and spot."""
+    """One implementation of a work; its `legacy_id` selects it in a field path, its `how` locator comes from the legacy paper page and spot.
+
+    `question` is a text of its own that the workbook compares with the names of the guiding questions.
+    """
 
     legacy_id: Annotated[str, StringConstraints(pattern=rf"^{_SELECTOR}$")]
-    name: str
-    question: str
-    task: str
+    name: Own
+    question: Own
+    task: Own
     how: Statement
     transfer: Statement | None = None
-    aspects: list[str] = []
-    transfer_aspects: list[str] = []
+    aspects: list[Own] = []
+    transfer_aspects: list[Own] = []
     assignments: list[Assignment] = []
 
 
 class Relation(_Record):
     """Relation of the citing work to a work, or to a building block for `uses_block`; `id` selects it in a field path.
 
-    `citing` is its primary evidence, `supporting` holds further quotes that support it.
+    `citing` is its primary evidence, `supporting` holds further quotes that support it. `gist` says in a few words what the
+    citing work extends, takes over or compares (`NO_GIST` where a comparison says no more), `group` which of the target's
+    followers do something similar with it: both for the deck's diagrams (`outputs_connections`), drawn from `detail` and
+    dropped by `store` when that or the target changes or a comparison becomes another kind or the reverse.
     """
 
     id: Annotated[str, StringConstraints(pattern=rf"^r{ITEM_NUMBER_PATTERN}$")]
     role: RelationRole
     target: str
-    detail: str
+    detail: Own
+    gist: Gist | None = None
+    group: Gist | None = None
     citing: Locator
     supporting: list[Locator] = []
+
+    @model_validator(mode="after")
+    def _check_gist(self) -> Self:
+        if self.gist == NO_GIST and self.role != "compares":
+            msg = f"only a comparison may stand without words ({NO_GIST})"
+            raise ValueError(msg)
+        return self
 
 
 def _check_region(value: object) -> object:
@@ -801,7 +862,7 @@ class DescribedBy(_Record):
     """The work that describes a resource."""
 
     work: str
-    reason: str
+    reason: Own
     locator: Locator
 
 
@@ -811,7 +872,7 @@ class ResourceWorkLink(_Record):
     id: Annotated[str, StringConstraints(pattern=rf"^l{ITEM_NUMBER_PATTERN}$")]
     work: str
     role: ResourceLinkRole
-    reason: str
+    reason: Own
     locator: Locator
     origin_url: str | None = None
 
@@ -819,17 +880,17 @@ class ResourceWorkLink(_Record):
 class Price(_Record):
     """Price observation of a product: the text as recorded, the amount where it is a number, and a status otherwise."""
 
-    text: str
+    text: Own
     amount: float | None = None
     currency: str | None = None
-    status: str | None = None
+    status: Own | None = None
 
 
 class Product(_Record):
     """Catalogue row of an industrial resource."""
 
-    category: str
-    configuration: str
+    category: Own
+    configuration: Own
     model: str
     price: Price
     setup: Statement | None = None
@@ -841,16 +902,16 @@ class Resource(_Record):
     key: ResourceKey
     legacy_id: str | None = None
     kind: ResourceKind
-    name: str
-    description: str
+    name: Own
+    description: Own
     provider: str | None = None
     publisher: str | None = None
     year: int | None = None
     citation: str | None = None
-    tags: list[str] = []
+    tags: list[Own] = []
     links: list[Link] = []
     origin_url: str | None = None
-    access_note: str | None = None
+    access_note: Own | None = None
     described_by: DescribedBy | None = None
     work_links: list[ResourceWorkLink] = []
     product: Product | None = None

@@ -5,6 +5,7 @@ Responsibilities:
     check confirms, without the control character and at most 200 characters long
   - Check what is not proposed: a title without its author, one in another author's entry, a title before the references
     or in a PDF without a reference heading (named), a pair with a stored relation of another role
+  - Check that a surname far before the title is found within a long author list of the work and not for a short one
   - Check that of titles that start alike the longest wins, that another part or number is open and never proposed, and
     that works with equal titles are told apart by the entry's year, else open
   - Check that a short title without its year, an entry with another year and a hit the quote check does not confirm are open
@@ -98,6 +99,15 @@ def test_a_title_without_its_first_author_in_the_same_entry_is_not_cited(referen
 
 def test_a_year_at_the_line_end_right_before_the_title_is_no_border_of_two_entries() -> None:
     assert _pairs(_match(f"Brandt, C., Moser, D., 2015.\n{TITLE}. J. Flow 3.\n").proven) == [(CITING, CITED)]
+
+
+def test_a_surname_far_before_the_title_counts_only_within_the_reach_of_the_works_long_author_list() -> None:
+    others = [f"Xaver Hollerbach{first}{second}" for first in "abcde" for second in "abcdef"]
+    names = ", ".join(f"{name.split()[1]}, X." for name in others)  # about 400 letters between the surname and the title
+    pages = {CITING: ("Survey of drifting markers", f"Text.\nReferences\n[1] Brandt, C., {names}: {TITLE}. J. Flow 3, 2015.\n")}
+    long = _work(CITED, TITLE, "Carl Brandt", 2015, authors=["Carl Brandt", *others])
+    assert _pairs(citations.match(_works() | {CITED: long}, pages).proven) == [(CITING, CITED)]
+    assert citations.match(_works(), pages).proven == ()
 
 
 def test_the_longest_of_titles_that_start_alike_wins_and_another_part_or_number_is_open() -> None:

@@ -3,8 +3,8 @@
 Responsibilities:
   - Add the arguments of `build` and its handler to the parser `cli_main` gives
   - Run the build at the local time, the deck dated `--date` (default today), and print the summaries of the workbook and
-    the deck, one line per output changed by hand with the name it is kept under, and one line per written file (the
-    check report last)
+    the deck, the number of texts whose missing translation kept the second language from being built, one line per output
+    changed by hand with the name it is kept under, and one line per written file (the check report last)
 
 Design principles:
   - Thin orchestration: lock, load, builders and publication live in `literature_evidence_map.outputs.build`
@@ -54,6 +54,8 @@ def _print_summaries(result: outputs.build.BuildResult) -> None:
             print(f"text cut\t{what}")
         counts = f"works with a detail slide: {deck.detailed}; refused figures: {len(deck.refused)}"
         print(f"slides: {deck.slides}; {counts}; cut texts: {len(deck.cut)}")
+    for what in result.second_cut:
+        print(f"text cut in the second language\t{what}")
 
 
 def run(args: argparse.Namespace) -> int:
@@ -65,6 +67,11 @@ def run(args: argparse.Namespace) -> int:
         print(f"build failed: {error}", file=sys.stderr)
         raise SystemExit(1) from error
     _print_summaries(result)
+    if result.untranslated:
+        missing = f"{result.untranslated} texts have no translation; an earlier second set stays as it was"
+        print(f"second language not built: {missing}; run translate --project {args.project}")
+    if result.wordless:
+        print(f"diagrams: {result.wordless} connections have no words or group yet; run connections --project {args.project}")
     for path, kept in result.kept.items():
         print(f"{path.name} was not as a build recorded it; kept as {kept}")
     for path in (*result.files, result.report):

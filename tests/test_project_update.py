@@ -7,12 +7,14 @@ Responsibilities:
     and the refusal of a null for a whole section, a required field and an unknown column
   - Check that relations and implementations are appended beside the stored ones, that a replacing list names what it
     removed, and the refusal of a list given both ways, a relation or implementation held already and an added item with an id
-  - Check `update_relations`: only the given fields of a relation change, its quote gets a status, its further passages
-    replaced (removal named) and kept beside a new quote, and the refusal of an unknown id, one given twice, an empty
-    change, a page without quote and a repeated relation
+  - Check `update_relations`: only the given fields of a relation change, a new detail drops the words of its diagram, its
+    quote gets a status, its further passages replaced (removal named) and kept beside a new quote, and the refusal of an
+    unknown id, one given twice, an empty change, a page without quote and a repeated relation
   - Check `identify`: a stored work takes the provider's bibliography and keeps the rest, its title where the PDF holds it
     and its own display title; the given authors and year of a work no provider knows; split author names that follow the
     new authors; and each refusal writing nothing
+  - Check corrected `authors` beside a key: they replace the names of an identified work with its label and split names,
+    unchanged names change nothing, and each refusal writes nothing
   - Check resources: a new one named by its key, its link quotes checked against the works they name (one of the same
     call, one without PDF), a stored one merged, its links appended or replaced, and each refusal writing nothing
   - Check that a page is a hint: a quote on another page verified there, a page outside the document no refusal and no
@@ -392,8 +394,19 @@ def test_a_changed_relation_keeps_every_field_not_given_and_a_given_quote_gets_i
     assert changed.citing.quote == NOWHERE
     assert stored.lines == (f"stored {ALPHA}",)
     assert stored.unconfirmed[0] == f'{ALPHA} update_relations[0]: unverified: "{NOWHERE}"'
+    _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "gist": "Few words", "group": "Group"}]}]})
+    worded = store.load_project(project).works[ALPHA].relations[0]
+    assert worded == proven.model_copy(update={"gist": "Few words", "group": "Group"})
+    _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "detail": proven.detail}]}]})
+    assert store.load_project(project).works[ALPHA].relations[0] == worded  # the same sentence changes nothing
+    turns = {"extends": ("Few words", "Group"), "compares": (None, None)}  # words on what is taken over say nothing on what is compared
+    for role, words in turns.items():
+        _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "role": role}]}]})
+        turned = store.load_project(project).works[ALPHA].relations[0]
+        assert (turned.role, turned.gist, turned.group) == (role, *words)
+    _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "role": proven.role}]}]})
     _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "detail": "x"}]}]})
-    assert store.load_project(project).works[ALPHA].relations[0] == proven.model_copy(update={"detail": "x"})  # its quote stays
+    assert store.load_project(project).works[ALPHA].relations[0] == proven.model_copy(update={"detail": "x"})  # its quote stays, its words go
     further = [{"quote": FURTHER}, {"quote": NOWHERE}]
     stored = _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "supporting": further}]}]})
     assert stored.unconfirmed == (f'{ALPHA} update_relations[0].supporting[1]: unverified: "{NOWHERE}"',)
@@ -472,6 +485,39 @@ def test_an_identified_work_keeps_a_title_its_pdf_holds_and_a_display_title_of_i
     assert (work.metadata.title, work.display.title) == expected
     assert "look whether the identity is this work's" in stored.warnings[-1]  # the PDF shows the provider's title in neither case
     assert work.metadata.pdf == schema.PdfFile.model_validate(metadata["pdf"])
+
+
+def test_authors_given_with_a_key_replace_the_names_of_an_identified_work_with_its_label_and_split_names(project: Path) -> None:
+    source = {"artifact": "openalex", "ref": "W5"}
+    split = {"authors": ["Ann Kin"], "author_names": [{"family": "Kin", "given": "Ann"}]}
+    _rewrite(project, {"metadata": {"title": "Graph networks", "citation_label": "Kin (2022)", "year": 2022, "doi": "10.1000/new"} | split}, BETA)
+    _rewrite(project, {"metadata": store.load_project(project).works[BETA].metadata.model_dump(mode="json") | {"identified_from": source}}, BETA)
+    registered = {"message": REGISTERED["message"] | {"author": [{"given": "Ann", "family": "Kim"}, {"given": "Jo", "family": "Van Lee"}]}}
+    entry = {"works": [{"key": BETA, "authors": ["Ann  Kim", "Jo Van Lee"]}]}
+    stored = _store(project, entry, {NEW_CROSSREF: registered})
+    work = store.load_project(project).works[BETA].metadata
+    assert stored.lines == (f"stored {BETA}: corrected metadata.authors",)
+    assert (work.authors, work.citation_label) == (["Ann Kim", "Jo Van Lee"], "Kim, Lee (2022)")
+    assert work.author_names == [schema.AuthorName(family="Kim", given="Ann"), schema.AuthorName(family="Van Lee", given="Jo")]
+    assert work.identified_from == schema.SourceRef.model_validate(source)
+    assert _store(project, entry).lines == (f"stored {BETA}",)  # unchanged names are no change and need no lookup
+
+
+@pytest.mark.parametrize(
+    ("entry", "reason"),
+    [
+        ({"key": BETA, "authors": ["Jo Lee"], "identify": {"openalex": "W5"}}, "authors corrects the names of a stored work beside its key"),
+        ({"new": {"openalex": "W5"}, "authors": ["Jo Lee"]}, "authors corrects the names of a stored work beside its key"),
+        ({"key": BETA, "authors": []}, "authors holds every author of the work"),
+        ({"key": BETA, "authors": ["Jo Lee", " "]}, "authors holds every author of the work"),
+    ],
+    ids=["with-identify", "with-new", "empty-list", "blank-name"],
+)
+def test_corrected_authors_are_refused_beside_new_or_identify_and_when_a_name_is_missing(project: Path, entry: dict[str, Any], reason: str) -> None:
+    before = _records(project)
+    with pytest.raises(ValueError, match=reason):
+        _store(project, {"works": [entry]})
+    assert _records(project) == before
 
 
 def test_a_work_no_provider_knows_takes_the_given_authors_and_year_and_stays_unidentified(project: Path) -> None:

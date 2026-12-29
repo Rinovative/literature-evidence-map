@@ -4,6 +4,9 @@ Responsibilities:
   - Check that a build writes the three outputs and the `.bib` as `<project folder name>.<kind>` into `outputs/` (created when missing)
     and the check report as `reports/build.md`, the page with the PDF base `../pdfs/`, from one load of the project,
     holding the project lock from the load to every publication and publishing through the project's slot
+  - Check that a project whose texts are all translated gets page, workbook and deck in its second language too, without a
+    text of the first and with the same quotes and statuses, and that a text without a translation leaves them as they
+    were and is named by the command
   - Check that a second build replaces these files, lists the works changed since the first one in its report and leaves
     a file of another name alone; that an output changed by hand is kept under another name, never over an earlier kept
     one, and named by the command, also when the state is missing or unreadable; that a builder's error changes no file;
@@ -33,12 +36,19 @@ This module does NOT:
 
 import datetime as dt
 import json
+import re
+import shutil
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
 import test_project_architecture as architecture
+from openpyxl import load_workbook
+from pptx import Presentation
+from pptx.oxml.ns import qn
 from test_common_locks import held
+from test_outputs_translation import answer, german_project
 from test_outputs_xlsx import ALPHA, BETA, SETTINGS, _edit_work, _exclude, _write_project
 
 from literature_evidence_map import cli
@@ -46,6 +56,7 @@ from literature_evidence_map.common import common_files
 from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_build as build
+from literature_evidence_map.outputs import outputs_translation as translation
 from literature_evidence_map.project import project_pdfs as pdfs
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -122,6 +133,53 @@ def test_a_build_writes_the_outputs_under_the_lock_through_the_slot(project: Pat
     assert "../pdfs/" in result.files[0].read_text(encoding="utf-8")
     assert "architecture" not in _payload(result.files[0])  # no extension, no tab
     assert None not in (result.page, result.xlsx, result.slides)
+
+
+def _strings(value: object) -> Iterator[str]:
+    """Yield every string of a JSON value but its keys."""
+    if isinstance(value, dict | list):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _strings(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def test_a_translated_project_gets_a_second_set_without_a_text_of_the_first_language(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    shutil.rmtree(project)
+    german_project(project)
+    assert _build(project).untranslated is None  # nothing translated: the outputs of one language
+    for _ in range(2):
+        translation.translate(project)
+        answer(project)
+    assert translation.translate(project).open == 0
+    result = _build(project)
+    outputs = paths.outputs(project.resolve())
+    second = [outputs / f"project_en.{kind}" for kind in ("html", "xlsx", "pptx")]
+    assert result.files == (*(outputs / name for name in NAMES), *second)
+    assert (result.untranslated, result.kept) == (0, {})
+    german, english = _payload(result.files[0]), _payload(second[0])
+    cells = [str(cell) for sheet in load_workbook(second[1]) for row in sheet.iter_rows(values_only=True) for cell in row if cell]
+    deck = [node.text or "" for slide in Presentation(str(second[2])).slides for node in slide.element.iter(qn("a:t"))]
+    texts = json.loads((project / paths.TRANSLATIONS / "en.json").read_text(encoding="utf-8"))["texts"]
+    assert len(texts) > 50
+    for shown in (list(_strings(english)), cells, deck):
+        assert shown
+        assert [text for text in texts if any(re.search(rf"(?<!\w){re.escape(text)}(?!\w)", string) for string in shown)] == []
+    for key, items in german["dataset"]["evidence"].items():
+        facts = [
+            [(item["path"], item["status"], item["locators"], item["supporting"]) for item in found]
+            for found in (items, english["dataset"]["evidence"][key])
+        ]
+        assert facts[0] == facts[1]
+    assert [paper["pdf"] for paper in german["dataset"]["papers"]] == [paper["pdf"] for paper in english["dataset"]["papers"]]
+
+    _edit_work(project, ALPHA, lambda work: work["claims"]["result"].update(text="Ein neuer Satz."))
+    before = second[0].read_bytes()
+    assert cli.main(["build", "--project", str(project), "--cache", str(project.parent / "cache")]) == 0
+    missing = "1 texts have no translation; an earlier second set stays as it was"
+    assert f"second language not built: {missing}; run translate --project {project}\n" in capsys.readouterr().out
+    assert second[0].read_bytes() == before
+    assert "Ein neuer Satz." in result.files[0].read_text(encoding="utf-8")
 
 
 def test_the_build_prints_the_number_of_works_with_a_detail_slide(project: Path, capsys: pytest.CaptureFixture[str]) -> None:

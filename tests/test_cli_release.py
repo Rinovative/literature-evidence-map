@@ -79,7 +79,7 @@ def test_the_marketplace_source_holds_the_plugin_manifest_and_the_skill_files() 
     (entry,) = marketplace["plugins"]
     source = CHECKOUT / entry["source"]
     assert (source / ".claude-plugin" / "plugin.json").is_file()
-    for name in ("SKILL.md", "REFERENCE.md", "SETUP.md", "START.md", "sites/ice.md"):
+    for name in ("SKILL.md", "GUIDE.md", "REFERENCE.md", "SETUP.md", "START.md", "sites/ice.md"):
         assert (source / "skills" / "literature-evidence-map" / name).is_file()
 
 

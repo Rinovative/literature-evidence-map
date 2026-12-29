@@ -16,6 +16,10 @@ Responsibilities:
   - Give a stored work no provider identified yet its bibliography (`identify`): the provider's record of a DOI, OpenAlex id
     or arXiv id with its publication data, looked up as for a new work, or the given authors, year and title of a work no
     provider knows
+  - Correct the author names of a stored work (`authors` beside `key`, all of them as the paper prints them, in its
+    order), whatever identified it: each name typographically cleaned, the citation label formed from them and the split
+    names looked up anew (`sources_publication.author_names`, a failed request only a warning); the work's line names the
+    correction, unchanged names are no change
   - File a PDF given with an existing work without PDF under the import's attached name
     (`sources_import.attached_name`), with the same checks and source as a new work's PDF; a work with a PDF refuses one
   - Check the title of every given PDF on its first pages (`sources_import.title_problem`) and return a warning for
@@ -30,8 +34,8 @@ Responsibilities:
     stored ones, replace or extend their lists (implementations, relations, work links), allocating the ids of items
     without one (`project_ids`), and change the given fields of stored relations by their id (`update_relations`)
   - Name a new resource by `project_ids.resource_key`, a key already taken refused
-  - Return one line per work and resource that names what the call removed: list items, fields and entries cleared by
-    null
+  - Return one line per work and resource that names what the call removed (list items, fields and entries cleared by
+    null) or corrected (author names)
   - Append exclusions of candidates, works and resources with their reasons to `records/exclusions.yaml`; an id excluded
     before keeps its reason, unless it was out until its PDF and now is for good or the other way round; `until_pdf` is
     refused but for a work without a PDF
@@ -48,7 +52,7 @@ Design principles:
   - The record models are the one validator: an update file declares only what `store` turns into record data itself
     (targets, ids, locators, a given PDF), every other value reaches `schema.Work` or `schema.Resource` as given
   - No agent call and no retry: a quote's status is what the quote check gives; a failed request fails the call, but
-    for the optional publication data of a new or identified work
+    for the optional publication data of a new or identified work and the split names of corrected authors
   - A locator status comes only from the quote check
   - A given field replaces the stored one, a field not given stays (a new work starts from the schema's defaults), and
     null clears an optional field, a claim, a matrix entry or a link list; `slide: null` removes the slide, any other
@@ -60,6 +64,7 @@ Design principles:
   - `update_relations` changes only what an entry gives, a given quote the citing locator whole and a given `supporting`
     the whole list of further passages; it excludes `relations`, not `add_relations`, whose items are compared with the
     changed ones, and a changed role, target or detail may not repeat another relation
+  - A changed detail or target drops the relation's `gist` and `group`, the words of its diagram, unless they are given too
   - Unlike a statement, which an update file gives whole, a changed relation keeps its further passages until
     `supporting` is given: a change of the quote alone replaces the citing passage, not what the further ones hold
   - A slide's figure captions are stored as given: the deck build verifies them on their pages
@@ -119,7 +124,6 @@ from . import project_schema as schema
 from . import project_store as store
 
 _PAGES = "pages"  # the page-text folder of the cache folder, as `sources_identify` keeps it
-_ARXIV_DOI = "10.48550/arxiv.{}"  # the DataCite DOI of an arXiv id
 _HELD = "another writer of the project runs"
 _EXCLUDED = "excluded by the operating agent (store)"  # the reason of an exclusion given without one
 _AGENT = schema.SourceRef(artifact="agent", ref="store")  # the source of a locator of a work without PDF
@@ -181,6 +185,8 @@ class _RelationChange(_Quote):
     role: schema.RelationRole | None = None
     target: str | None = None
     detail: str | None = None
+    gist: str | None = None
+    group: str | None = None
     supporting: list[_Passage] = []
 
     @model_validator(mode="after")
@@ -226,7 +232,7 @@ class _New(_In):
         return self
 
     def given_doi(self) -> str | None:
-        return self.doi or (_ARXIV_DOI.format(self.arxiv) if self.arxiv else None)
+        return self.doi or (schema.ARXIV_DOI.format(self.arxiv) if self.arxiv else None)
 
 
 class _Identify(_New):
@@ -249,6 +255,7 @@ class _Work(_In):
     key: str | None = None
     new: _New | None = None
     identify: _Identify | None = None
+    authors: list[str] = []  # beside key, they replace the stored author names
     pdf: str | None = None
     classification: dict[str, Any] = {}
     display: dict[str, Any] = {}
@@ -268,6 +275,13 @@ class _Work(_In):
         if self.new is not None and self.identify is not None:
             msg = "identify names a stored work by its key; new holds the identity of a new one"
             raise ValueError(msg)
+        if "authors" in self.model_fields_set:
+            if self.new is not None or self.identify is not None:
+                msg = "authors corrects the names of a stored work beside its key; new and identify carry authors of their own"
+                raise ValueError(msg)
+            if not (self.authors and all(map(typography.clean_name, self.authors))):
+                msg = "authors holds every author of the work, none of them blank"
+                raise ValueError(msg)
         if {"relations", "update_relations"} <= self.model_fields_set:
             msg = "relations replaces the stored list and update_relations changes items of it: give one of them"
             raise ValueError(msg)
@@ -348,7 +362,7 @@ class UpdateFile(_In):
 class Stored:
     """What a call stored: one line per work and resource, the quote status counts, the exclusions, the warnings and the unconfirmed quotes.
 
-    A line also names what the call removed from the stored record; a warning is a lookup's, a PDF title's, a claim number's
+    A line also names what the call removed from or corrected in the stored record; a warning is a lookup's, a PDF title's, a claim number's
     or an assignment's. An unconfirmed quote is a line of its record's key, its place in the update file, its status and its beginning.
     """
 
@@ -371,8 +385,8 @@ class _Entry:
     origin: str | None = None  # its source as the record names it (`sources_import.pdf_source`)
     texts: _Texts | None = None
     line: str = ""
-    gone: list[str] = field(default_factory=list)  # what the call removes from the stored record, for the line
-    lookup: str = ""  # the warning of a failed lookup of the publication data
+    gone: list[str] = field(default_factory=list)  # what the call removes from or corrects in the stored record, for the line
+    lookup: str = ""  # the warning of a failed lookup of the publication data or split names
 
 
 def _reasons(error: Exception) -> list[str]:
@@ -492,6 +506,11 @@ def _change_relations(entry: _Entry, quotes: _Quotes) -> list[str]:
             problems.append(f"{where}: {change.id!r} is no relation of the work")
             continue
         fields = change.model_dump(mode="json", exclude=_QUOTE_FIELDS | {"id", "supporting"}, exclude_unset=True)
+        turned = "compares" in (item["role"], fields.get("role")) and fields.get("role", item["role"]) != item["role"]
+        if turned or any(
+            name in fields and fields[name] != item[name] for name in ("detail", "target")
+        ):  # words drawn from the former say nothing now
+            fields = {"gist": None, "group": None} | fields
         item.update(fields)
         if change.quote is not None:
             item["citing"] = _locator(change, entry.texts, quotes, where)
@@ -644,7 +663,7 @@ def _plan_resources(
 
 
 def _line(outcome: str, gone: Sequence[str]) -> str:
-    """Return the line of a stored record: its outcome and what the call removed from it."""
+    """Return the line of a stored record: its outcome and what the call removed from it or corrected in it."""
     return f"{outcome}: {', '.join(gone)}" if gone else outcome
 
 
@@ -705,10 +724,11 @@ def _read(paths: Sequence[Path], errors: list[str]) -> list[tuple[Path, UpdateFi
     return read
 
 
-def _read_pdf(entry: _Entry, folder: Path, held: Mapping[str, str]) -> list[str]:
+def _read_pdf(entry: _Entry, folder: Path, cache: Path, held: Mapping[str, str]) -> list[str]:
     """Read the entry's given PDF into `entry.pdf` and `entry.origin` and return its problems.
 
-    They are an unreadable file, no `%PDF-` header, a sha256 held already and, for a fetched PDF, an invalid receipt.
+    They are an unreadable file, no `%PDF-` header, a sha256 held already and what keeps its source from being told
+    (`sources_import.pdf_source`: an invalid fetch receipt, a PDF PDFium cannot read).
     """
     source = entry.file.parent / (entry.given.pdf or "")
     try:
@@ -717,10 +737,11 @@ def _read_pdf(entry: _Entry, folder: Path, held: Mapping[str, str]) -> list[str]
         return [f"its PDF cannot be read: {error}"]
     entry.pdf = (source, hashlib.sha256(data).hexdigest())
     problems = [] if data.startswith(fetch.PDF_HEADER) else [f"its PDF {source} does not start with {fetch.PDF_HEADER.decode()}"]
-    try:
-        entry.origin = importer.pdf_source(folder, *entry.pdf)
-    except ValueError as error:
-        problems += _reasons(error)
+    if not problems:  # only a PDF has page texts to read
+        try:
+            entry.origin = importer.pdf_source(folder, *entry.pdf, cache)
+        except ValueError as error:
+            problems += _reasons(error)
     return problems + ([f"its PDF is the PDF of {held[entry.pdf[1]]}"] if entry.pdf[1] in held else [])
 
 
@@ -732,13 +753,15 @@ def _planned_bytes(source: Path, sha256: str, errors: list[str]) -> bytes:
     return data
 
 
-def _attach(entry: _Entry, project: store.Project, folder: Path, files: Sequence[str], held: dict[str, str]) -> list[str]:
+def _attach(  # noqa: PLR0913 - the entry, the project, its folder, the cache and the names and PDFs held already
+    entry: _Entry, project: store.Project, folder: Path, cache: Path, files: Sequence[str], held: dict[str, str]
+) -> list[str]:
     """Plan the given PDF of an existing work without PDF under the import's attached name; return the problems."""
     key, pdf = entry.data["key"], entry.data["metadata"].get("pdf")
     if pdf is not None:
         return [f"work {key} holds the PDF {pdf['name']}; a PDF is not replaced"]
     name, holder = importer.attached_name(key, project.works, files)
-    problems = _read_pdf(entry, folder, held) + ([] if holder is None else [f"the PDF name {name} is held by {holder}"])
+    problems = _read_pdf(entry, folder, cache, held) + ([] if holder is None else [f"the PDF name {name} is held by {holder}"])
     if entry.pdf is not None:
         held[entry.pdf[1]] = f"the work of {entry.where}"  # reserved as accepted
         entry.data["metadata"]["pdf"] = {"name": name, "sha256": entry.pdf[1], "source": entry.origin}
@@ -799,6 +822,27 @@ def _identify(entry: _Entry, given: _Identify, client: http.JsonClient, held: di
     return problems
 
 
+def _correct_authors(entry: _Entry, client: http.JsonClient) -> list[str]:
+    """Replace the author names of a stored work by the given ones, with the citation label and the split names, and return the problems."""
+    metadata = entry.data["metadata"]
+    authors = [typography.clean_name(name) for name in entry.given.authors]
+    if authors == metadata["authors"]:
+        return []
+    try:
+        label = keys.citation_label(keys.display_families(authors), metadata["year"])
+    except ValueError as error:
+        return [f"authors: {error}"]
+    try:
+        names = publication.author_names(client, metadata["doi"], authors)
+    except http.SourceError as error:
+        names, entry.lookup = [], f"no split author names, the lookup failed: {error}"
+    if metadata["author_names"] and not names:
+        entry.gone.append("cleared metadata.author_names")
+    entry.gone.append("corrected metadata.authors")
+    metadata.update(authors=authors, citation_label=label, author_names=[name.model_dump(mode="json") for name in names])
+    return []
+
+
 def _settle_title(entry: _Entry, stored: schema.Work, given: _Identify) -> list[str]:
     """Keep the stored title of an identified work where its PDF's first pages hold it and none is given; a display title equal to it follows.
 
@@ -815,7 +859,7 @@ def _settle_title(entry: _Entry, stored: schema.Work, given: _Identify) -> list[
 
 
 def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, client: http.JsonClient, errors: list[str]) -> None:
-    """Set the data, names and PDF of the new works among the entries, and the PDF and identity given with a stored one (module Responsibilities)."""
+    """Set the data, names and PDF of the new works among the entries, and the PDF, identity and authors given with a stored one."""
     works = project.works.items()
     # the identities a new work must not repeat; a DOI, an OpenAlex id and a PDF's sha256 never collide
     held = {schema.normalize_doi(work.metadata.doi): f"work {key}" for key, work in works if work.metadata.doi}
@@ -826,9 +870,11 @@ def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, c
     for entry in entries:
         if (new := entry.given.new) is None:
             if entry.given.pdf is not None and entry.data:
-                errors += [f"{entry.where}: {problem}" for problem in _attach(entry, project, folder, files, held)]
+                errors += [f"{entry.where}: {problem}" for problem in _attach(entry, project, folder, client.cache, files, held)]
             if entry.given.identify is not None and entry.data:
                 errors += [f"{entry.where}: {problem}" for problem in _identify(entry, entry.given.identify, client, held)]
+            if entry.given.authors and entry.data:
+                errors += [f"{entry.where}: {problem}" for problem in _correct_authors(entry, client)]
             continue
         found = _found(client, new)
         try:
@@ -845,7 +891,7 @@ def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, c
         own = _identities(metadata, new)
         problems = [f"it is {holder} already" for holder in dict.fromkeys(held[value] for value in own if value in held)]
         if entry.given.pdf is not None:
-            problems += _read_pdf(entry, folder, held)
+            problems += _read_pdf(entry, folder, client.cache, held)
         errors += [f"{entry.where}: {problem}" for problem in problems]
         digest = None if entry.pdf is None else entry.pdf[1]
         held |= {value: f"the work of {entry.where}" for value in (*own, digest) if value}  # reserved as accepted

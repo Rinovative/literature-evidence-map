@@ -10,9 +10,10 @@ Responsibilities:
     the page file names the addresses of code in the text, one broken at a line end included
   - Check that the page file of a work read again names its claims, matrix cells, implementations and relations, and no file
     of the folder an excluded work
+  - Check that a code YAML would read as no text (`NO`) stands in quotes in the reading order
   - Check that the example of the reading order is accepted by `store` in the sections whose format is unchanged, and the
     shape of the sections of the data format version 3 (`add_implementations`, `add_relations`), which leave stored items
-  - Check that the plugin's agent `reader` has only the tools Read and Write
+  - Check that the plugin's agents `reader` and `writer` have only the tools Read and Write, and the model and effort they were tested with
 
 Design principles:
   - The projects are written by `write_record`, the PDFs built by the helper of test_project_update; all content is invented
@@ -129,8 +130,13 @@ def test_a_later_call_replaces_the_folder_with_the_lists_as_they_are_then(projec
     codes = [tables("codes", "Quantities", "`E`: estimated"), tables("codes", "Tasks", "`E`: evaluated")]
     columns = [tables("columns", "Quantities", "`mass`: Mass"), tables("columns", "Tasks", "`track`: Track")]
     assert columns[0] + codes[0] + columns[1] + codes[1] in first  # each matrix with its own codes
+    work = store.load_project(project).works[ALPHA]
+    termed = work.model_copy(update={"classification": work.classification.model_copy(update={"method_short": "GNN"})})
+    store.write_record(project / f"records/works/{ALPHA}.yaml", termed)
+    reading.write_texts(project, cache)
     targets = (project / "records/reading/targets.md").read_text(encoding="utf-8")
     assert f"- `{BARE}`: Bare" in targets  # a relation may lead to a work without PDF
+    assert f"- `{ALPHA}`: GNN · Alpha" in targets  # the term in use, for works on the same method
     assert BARE not in first.replace(f"target: {BARE}", "")  # the list stands apart, only the example names a work
     _store(project, {"works": [{"key": ALPHA, "claims": {"result": {"text": "t"}}}]})
     (project / f"records/reading/{ALPHA}.yaml").write_text("works: []\n", encoding="utf-8")  # filed, so it may go
@@ -180,7 +186,7 @@ def test_the_page_file_of_a_work_read_again_names_its_claims_cells_implementatio
     approach = {"question": "Speed", "task": "t", "how": {"text": "h"}}
     entry = {
         "key": ALPHA,
-        "display": {"description": "d"},
+        "display": {"title": "ALN · Alpha network", "description": "d"},
         "claims": {"result": {"text": "t"}},
         "matrix": {"cells": {"mass": "E"}},
         "implementations": [
@@ -193,7 +199,7 @@ def test_the_page_file_of_a_work_read_again_names_its_claims_cells_implementatio
     folder = reading.write_texts(project, project.parent / "cache", [ALPHA]).path
     head = (folder / f"{ALPHA}.txt").read_text(encoding="utf-8").partition("\n\n=== page 1 ===\n")[0]
     assert head.splitlines()[2:] == [
-        "Filed: display.description, claims.result, matrix.mass",
+        "Filed: display.title, display.description, claims.result, matrix.mass",
         "Filed: implementation Fast step (blocks B1)",
         "Filed: implementation Slow step (no block)",
         f"Filed: relations cites {BARE}, uses {SCAN}",
@@ -231,19 +237,33 @@ def test_the_example_of_the_reading_order_has_the_shape_store_takes(project: Pat
     assert [(relation.role, relation.target, len(relation.supporting)) for relation in work.relations] == [("extends", BARE, 1)]
 
 
+def test_a_code_that_yaml_reads_as_no_text_stands_in_quotes(project: Path) -> None:
+    _taxonomy(project, "method_families", [{"code": "NO", "label": "Neural operator"}, {"code": "F1", "label": "Learned"}])
+    lines = reading.render_brief(store.load_project(project)).splitlines()
+    assert {"- `'NO'`: Neural operator", "- `F1`: Learned"} <= set(lines)
+
+
 def test_a_project_without_lists_gets_an_example_without_their_sections(project: Path) -> None:
     store.write_record(project / "records/project.yaml", schema.ProjectSettings.model_validate(SETTINGS))
     for name in TAXONOMY:
         _taxonomy(project, name, [])
     (entry,) = reading.example(store.load_project(project))["works"]
     assert set(entry) == {"key", "classification", "display", "claims", "links", "add_relations"}
-    assert entry["classification"] == {"contribution": "procedure", "core": True}
+    assert entry["classification"] == {"contribution": "procedure", "core": True, "method_short": "FNO"}
 
 
-def test_the_reader_agent_of_the_plugin_only_reads_and_writes() -> None:
+def test_the_reader_agent_of_the_plugin_only_reads_and_writes_on_the_tested_model() -> None:
     agent = Path(__file__).resolve().parents[1] / "plugins/literature-evidence-map/agents/reader.md"
     _, front, body = agent.read_text(encoding="utf-8").split("---\n", 2)
     matter = yaml.safe_load(front)
     assert (matter["name"], matter["tools"]) == ("reader", "Read, Write")
+    assert (matter["model"], matter["effort"]) == ("sonnet", "high")
     assert matter["description"]
     assert "brief.md" in body
+
+
+def test_the_writer_agent_of_the_plugin_only_reads_and_writes_on_the_tested_model() -> None:
+    agent = Path(__file__).resolve().parents[1] / "plugins/literature-evidence-map/agents/writer.md"
+    matter = yaml.safe_load(agent.read_text(encoding="utf-8").split("---\n", 2)[1])
+    assert (matter["name"], matter["tools"]) == ("writer", "Read, Write")
+    assert (matter["model"], matter["effort"]) == ("sonnet", "medium")

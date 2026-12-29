@@ -12,6 +12,7 @@ Responsibilities:
   - Check the split author names: a family name of two words found without case and accents, none for another count,
     another person, a part of a word, an organisation, a name without given part or a comma; filled by the refresh
     beside unchanged authors, label and key, and a stored split kept
+  - Check that the refresh gives a filed PDF the address of its arXiv stamp only where its source names none
 
 Design principles:
   - The answers are small dictionaries by URL and the project is written by `write_record`, so no fixture file and no
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_sources_identify import CROSSREF, OPENALEX, SETTINGS, TAXONOMY, FakeApi, _work, oa_work
+from test_sources_identify import CROSSREF, OPENALEX, SETTINGS, TAXONOMY, FakeApi, _pdf, _work, oa_work
 
 from literature_evidence_map import cli, common
 from literature_evidence_map.project import project_bib_refresh as bib_refresh
@@ -205,6 +206,25 @@ def test_a_refresh_fills_missing_author_names_beside_unchanged_authors_and_never
     written = path.read_bytes()
     assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == "2020_Alpha_Flow: unchanged"
     assert path.read_bytes() == written
+
+
+def test_a_refresh_gives_a_filed_pdf_without_an_address_that_of_its_arxiv_stamp_and_keeps_every_other_source(project: Path) -> None:
+    stamped, plain, fetched = "2020_Alpha_Flow", "2021_Beta_Unknown", "2023_Delta_Plain"
+    texts = {stamped: "Latent Flow\narXiv:2101.00001v2", plain: "Beta", fetched: "Delta\narXiv:2101.00003v1"}
+    sources = {stamped: "alpha.pdf", plain: "beta.pdf", fetched: "https://example.org/delta.pdf"}
+    works = store.load_project(project).works
+    for key, text in texts.items():
+        file = common.paths.pdfs(project) / f"{key}.pdf"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(_pdf([text]))
+        pdf = schema.PdfFile(name=file.name, source=sources[key])
+        metadata = works[key].metadata.model_copy(update={"pdf": pdf})
+        store.write_record(project / "records" / "works" / f"{key}.yaml", works[key].model_copy(update={"metadata": metadata}))
+    api = FakeApi({f"{CROSSREF}/{DOI}": (200, {"message": MESSAGE})})
+    lines = bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)
+    assert [line.endswith(", PDF from arXiv") for line in lines] == [True, False, False, False]
+    found = {key: work.metadata.pdf.source for key, work in store.load_project(project).works.items() if work.metadata.pdf}
+    assert found == sources | {stamped: "https://arxiv.org/abs/2101.00001v2"}
 
 
 def test_the_command_refuses_a_project_where_the_lock_cannot_exclude_a_writer(project: Path, capsys: pytest.CaptureFixture[str]) -> None:

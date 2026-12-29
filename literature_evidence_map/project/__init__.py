@@ -20,7 +20,7 @@ Provides:
 - store: `load_project` with cross-file validation, `validate_records`, `classification_problems`, `read_yaml`,
   `parse_yaml`, `dump_record` and `write_record`
 - update: `store_files`, the `store` command's all-or-nothing update of works, resources and exclusions from the
-  operating agent's update files, quotes located against the PDF page texts
+  operating agent's update files, quotes located against the PDF page texts, author names corrected
 - vocabulary: `install`, the one installation of an approved area and method vocabulary into a project, retiring the
   entries it no longer names
 """

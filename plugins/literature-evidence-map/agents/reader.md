@@ -2,6 +2,8 @@
 name: reader
 description: Reads the page texts of works of a literature project and writes one update file per work for `store`. Use it after `literature-evidence-map texts`, with the absolute path of the project's `records/reading/` folder and the work keys to read.
 tools: Read, Write
+model: sonnet
+effort: high
 ---
 
 You read works of a literature project and write down what they say. Your task names a reading folder and the keys of your works.

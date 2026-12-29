@@ -6,8 +6,8 @@ Responsibilities:
     openpyxl; single tests first edit one work or taxonomy file of their own copy, and `_enrich` adds a third work,
     method families, a matrix and relations
   - Check the works sheet: its columns by default and by the chosen `xlsx_columns`, a column without a value left out, its
-    links and counts, the numbered theme and sub-theme columns, a PDF link through its folder below `pdfs/` and the key's
-    address without a DOI
+    links and counts, the numbered theme and sub-theme columns, a PDF link through its folder below `pdfs/`, the key's
+    address without a DOI and the PDF version column of a preprint
   - Walk every link of a workbook: every sheet's citation of a filed PDF reaches the file (the label alone for a record
     without its file) and its key with a DOI carries it, a web link is a percent-encoded http(s) address
   - Check the matrix sheets: the works that show something, the pale fill of a coloured code and of joined codes, the
@@ -347,6 +347,14 @@ def test_a_key_without_a_doi_opens_the_open_access_address_else_the_openalex_rec
     assert [_cell(sheet, "Key", row).hyperlink.target for row in (2, 3)] == ["https://example.org/open", "https://openalex.org/W1"]
 
 
+def test_the_pdf_version_column_names_the_preprint_of_a_published_work_before_the_unchecked_statements(tmp_path: Path) -> None:
+    folder = _write_project(tmp_path / "project")
+    _edit_work(folder, ALPHA, lambda work: work["metadata"]["pdf"].update(source="https://arxiv.org/abs/2101.00001v2"))
+    sheet = _build(folder)["Works"]  # Alpha's DOI is the published one
+    assert _headers(sheet)[-3:] == ["PDF version", "Unchecked statements", "Key"]
+    assert _table(sheet, "Key", "PDF version") == [(BETA, None), (ALPHA, "Preprint")]
+
+
 def test_every_link_reaches_a_filed_pdf_or_is_a_web_address(tmp_path: Path) -> None:
     folder = _enrich(_write_project(tmp_path / "project"))
     filed = paths.pdfs(folder) / "Topic #1" / f"{ALPHA}.pdf"  # a path that needs encoding
@@ -442,7 +450,7 @@ def _outline(sheet: Worksheet) -> list[tuple[Any, int, bool, bool]]:
 def test_by_method_groups_the_works_by_family_and_method_and_opens_collapsed(rich: tuple[xlsx.XlsxSummary, Workbook]) -> None:
     summary, workbook = rich
     sheet = workbook["By method"]
-    assert _headers(sheet) == ["Citation label", "Year", "Tier", "Short name", "Mechanism", "Result", "Key"]
+    assert _headers(sheet) == ["Citation label", "Year", "Tier", "Term", "Mechanism", "Result", "Key"]
     assert _outline(sheet) == [
         ("F1 \N{MIDDLE DOT} Family \N{MIDDLE DOT} 2 works", 0, False, True),
         ("grid \N{MIDDLE DOT} 2 works", 1, True, True),
@@ -455,7 +463,7 @@ def test_by_method_groups_the_works_by_family_and_method_and_opens_collapsed(ric
         ("grid \N{MIDDLE DOT} 1 work", 1, True, True),
         ("Beta 2021", 2, True, False),  # again under its second family
     ]
-    assert _table(sheet, "Tier", "Short name", "Mechanism", "Result", "Key")[3] == ("core", "GridNet", "Couples two networks.", "It works.", ALPHA)
+    assert _table(sheet, "Tier", "Term", "Mechanism", "Result", "Key")[3] == ("core", "GridNet", "Couples two networks.", "It works.", ALPHA)
     assert (sheet.sheet_format.outlineLevelRow, sheet.sheet_properties.outlinePr.summaryBelow) == (2, False)
     assert (sheet.auto_filter.ref, sheet.freeze_panes, summary.rows["By method"]) == (None, "A2", 10)
 

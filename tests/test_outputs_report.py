@@ -4,8 +4,8 @@ Responsibilities:
   - Check the headings, the counts and a drawn statement with its quote and page of the report of the two-work project
     of test_outputs_xlsx, in English and in German, that it holds no record hash, and that the same input and stamp give
     the same text
-  - Check the BibTeX section (the mark in both languages, works without publication data, a `@misc` fallback with its
-    intended type and missing fields and one with its unsupported type, works from OpenAlex alone)
+  - Check the BibTeX section (the marks the `.bib` holds and no other, in both languages, works without publication data,
+    a `@misc` fallback with its intended type and missing fields and one with its unsupported type, works from OpenAlex alone)
   - Check that the report shows the counts of what is filled and open that `status` prints (works without PDF,
     candidates and those a work holds, PDFs waiting in `inbox/` and `fetched/`), that a stored slide
     text is an open item and can be drawn like every statement, and that the draw takes every quoted
@@ -155,14 +155,19 @@ def test_the_bibtex_section_lists_the_works_without_data_on_the_fallback_and_fro
     _edit_work(folder, ALPHA, lambda work: work["metadata"].update(publication=chapter))
     _edit_work(folder, BETA, lambda work: work["metadata"].update(publication={"providers": ["crossref"], "type": "dissertation"}))
     text = _render(folder, FIRST)
+    database, hand = "from the database, not checked against the PDF", "entered by hand, found in no database"  # Alpha's mark and Beta's
     section = (
-        "## BibTeX\n- publication data: from the database, not checked against the PDF\n- without publication data (0): none\n"
+        f"## BibTeX\n- publication data: {database}; {hand}\n- without publication data (0): none\n"
         f"- @misc instead of the intended type (2): {ALPHA} (@incollection: author, publisher), {BETA} (dissertation)\n"
         f"- from OpenAlex alone (1): {ALPHA}\n"
     )
     assert section in text
+    for excluded, marks in (((BETA,), database), ((ALPHA,), hand), ((ALPHA, BETA), "none")):  # only what the `.bib` holds
+        _exclude(folder, *excluded)
+        assert f"\n- publication data: {marks}\n" in _render(folder, FIRST)
     german = _render(_write_project(tmp_path / "de", language="de"), FIRST)
-    assert "- Publikationsdaten: aus der Datenbank, nicht gegen das PDF geprüft\n- ohne Publikationsdaten (2): " in german
+    both = "aus der Datenbank, nicht gegen das PDF geprüft; von Hand erfasst, in keiner Datenbank gefunden"
+    assert f"- Publikationsdaten: {both}\n- ohne Publikationsdaten (2): " in german
 
 
 def test_a_changed_work_is_listed_against_the_previous_build(tmp_path: Path) -> None:

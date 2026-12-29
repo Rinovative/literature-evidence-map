@@ -13,7 +13,8 @@ Responsibilities:
   - Check the references between the files and refuse the folder with one error that lists every violation (the display
     keywords from the terms of `keywords.yaml`, which the network page filters and links by, none of them in two
     groups with a menu of their own, a sub-theme's parent, a
-    topic cluster without parent, and an excluded work or resource included); the same checks but the exclusions' on
+    topic cluster without parent, an item with a quote for every source of a short answer (`schema.Answer`), and an
+    excluded work or resource included); the same checks but the exclusions' on
     records in memory (`validate_records`), for a producer that validates a composed project before writing it
   - Dump a record as deterministic YAML and replace its file atomically
 
@@ -57,6 +58,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from literature_evidence_map import common
 
 from . import project_architecture as architecture_module
+from . import project_checks as checks
 from . import project_schema as schema
 
 VOCABULARIES = ("areas", "methods")  # the optional taxonomy files of the classification fields of the same name; a missing one is empty
@@ -366,6 +368,22 @@ def _cycles(children: Mapping[str, Sequence[str]]) -> list[str]:
     return found
 
 
+def _check_answer(errors: list[str], where: str, answer: schema.Answer | None, known: _Known, works: Mapping[str, schema.Work]) -> None:
+    """Append a violation for every source of the answer that names no work, or no item with a stored primary quote of a work that loaded."""
+    for index, source in enumerate(answer.sources if answer else ()):
+        at = f"{where}answer.sources[{index}]"
+        _need(errors, f"{at}.work", source.work, known.works, "a work key")
+        if (work := works.get(source.work)) is not None:
+            try:
+                primary = checks.primary_locators(work, source.item) if checks.quote_required(work, source.item) else []
+                quoted = any(locator.quote and locator.quote.strip() for locator in primary)
+            except LookupError as error:
+                errors.append(f"{at}.item: {error}")
+            else:
+                if not quoted:
+                    errors.append(f"{at}.item: {source.item!r} is no item with a quote of {source.work}")
+
+
 def _check_taxonomy(errors: list[str], taxonomy: Taxonomy, known: _Known) -> None:
     groups = {group.id for group in taxonomy.method_groups}
     for group in taxonomy.method_groups:
@@ -505,6 +523,10 @@ def _check_references(
     for at, matrix in placed:  # another matrix may give the same code another meaning
         _unique(errors, "matrix code", ((f"{at}.codes[{index}].code", entry.code) for index, entry in enumerate(matrix.codes)))
     _check_taxonomy(errors, taxonomy, known)
+    by_key = {work.key: work for work in loaded_works.values()}
+    _check_answer(errors, f"{settings_file}: ", None if settings is None else settings.answer, known, by_key)
+    for question in taxonomy.guiding_questions:
+        _check_answer(errors, f"{taxonomy_at}/guiding_questions.yaml: {question.id}.", question.answer, known, by_key)
     for name, work in loaded_works.items():
         _check_work(errors, f"{works_at}/{name}.yaml: ", work, known)
     for name, resource in loaded_resources.items():

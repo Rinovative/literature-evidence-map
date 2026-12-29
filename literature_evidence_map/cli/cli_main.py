@@ -2,8 +2,8 @@
 
 Responsibilities:
   - Register `init`, `install-vocabulary`, `status`, `collect`, `import`, `search`, `candidates`, `fetch`, `texts`,
-    `store`, `cite-links`, `figures`, `build`, `recover-texts`, `bib-refresh`, `bib-subset`, `missing`, `zotero-find`
-    and `store-key` with the arguments their command modules add, and `--version`
+    `store`, `cite-links`, `figures`, `connections`, `translate`, `build`, `recover-texts`, `bib-refresh`, `bib-subset`, `missing`,
+    `zotero-find` and `store-key` with the arguments their command modules add, and `--version`
   - Parse the arguments and return the exit status of the chosen subcommand's handler
 
 Design principles:
@@ -24,6 +24,7 @@ from . import (
     cli_candidates,
     cli_cite_links,
     cli_collect,
+    cli_connections,
     cli_fetch,
     cli_figures,
     cli_import,
@@ -36,6 +37,7 @@ from . import (
     cli_store,
     cli_store_key,
     cli_texts,
+    cli_translate,
     cli_zotero_find,
 )
 
@@ -59,6 +61,10 @@ def build_parser() -> argparse.ArgumentParser:
     cli_store.add_arguments(commands.add_parser("store", help="store the agent's findings (works, resources, exclusions) in a project"))
     cli_cite_links.add_arguments(commands.add_parser("cite-links", help="propose the citation links between a project's works, each with a quote"))
     cli_figures.add_arguments(commands.add_parser("figures", help="show which figures of works the deck can cut, as images in the cache folder"))
+    cli_connections.add_arguments(
+        commands.add_parser("connections", help="list the connections without words for the deck's diagrams and file the words")
+    )
+    cli_translate.add_arguments(commands.add_parser("translate", help="list a project's own texts for translation and file the translations"))
     cli_build.add_arguments(commands.add_parser("build", help="build the knowledge graph page, the workbook, the deck and the .bib into outputs/"))
     cli_recover_texts.add_arguments(
         commands.add_parser("recover-texts", help="recover the page texts of PDFs without a usable text layer by repair, else OCR")

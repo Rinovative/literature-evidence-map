@@ -1,17 +1,23 @@
 """The rules by which the outputs mark what the code could not confirm as `unverified` and leave out excluded records.
 
 Responsibilities:
-  - Decide which works and resources an output shows (`shown_project`): all but those the project's exclusions name, with
-    every relation, resource link and hierarchy evidence that names an excluded work removed; the graph projection,
-    the workbook, the deck and `status` each start from it
-  - Give the status of an item of a work or resource (`item_status`): `verified` when it needs no quote or when it has a
-    primary locator with a quote and every primary locator is `verified` or `verified_normalized`, `missing` when it
-    needs a quote and no primary locator holds one, `unverified` otherwise
+  - Decide which works, resources and short answers an output shows (`shown_project`): all but those the project's
+    exclusions name, with every relation, resource link and hierarchy evidence that names an excluded work removed and
+    every answer that rests on one of these or on such a relation; the graph projection, the workbook, the deck and
+    `status` each start from it
+  - Give the status of an item of a work or resource (`item_status`): none when it needs no quote
+    (`project_checks.quote_required`), so every output shows it unmarked and counts it nowhere; `verified` when it has a
+    primary locator with a quote and every primary locator is `verified` or `verified_normalized`, `missing` when no
+    primary locator holds a quote, `unverified` otherwise
   - Decide whether a work's bibliography was found in OpenAlex or Crossref (`bibliography_found`), the one rule by which
     an output shows a title unmarked
   - Name the statements a work's slide stores (`slide_statements`, each by its item path `slide.<name>`), which the deck
     marks by `item_status` and the check report counts and draws like every other statement
-  - Name the words every output shows for these states (`STATUS_LABELS`, `BIBLIOGRAPHY_LABELS`)
+  - Give the short answers of a shown project (`shown_answers`): the project's own, then those of its guiding questions,
+    each with every primary quote of the items it rests on (an implementation has two); it is marked unless every such
+    item is `verified`
+  - Name the words every output shows for these states (`STATUS_LABELS`, `BIBLIOGRAPHY_LABELS`) and the two
+    statuses they mark (`OPEN`)
 
 Design principles:
   - Only the stored locator statuses decide (the `store` command sets them when a quote stands in the PDF text); no PDF
@@ -34,6 +40,7 @@ from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
 
 Status = Literal["verified", "unverified", "missing"]
+OPEN: tuple[Status, ...] = ("unverified", "missing")  # the statuses an output marks and lists as open
 STATUS_LABELS: Mapping[str, Mapping[Status, str]] = MappingProxyType(
     {
         "de": MappingProxyType({"verified": "geprüft", "unverified": "ungeprüft", "missing": "fehlt"}),
@@ -48,8 +55,13 @@ _VERIFIED = frozenset({"verified", "verified_normalized"})  # the locator status
 _FOUND_IN = frozenset({"openalex", "crossref"})
 
 
-def item_status(owner: schema.Work | schema.Resource, path: str) -> Status:
-    """Return the status of the item at the path by its primary locators (module responsibilities).
+def _quoted(owner: schema.Work | schema.Resource, path: str) -> list[schema.Locator]:
+    """Return the primary locators of the item at the path that hold a quote, in their order."""
+    return [locator for locator in checks.primary_locators(owner, path) if locator.quote and locator.quote.strip()]
+
+
+def item_status(owner: schema.Work | schema.Resource, path: str) -> Status | None:
+    """Return the status of the item at the path by its primary locators, None when it needs no quote (module responsibilities).
 
     Raises
     ------
@@ -58,11 +70,10 @@ def item_status(owner: schema.Work | schema.Resource, path: str) -> Status:
 
     """
     if not checks.quote_required(owner, path):
-        return "verified"
-    locators = checks.primary_locators(owner, path)
-    if not any(locator.quote and locator.quote.strip() for locator in locators):
+        return None
+    if not _quoted(owner, path):
         return "missing"
-    return "verified" if all(locator.status in _VERIFIED for locator in locators) else "unverified"
+    return "verified" if all(locator.status in _VERIFIED for locator in checks.primary_locators(owner, path)) else "unverified"
 
 
 def bibliography_found(work: schema.Work) -> bool:
@@ -84,12 +95,36 @@ def slide_statements(work: schema.Work) -> tuple[tuple[str, schema.Statement], .
     return tuple((f"slide.{name}", value) for name, value in stored if isinstance(value, schema.Statement))
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class ShownAnswer:
+    """A short answer: its question (None for the project's own), its text, and each quote it rests on as work, item path and primary locator."""
+
+    question: schema.GuidingQuestion | None
+    text: str
+    sources: tuple[tuple[schema.Work, str, schema.Locator], ...]
+    status: Status  # verified when every item it rests on is as a whole, else unverified
+
+
+def shown_answers(project: store.Project) -> tuple[ShownAnswer, ...]:
+    """Return the answers of a shown project (`shown_project`), the project's own first, then the guiding questions' in their order."""
+    given = [(None, project.settings.answer), *((question, question.answer) for question in project.taxonomy.guiding_questions)]
+    shown = []
+    for question, answer in given:
+        if answer is not None:
+            items = [(project.works[source.work], source.item) for source in answer.sources]
+            quotes = tuple((work, path, locator) for work, path in items for locator in _quoted(work, path))
+            verified = all(item_status(work, path) == "verified" for work, path in items)
+            shown.append(ShownAnswer(question, answer.text, quotes, "verified" if verified else "unverified"))
+    return tuple(shown)
+
+
 def shown_project(project: store.Project) -> store.Project:
     """Return the project an output shows: without the excluded works and resources (`project.exclusions`) and every reference to them.
 
     A shown work loses its relations to an excluded work, a resource its `described_by` and work links naming one, and
     a building block's hierarchy step the implementations of one among its evidence; only a resource itself holds links
-    to it, so they go with it. The project itself stays unchanged.
+    to it, so they go with it. A short answer with a source among what is gone, an excluded work or a relation to one, goes
+    as a whole, since its text may speak of it. The project itself stays unchanged.
     """
     excluded = {exclusion.id for exclusion in project.exclusions}
     if excluded.isdisjoint({*project.works, *project.resources}):
@@ -114,6 +149,21 @@ def shown_project(project: store.Project) -> store.Project:
     def kept(step: schema.HierarchyChild) -> schema.HierarchyChild:
         return step.model_copy(update={"evidence": [name for name in step.evidence if name not in gone]})
 
+    def complete(answer: schema.Answer | None) -> schema.Answer | None:
+        """Return the answer, None when the shown works lack an item it rests on."""
+        try:
+            for source in answer.sources if answer else ():
+                checks.primary_locators(works[source.work], source.item)
+        except LookupError:
+            return None
+        return answer
+
     blocks = tuple(block.model_copy(update={"hierarchy": [kept(step) for step in block.hierarchy]}) for block in project.taxonomy.building_blocks)
-    taxonomy = dataclasses.replace(project.taxonomy, building_blocks=blocks)
-    return dataclasses.replace(project, taxonomy=taxonomy, works=MappingProxyType(works), resources=MappingProxyType(resources))
+    questions = tuple(question.model_copy(update={"answer": complete(question.answer)}) for question in project.taxonomy.guiding_questions)
+    return dataclasses.replace(
+        project,
+        settings=project.settings.model_copy(update={"answer": complete(project.settings.answer)}),
+        taxonomy=dataclasses.replace(project.taxonomy, building_blocks=blocks, guiding_questions=questions),
+        works=MappingProxyType(works),
+        resources=MappingProxyType(resources),
+    )

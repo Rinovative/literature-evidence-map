@@ -3,7 +3,8 @@
 Responsibilities:
   - Render the `.bib` of a project's shown works (`render`): after the format line `HEADER`, one block per work in key
     order, an `@comment` naming the key with the mark «from the database, not checked against the PDF» (`MARK`, in the
-    project language) and the entry; with the diagnostics the check report lists (works without publication data,
+    project language), for a work whose bibliography no provider gave (`outputs_checks.bibliography_found`) the mark
+    «entered by hand, found in no database» (`HAND_MARK`), and the entry; with the diagnostics the check report lists (works without publication data,
     entries on the `@misc` fallback with their intended type and missing required fields or their unsupported or
     ambiguous publication type, works whose publication data came from OpenAlex alone)
   - Select the blocks of given keys from a `.bib` this module rendered (`select`), verbatim and in file order, with the
@@ -34,9 +35,14 @@ from types import MappingProxyType
 
 from literature_evidence_map.project import project_schema as schema
 
+from . import outputs_checks as checks
+
 HEADER = "@comment{literature-evidence-map BibTeX 1}"  # the first line of every `.bib` this module renders; its format version
 MARK: Mapping[str, str] = MappingProxyType(
     {"de": "aus der Datenbank, nicht gegen das PDF geprüft", "en": "from the database, not checked against the PDF"},
+)
+HAND_MARK: Mapping[str, str] = MappingProxyType(  # of a work whose bibliography no provider gave
+    {"de": "von Hand erfasst, in keiner Datenbank gefunden", "en": "entered by hand, found in no database"},
 )
 _TEX: Mapping[str, str] = MappingProxyType(
     {
@@ -192,7 +198,8 @@ def render(works: Mapping[str, schema.Work], language: schema.Language) -> tuple
     """
     blocks, fallbacks = [HEADER], []
     for key in sorted(works):
-        block, meant, missing = _entry(works[key], MARK[language])
+        mark = MARK if checks.bibliography_found(works[key]) else HAND_MARK
+        block, meant, missing = _entry(works[key], mark[language])
         blocks.append(block)
         if meant is not None:
             fallbacks.append((key, meant, missing))

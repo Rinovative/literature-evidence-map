@@ -13,6 +13,8 @@ Responsibilities:
     named by the classification check, and a parent that is unknown or itself a sub-theme refused), reference checks
     that still run
     beside file errors, deep method-group cycles and the atomic replacement of a file
+  - Check that every source of a short answer is a stored item with a quote (no quote, a blank one, one of two), at the load
+    and when `store` would take the last quote of one
   - Check that the load and the project lock refuse, before anything is created, a folder in the layout of version
     0.1.0, a folder without `records/project.yaml` (an empty `records/` or none: no project folder) and a `records/`
     that is a symbolic link (no lock created and no slot cleared in its target)
@@ -51,6 +53,7 @@ from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
+from literature_evidence_map.project import project_update
 
 ALPHA, BETA = "2020_Alpha_Network", "2021_Beta_Method"
 UNVERIFIED = {"status": "unverified", "source": {"artifact": "agent", "ref": "store"}}
@@ -725,6 +728,41 @@ def test_a_sub_theme_names_a_cluster_without_parent_and_a_work_may_be_classified
         f"{clusters}: c1b.parent: 'c1a' is not the key of a topic cluster without parent",
         f"{clusters}: c3.parent: 'c9' is not the key of a topic cluster without parent",
     ]
+
+
+def _answer(*items: str, work: str = ALPHA) -> dict[str, Any]:
+    return {"text": "Yes.", "sources": [{"work": work, "item": item} for item in items]}
+
+
+def test_a_short_answer_rests_on_stored_items_with_a_quote_and_every_other_source_is_named(project_dir: Path) -> None:
+    def change(data: dict[str, Any]) -> None:
+        transfer = {"text": "t", "locator": VERIFIED}
+        data["implementations"][0].update(how={"text": "h", "locator": UNVERIFIED}, transfer=transfer)  # one quote of two, the second
+        data["relations"][1]["citing"] = UNVERIFIED | {"quote": " "}
+
+    mutate(project_dir, f"records/works/{ALPHA}.yaml", change)
+    mutate(project_dir, "records/project.yaml", lambda data: data.update(answer=_answer("relations[r1]", "implementations[I1]")))
+    assert store.load_project(project_dir).settings.answer is not None
+    questions = "records/taxonomy/guiding_questions.yaml"
+    unquoted = ("display", "claims.result", "relations[r2]")  # no item of a quote, none stored, a blank one
+    mutate(project_dir, questions, lambda data: data[0].update(answer=_answer("relations[r99]", *unquoted)))
+    found = violations(project_dir)
+    assert [line.split(": ")[1] for line in found] == [f"T1.answer.sources[{index}].item" for index in range(4)]
+    assert [line.split(": ")[2] for line in found[1:]] == [f"{item!r} is no item with a quote of {ALPHA}" for item in unquoted]
+    mutate(project_dir, questions, lambda data: data[0].update(answer=_answer("relations[r1]", work="2020_No_Work")))
+    assert violations(project_dir) == [f"{questions}: T1.answer.sources[0].work: '2020_No_Work' is not a work key"]
+
+
+def test_store_refuses_to_take_the_last_quote_of_an_item_an_answer_rests_on(project_dir: Path) -> None:
+    record = f"records/works/{ALPHA}.yaml"
+    mutate(project_dir, record, lambda data: data["claims"]["result"].update(locator=VERIFIED))
+    mutate(project_dir, "records/project.yaml", lambda data: data.update(answer=_answer("claims.result")))
+    stored, cache, given = (project_dir / record).read_bytes(), project_dir.parent / "cache", project_dir.parent / "update.yaml"
+    cache.mkdir()
+    given.write_text(yaml.safe_dump({"works": [{"key": ALPHA, "claims": {"result": {"text": "Another wording."}}}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match=rf"answer\.sources\[0\]\.item: 'claims\.result' is no item with a quote of {ALPHA}"):
+        project_update.store_files(project_dir, cache, [given], env={}, transport=pytest.fail)
+    assert (project_dir / record).read_bytes() == stored
 
 
 def test_a_display_keyword_outside_the_keyword_groups_is_refused(project_dir: Path) -> None:

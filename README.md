@@ -10,16 +10,16 @@
 
 A build gives, by default:
 
-- **Knowledge graph (HTML):** an interactive page from guiding question to method to work, with the links between the works.
+- **Knowledge graph (HTML):** an interactive page that opens with a short answer to each guiding question and leads from question to method to work, with the links between the works.
 - **Workbook (xlsx):** for filtering and comparing: every work with its result and limit, a sheet per rating matrix, the works by method, which works build on which, and how each one realises a method, with page and check status.
-- **Deck (pptx):** topic by topic a table of its works, followed by detail slides of the works the agent or you choose, with figures cut from their PDFs.
+- **Deck (pptx):** the short answers and a table of the works by topic, followed by detail slides of the works the agent or you choose, with figures cut from their PDFs, and on request diagrams of how the works build on each other and compare, with what each one takes over and its page; a project that sorts its works into tiers (how central a work is to it) gets a chapter per tier.
 - **BibTeX (`.bib`):** for biber, BibTeX, Citavi and Zotero.
 
 The project lists which of the knowledge graph, workbook and deck it wants; the `.bib` and a check report come with every build.
 
 **Who does what.** The agent does the judgement: it talks the scope through with you, reads and classifies the works and picks the quotes. This is what uses your Claude plan. The code does the mechanics without a model call: it gathers the literature you already have, searches OpenAlex, ranks the hits, downloads open-access PDFs, names every PDF and files it by topic, finds which works cite each other, and builds the outputs.
 
-Projects can be in English or German. The tool was developed and tested with Claude Code. Other agents with shell access can follow the skill's Markdown guide, but this is untested.
+A project is written in English or German, and its outputs can be built in both. The tool was developed and tested with Claude Code. Other agents with shell access can follow the skill's Markdown guide, but this is untested.
 
 <table>
   <tr>
@@ -32,7 +32,7 @@ Projects can be in English or German. The tool was developed and tested with Cla
   </tr>
 </table>
 
-The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs; a PDF link shows where the project files the PDF.
+The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its deck has no figures.
 
 <details>
 <summary><strong>Show the demo's PDF folders</strong></summary>
@@ -85,8 +85,11 @@ Make a project of each of my collections <X>, <Y> and the folder <Z>, one after 
 Import the PDFs I put into projects/<project>/inbox/.
 Continue <project>: search for more work on <direction> and fetch the open-access PDFs.
 Build the outputs.
+Build the outputs in English as well.
 Cut the .bib to the citations of my paper <paper>.aux.
 ```
+
+The [user guide](plugins/literature-evidence-map/skills/literature-evidence-map/GUIDE.md) lists everything else you can ask for, from the start of a project to its outputs, each with an example of what to say. Or ask the agent: it knows the guide.
 
 <details>
 <summary><strong>Show the workspace folders</strong></summary>
@@ -104,7 +107,7 @@ Cut the .bib to the citations of my paper <paper>.aux.
         └── records/           # kept by the agent: settings, works, taxonomy, candidates, reports
 ```
 
-To share a project, pass on the inner `<project>/` folder as a whole: the links from the outputs to the PDFs work inside it. `records/` stays with you, since it holds your conversations with the agent. Many papers are under a licence that does not allow passing their PDFs on; then share `outputs/` alone. On Windows keep the folder at a short path such as `Downloads`.
+To share a project, pass on the inner `<project>/` folder as a whole: the links from the outputs to the PDFs work inside it. `records/` stays with you, since it holds your conversations with the agent. Many papers are under a licence that does not allow passing their PDFs on; then share `outputs/` alone, where the links to the PDFs lead nowhere but the quotes with their pages still stand. On Windows keep the folder at a short path such as `Downloads`.
 
 </details>
 
@@ -148,10 +151,12 @@ To share a project, pass on the inner `<project>/` folder as a whole: the links 
 │   ├── .claude-plugin/
 │   │   └── plugin.json               # plugin manifest
 │   ├── agents/
-│   │   └── reader.md                 # the reading agent: reads page texts, writes update files
+│   │   ├── reader.md                 # the reading agent: reads page texts, writes update files
+│   │   └── writer.md                 # the writing agent: answers the open files of `translate` and `connections`
 │   └── skills/literature-evidence-map/
 │       ├── sites/
 │       │   └── ice.md                # site rules for the ICE cluster
+│       ├── GUIDE.md                  # everything a user can ask for and choose
 │       ├── REFERENCE.md              # contracts: folders, commands, data model, quote check, outputs
 │       ├── SETUP.md                  # first session: OpenAlex and Zotero explained, chosen and set up
 │       ├── START.md                  # starting projects: ways to start, settings, how to settle them

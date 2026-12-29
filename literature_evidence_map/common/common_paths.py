@@ -3,9 +3,9 @@
 Responsibilities:
   - Name the folder that is passed on (`shared`: the folder in the project folder that has its name) with `outputs` and `pdfs`,
     the user's `INBOX` with `ZOTERO`, and `RECORDS`, the one folder that holds everything the tool and the agent keep: the
-    settings `PROJECT_FILE`, `TAXONOMY`, `WORKS`, `RESOURCES`, `CANDIDATES`, `EXCLUSIONS_FILE`, `FETCHED`, `REPORTS`,
-    `BUILD_STATE`, the optional `ARCHITECTURE_FILE` with `ARCHITECTURE`, the project's lock file `LOCK` and write slot
-    `SLOT`, and the `WRITE_FOLDERS` the commands write into
+    settings `PROJECT_FILE`, `TAXONOMY`, `WORKS`, `RESOURCES`, `CANDIDATES`, `EXCLUSIONS_FILE`, `READING`,
+    `CONNECTIONS`, `TRANSLATIONS`, `FETCHED`, `REPORTS`, `BUILD_STATE`, the optional `ARCHITECTURE_FILE` with `ARCHITECTURE`, the
+    project's lock file `LOCK` and write slot `SLOT`, and the `WRITE_FOLDERS` the commands write into
   - Refuse a folder that is no project folder of this version (`require_records`: the layout of version 0.1.0, a
     `RECORDS` that is a symbolic link, no `PROJECT_FILE`, no shared folder), which every reader and writer of a project
     calls before it locks or reads anything
@@ -38,6 +38,8 @@ RESOURCES = RECORDS / "resources"
 CANDIDATES = RECORDS / "candidates"  # the candidate ledger, a file per search run
 EXCLUSIONS_FILE = RECORDS / "exclusions.yaml"  # the candidates, works and resources left out, with the reasons
 READING = RECORDS / "reading"  # the page texts and the reading order for reading agents, replaced by every `texts` call
+CONNECTIONS = RECORDS / "connections.txt"  # the connections without a label for the deck's diagrams, listed for an agent; beside it its answers
+TRANSLATIONS = RECORDS / "translations"  # the project's own texts in its second language, a file per language, and the open ones for agents
 FETCHED = RECORDS / "fetched"  # the fetched PDFs and their receipts
 REPORTS = RECORDS / "reports"
 BUILD_STATE = RECORDS / "build_state.json"  # what the next build compares: the checksums of the written outputs and of the works' records
@@ -46,7 +48,7 @@ ARCHITECTURE = RECORDS / "architecture"  # optional: the lane diagram and the fi
 LOCK = RECORDS / ".lock"  # the project lock: every writer holds it through `common.locks.hold_project`
 SLOT = RECORDS / ".write.tmp"  # the temporary file of every live write into the project
 # the folders below `RECORDS` the writers write into: real folders, never a link
-WRITE_FOLDERS = (WORKS, RESOURCES, TAXONOMY, REPORTS, FETCHED, CANDIDATES, READING)
+WRITE_FOLDERS = (WORKS, RESOURCES, TAXONOMY, REPORTS, FETCHED, CANDIDATES, READING, TRANSLATIONS)
 
 
 def shared(folder: Path) -> Path:

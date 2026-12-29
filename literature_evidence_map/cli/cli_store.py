@@ -3,7 +3,7 @@
 Responsibilities:
   - Add the arguments of `store` and its handler to the parser `cli_main` gives
   - Read the OpenAlex API key from the environment, or from `--env-file` lines `NAME=value`, as `import` does
-  - Run the update and print its summary: one line per work and resource with what the call removed from it, the counts
+  - Run the update and print its summary: one line per work and resource with what the call removed or corrected, the counts
     of the quote statuses, one line per quote not confirmed with its place, the exclusions and one line per warning (a
     failed lookup, a filed PDF that does not show its title on its first pages, a claim's number that none of its quotes
     holds, an assignment no method group connects)
@@ -35,7 +35,8 @@ An entry of works or resources names a stored record by key or a new one by new.
 a field not given stays, null clears an optional field; slide: null removes the slide. implementations, relations and
 work_links replace the stored list, add_implementations, add_relations and add_work_links append to it, update_relations
 changes the given fields of stored relations by their id. identify gives a stored work no provider identified yet its
-identity: a doi, openalex or arxiv id, or authors and year. The output names everything a call removed."""
+identity: a doi, openalex or arxiv id, or authors and year. authors beside key corrects the author names of a stored
+work: all of them, as the paper prints them, in its order. The output names everything a call removed or corrected."""
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

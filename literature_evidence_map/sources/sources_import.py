@@ -6,8 +6,8 @@ Responsibilities:
   - Decide each PDF in input order (module Notes: outcomes): `duplicate` when a work holds its sha256 (also one filed
     earlier in the same import), `no_text` without a usable text layer on its first pages (blank or garbled), else
     identify it by its fetch receipt (module Notes) or else by its own DOI (`sources_identify.identify_by_pdf_doi`,
-    OpenAlex with Crossref as fallback), or where that gives no work by its title among the works without PDF and the
-    candidates no work with a PDF holds (module Notes: title route); a PDF without an own DOI or known title, whose DOIs
+    the DOI of an arXiv stamp included, OpenAlex with Crossref as fallback), or by its title among the works without PDF
+    and the candidates no work with a PDF holds (module Notes: title route); a PDF without an own DOI or known title, whose DOIs
     or title name several works, without a provider answer, with an invalid receipt or whose request fails is
     `unidentified`
   - Guard the filing by a title match (`sources_identify.pdf_title_score` of the target's title on the first pages, at
@@ -18,10 +18,12 @@ Responsibilities:
     the year of its conference (`sources_publication.enrich`; a failed lookup leaves them out with the warning as the
     reason of the `created` PDF), its key and PDF name by the family rule
     (`project_keys.display_families`, `citation_authors`, `assign_names` next to the keys, legacy ids, PDF names and the
-    files below `pdfs/`, `project_pdfs.pdf_files`); a PDF whose filing is refused (several holders, a holder with a PDF,
-    an excluded candidate, a held name, a record that gives no key or does not validate) is `refused`
+    files below `pdfs/`, `project_pdfs.pdf_files`); a PDF whose filing is refused (several holders, a holder with a PDF
+    or, for a preprint, its published work with one, an excluded candidate, a held name, a record that gives no key or
+    does not validate) is `refused`
   - Copy each filed PDF into `<project>/pdfs/`, write its record with the PDF's source (`pdf_source`, which `store`
-    shares: the download address of a fetched PDF, else its bare file name), and publish
+    shares: the download address of a fetched PDF, else the arXiv address of the stamp on its first pages, else its bare
+    file name), and publish
     `<project>/records/reports/import.md` with the counts, one row per PDF and the text recovery and
     rerun commands of the `no_text` PDFs (the rerun naming `--env-file <absolute path>` exactly when the import was
     given one), the route of an attached or created PDF where it is not the DOI, that the work of an attached PDF is
@@ -56,7 +58,8 @@ Notes:
     form; only the report holds it (as `sources_identify.literal` writes it), no record.
   Outcomes:
     `duplicate`, `attached` and `created` name the work and PDF name; `no_text`, `unidentified`, `mismatch` and `refused`
-    leave the PDF where it is with the reason. A `no_text` PDF is recovered by `literature-evidence-map recover-texts
+    leave the PDF where it is with the reason; a second PDF of a work, its preprint included, is `refused` and names
+    the work and the PDF it holds. A `no_text` PDF is recovered by `literature-evidence-map recover-texts
     --cache <cache>/pages <PDF>` (on ICE in a Slurm job step), after which a new import takes it.
   Fetch receipt:
     a PDF whose real path lies directly in the real `<project>/records/fetched/` and whose name is the `pdf` of the receipt
@@ -65,14 +68,22 @@ Notes:
     PDF there whose receipt is missing or names another file takes the DOI route; an invalid receipt leaves it
     `unidentified` with the receipt's error, and an id OpenAlex does not know with the id.
   Title route:
-    only where the DOI route gives no work and no conflict: a PDF whose DOIs name several works with its title stays
-    where it is. The PDF's title text (`sources_identify.title_words`) is searched for each known title of at least 30
+    only where the DOI route gives no conflict, and no work or only the work of the arXiv stamp
+    (`sources_identify.arxiv_doi`) that no work holds: a record with the PDF's title is then the same paper, which the
+    preprint would file a second time. A PDF whose DOIs name several works with its title stays where it is.
+    The PDF's title text (`sources_identify.title_words`) is searched for each known title of at least 30
     letters: titles of works without PDF and of candidates no work with a PDF holds (a candidate a work holds is that
     work's record). The longest title there is the answer where it counts by the title rule the DOI route follows too
     (`sources_identify.title_counts`); several records with it, or with a title of its length there, are a conflict the
     reason names. A work is attached as by DOI, a candidate is identified by `sources_openalex.work_by_id` of its id; the
     report names the route `by title`. The candidate ledger is loaded once, when the first PDF needs it, and the index is
     not updated as PDFs are filed.
+  Preprint:
+    OpenAlex may keep a preprint and its published version as two works. So a PDF with an arXiv stamp and no counting
+    DOI of its own becomes a new work only when no stored work has the title (at least 30 letters) and the first
+    author's surname of the work found for it (`_Filing.twin`), also where the title route found that work among the
+    candidates; else it is a PDF of the stored work, `refused` where that holds one. A work without PDF has taken it by the
+    title route before. A fetched PDF is not compared, since its receipt names the work it was fetched for.
   Archives:
     a file of suffix `.zip`, `.7z`, `.rar`, `.tar`, `.gz` or `.tgz` in a read folder is never opened; the report lists it
     as not read.
@@ -119,7 +130,7 @@ _DEFAULT_FOLDERS = (common.paths.INBOX, common.paths.FETCHED)  # module Notes: d
 _HELD = "another writer runs on the project"
 _PAGES = "pages"  # the page-text folder of the cache, as in sources_identify
 _ARCHIVES = (".zip", ".7z", ".rar", ".tar", ".gz", ".tgz")  # module Notes: archives
-_TITLE_LETTERS = 30  # the fewest letters a known title has to take part in the title route
+_TITLE_LETTERS = 30  # the fewest letters a title has to tell a work by it (module Notes: title route, preprint)
 _BY_TITLE = "by title"
 
 
@@ -178,10 +189,13 @@ class ImportReport:
 class _Filing:
     """The loaded project during the import: its records and the names in `pdfs/`, each updated as a PDF is filed."""
 
-    def __init__(self, project: Path) -> None:
-        """Load the project (ValueError when it does not load), its names in `pdfs/` and the undeclared copies there."""
+    def __init__(self, project: Path, cache: Path) -> None:
+        """Load the project (ValueError when it does not load), its names in `pdfs/` and the undeclared copies there.
+
+        `cache` is the cache folder with the page texts of the PDFs, which their source is read from (`pdf_source`).
+        """
         loaded = store.load_project(project)
-        self.project, self.slot = project, project / common.paths.SLOT
+        self.project, self.slot, self.cache = project, project / common.paths.SLOT, cache
         self.limit = keys.pdf_name_limit(common.paths.shared(project).name)
         self.settings, self.taxonomy, self.resources, self.exclusions = loaded.settings, loaded.taxonomy, loaded.resources, loaded.exclusions
         self.works: dict[str, schema.Work] = dict(loaded.works)
@@ -236,6 +250,22 @@ class _Filing:
             raise ValueError(msg)
         return next(iter(records))
 
+    def holders(self, found: openalex.SourceWork, doi: str | None) -> list[str]:
+        """Return the keys of the works that hold the found work's OpenAlex id, its DOI or the PDF's."""
+        dois = {value for value in (doi, found.doi) if value}
+        return [
+            key
+            for key, work in self.works.items()
+            if (found.id is not None and work.metadata.openalex_id == found.id) or schema.normalize_doi(work.metadata.doi or "") in dois
+        ]
+
+    def twin(self, found: openalex.SourceWork) -> str | None:
+        """Return the key of the first work with the found work's title and first author (`sources_identify.title_key`), None for a short title."""
+        known = identify.title_key(found.title, found.authors)
+        if len(known[0]) < _TITLE_LETTERS:
+            return None
+        return next((key for key, work in self.works.items() if identify.title_key(work.metadata.title, work.metadata.authors) == known), None)
+
     def _held_names(self, sha256: str) -> list[str]:
         """Return the names in `pdfs/` but the PDF's own undeclared copy."""
         return [name for name in self.files if name != self.copies.get(sha256)]
@@ -268,7 +298,7 @@ class _Filing:
 
     def _pdf(self, result: PdfResult, name: str) -> dict[str, str]:
         """Return the record's PDF entry (JSON of `schema.PdfFile`) of a PDF filed under the name."""
-        return {"name": name, "sha256": result.sha256, "source": pdf_source(self.project, Path(result.source), result.sha256)}
+        return {"name": name, "sha256": result.sha256, "source": pdf_source(self.project, Path(result.source), result.sha256, self.cache)}
 
     def _file(self, result: PdfResult, data: Mapping[str, Any], content: bytes) -> PdfResult:
         """Validate the record next to the project, then write the PDF and the record; refused without a write."""
@@ -359,18 +389,32 @@ def _fetch_receipt(project: Path, path: Path) -> schema.FetchReceipt | None:
     return known if known is not None and known.pdf == real.name else None
 
 
-def pdf_source(project: Path, path: Path, sha256: str) -> str:
-    """Return where a filed PDF came from (`schema.PdfFile.source`): the address its fetch receipt records, else its bare file name.
+def arxiv_address(path: Path, cache: Path) -> str | None:
+    """Return the arXiv address of the stamp on a PDF's first pages with the version as printed (`sources_identify.arxiv_stamp`), None without one.
+
+    `cache` is the cache folder whose `pages/` holds the page texts (`sources_identify.load_texts`); a PDF PDFium cannot
+    read is refused with a `ValueError`.
+    """
+    stamp = identify.arxiv_stamp(evidence.text.usable_pages(identify.load_texts(path, cache))[: identify.TEXT_PAGES])
+    return f"https://arxiv.org/abs/{''.join(stamp)}" if stamp else None
+
+
+def pdf_source(project: Path, path: Path, sha256: str, cache: Path) -> str:
+    """Return where a filed PDF came from (`schema.PdfFile.source`).
+
+    That is the address its fetch receipt records, else that of its arXiv stamp (`arxiv_address`), else its bare file name.
 
     Raises
     ------
     ValueError
-        If the receipt of the PDF's candidate is invalid (`sources_fetch.receipt`).
+        If the receipt of the PDF's candidate is invalid (`sources_fetch.receipt`), or PDFium cannot read a PDF without
+        download address.
 
     """
     known = _fetch_receipt(project, path)
-    addresses = [attempt.url for attempt in (known.attempts if known else []) if attempt.sha256 == sha256]
-    return addresses[-1] if addresses else path.name.rpartition("\\")[2]
+    if addresses := [attempt.url for attempt in (known.attempts if known else []) if attempt.sha256 == sha256]:
+        return addresses[-1]
+    return arxiv_address(path, cache) or path.name.rpartition("\\")[2]
 
 
 def _import(filing: _Filing, client: http.JsonClient, path: Path, source: str) -> PdfResult:
@@ -391,8 +435,9 @@ def _import(filing: _Filing, client: http.JsonClient, path: Path, source: str) -
             return _left(result, *_textless(texts))
         if known is None:
             doi, found, why = identify.identify_by_pdf_doi(client, head, identify.pdf_metadata(data))
-            if found is None and (hit := filing.by_title(head)) is not None:  # module Notes: title route
-                (kind, name), route, doi = hit, _BY_TITLE, None
+            unheld = found is not None and doi == identify.arxiv_doi(head) and not filing.holders(found, doi)
+            if (found is None or unheld) and (hit := filing.by_title(head)) is not None:  # module Notes: title route
+                (kind, name), route, doi = hit, _BY_TITLE, identify.arxiv_doi(head)
                 if kind == "work":
                     own = name
                 else:
@@ -406,7 +451,7 @@ def _import(filing: _Filing, client: http.JsonClient, path: Path, source: str) -
         return _routed(_attach(filing, result, own, head, data), route)
     if found is None:
         return _left(result, "unidentified", f"{why} ({doi})" if doi else why)
-    return _routed(_place(filing, client, result, found, {value for value in (doi, found.doi) if value}, head, data), route)
+    return _routed(_place(filing, client, result, found, doi, head, data), route)
 
 
 def _attach(filing: _Filing, result: PdfResult, key: str, head: Sequence[str], data: bytes) -> PdfResult:
@@ -428,21 +473,22 @@ def _routed(result: PdfResult, route: str) -> PdfResult:
     return dataclasses.replace(result, reason="; ".join(filter(None, [route, result.reason])))
 
 
-def _place(  # noqa: PLR0913 - the project, the client, the PDF's result, its found work and DOIs, its first pages and bytes
-    filing: _Filing, client: http.JsonClient, result: PdfResult, found: openalex.SourceWork, dois: set[str], head: Sequence[str], data: bytes
+def _place(  # noqa: PLR0913 - the project, the client, the PDF's result, its found work and DOI, its first pages and bytes
+    filing: _Filing, client: http.JsonClient, result: PdfResult, found: openalex.SourceWork, doi: str | None, head: Sequence[str], data: bytes
 ) -> PdfResult:
-    """Attach an identified PDF to the one work that holds its OpenAlex id or a DOI, else file it as a new work, guarded by its title."""
-    holders = [
-        key
-        for key, work in filing.works.items()
-        if (found.id is not None and work.metadata.openalex_id == found.id) or schema.normalize_doi(work.metadata.doi or "") in dois
-    ]
+    """Attach an identified PDF to the one work that holds its OpenAlex id or a DOI, else file it as a new work, guarded by its title.
+
+    A PDF identified by its arXiv stamp (`doi`) goes to the work of the same title and first author, if there is one.
+    """
+    holders = filing.holders(found, doi)
     if len(holders) > 1:
         return _left(result, "refused", f"work {found.id or found.doi} is held by the works {', '.join(holders)}")
     if holders:
         return _attach(filing, result, holders[0], head, data)
     if reason := next((item.reason for item in filing.exclusions if item.id == found.id), None):
         return _left(result, "refused", f"identified as {found.id}, which {common.paths.EXCLUSIONS_FILE} leaves out: {reason}")
+    if doi is not None and doi == identify.arxiv_doi(head) and (twin := filing.twin(found)) is not None:  # module Notes: preprint
+        return _attach(filing, result, twin, head, data)
     metadata = identify.identified_metadata(found)
     if problem := title_problem(metadata["title"], head):
         return _left(result, "mismatch", f"identified as {found.id or found.doi}, but its {problem}")
@@ -551,7 +597,7 @@ def import_pdfs(  # noqa: PLR0913 - the project, the PDFs, the cache, the key's 
     given, archives = _given(project, pdfs)  # before anything is written
     client = identify.cache_client(cache, env, transport)
     with common.locks.hold_project(project, _HELD):
-        filing = _Filing(project)
+        filing = _Filing(project, client.cache)
         common.files.ensure_folders(project / common.paths.REPORTS, common.paths.pdfs(project))
         results = tuple(_import(filing, client, path, source) for path, source in given)
         report = ImportReport(results, project / _REPORT, _commands(project, cache, results, env_file), archives)

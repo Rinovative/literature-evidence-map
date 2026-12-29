@@ -1,8 +1,9 @@
-"""Tests of the command line `literature-evidence-map`: the registration of eight of its commands and the module entry point.
+"""Tests of the command line `literature-evidence-map`: the registration of nine of its commands and the module entry point.
 
 Responsibilities:
   - Check that `recover-texts`, `bib-refresh`, `bib-subset`, `candidates`, `collect`, `texts`, `cite-links` and
     `zotero-find` are top-level commands whose handlers get the parsed arguments
+  - Check that `translate` is one too and prints the first of a long list, the counts and the next step
   - Check that `python -m literature_evidence_map` runs the same parser tree
 
 Design principles:
@@ -32,6 +33,8 @@ from literature_evidence_map.cli import (
     cli_texts,
     cli_zotero_find,
 )
+from literature_evidence_map.outputs import outputs_connections as connections
+from literature_evidence_map.outputs import outputs_translation as translation
 
 
 def test_recover_texts_is_a_top_level_command(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,6 +102,43 @@ def test_collect_and_texts_are_top_level_commands(monkeypatch: pytest.MonkeyPatc
     assert cli.main(["texts", "--project", "P", "--cache", "C", "2020_Kim_Alpha"]) == 0
     assert (seen[0].project, seen[0].cache, seen[0].env_file, seen[0].sources) == (Path("P"), Path("C"), None, [Path("refs.bib"), Path("folder")])
     assert (seen[1].project, seen[1].cache, seen[1].keys) == (Path("P"), Path("C"), ["2020_Kim_Alpha"])
+
+
+def test_translate_is_a_top_level_command_that_prints_what_is_left_and_the_next_step(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    table = Path("P") / "table.txt"
+    refused = {f"Text {number}": "the translation is blank" for number in range(12)}
+    left = translation.Translation("en", {table: (3, 5)}, {}, refused, [("Netz", "mesh", "Ein Netz.")], translated=1, open=3, same=0)
+    monkeypatch.setattr(translation, "translate", lambda project: left if project == Path("P") else None)
+    assert cli.main(["translate", "--project", "P"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == ["refused, open again with the reason: 12, the first 10", "  Text 0: the translation is blank"]
+    assert lines[11:] == [
+        "hints, a term translated otherwise: 1",
+        "  Netz = mesh: Ein Netz.",
+        f"open {table}: 3 texts, 5 words",
+        "English: translated 1, open 3, refused 12, equal to their text 0",
+        "next: one writer agent takes the table alone; then run translate again",
+    ]
+
+
+def test_connections_is_a_top_level_command_that_prints_what_is_left_and_the_next_step(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    steps = [connections.Connected(Path("P/list.txt"), 2, 1, {"47 cases": "why"}, ["zzzz"]), connections.Connected(None, 0, 2, {}, [])]
+    monkeypatch.setattr(connections, "connect", lambda project: steps.pop(0) if project == Path("P") else None)
+    assert [cli.main(["connections", "--project", "P"]) for _ in range(2)] == [0, 0]
+    assert capsys.readouterr().out.splitlines() == [
+        "lines that belong to no connection, left in the answer file: 1",
+        "  zzzz",
+        "refused, open again with the reason: 1",
+        "  47 cases: why",
+        "filed 1, open 2, refused 1",
+        "next: one writer agent on the model haiku answers P/list.txt; then run connections again",
+        "filed 2, open 0, refused 0",
+        "next: run build, which draws the diagrams at the end of the deck",
+    ]
 
 
 def test_cite_links_is_a_top_level_command(monkeypatch: pytest.MonkeyPatch) -> None:

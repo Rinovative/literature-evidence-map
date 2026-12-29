@@ -76,14 +76,11 @@ Box = tuple[float, float, float, float]  # x0, y0, x1, y1
 SEPARATOR = layout.graph.PATH_SEPARATOR  # joins the source and target id of a path key (node ids never hold it)
 ELLIPSIS = "…"
 LABEL_GAP = 2.0  # between a node's hit radius and its label box
-# Disc radius and hit radius per node kind; the method hierarchy is drawn larger towards its root.
-NODE_RADII: Mapping[graph_data.NodeKind, tuple[float, float]] = {
-    "work": (6.0, 10.0),
-    "resource": (6.0, 10.0),
-    "block": (8.5, 11.0),
-    "group": (11.0, 13.0),
-    "question": (13.0, 15.0),
-}
+# Disc radius of every other node kind; the method hierarchy is drawn larger towards its root.
+NODE_RADII: Mapping[graph_data.NodeKind, float] = {"resource": 13.0, "block": 13.0, "group": 14.5, "question": 19.0}
+WORK_RADII = (12.0, 28.0)  # disc radius of a work no other work uses, and of the most used one
+FULL_USE = 20  # the least number of works using a work that gives the largest disc
+HIT_MARGIN = 2.0  # hit radius beyond the disc
 CAPTION_MIN_FONT = 15.0
 CAPTION_FONT_FRACTION = 0.01  # caption font size over the larger side of the node and region bounds
 CAPTION_LINE, CAPTION_CHAR, CAPTION_HALO, CAPTION_GAP = 1.12, 0.6, 0.125, 0.25  # per caption font size
@@ -377,6 +374,20 @@ def unassigned_key(graph: graph_data.GraphData) -> str:
     return max((key for key in keys if key is not None), default="") + _UNASSIGNED_SUFFIX
 
 
+def _disc_radii(graph: graph_data.GraphData) -> dict[str, float]:
+    """Return the disc radius of every node: a work's area grows with the works that build on it, compare with it or cite it."""
+    works = {node.id for node in graph.nodes if node.kind == "work"}
+    users: dict[str, set[str]] = defaultdict(set)
+    for edge in graph.edges:
+        if edge.source in works and edge.target in works:
+            users[edge.target].add(edge.source)
+    most, (least, largest) = max([FULL_USE, *map(len, users.values())]), WORK_RADII
+    return {
+        node.id: round(least + (largest - least) * math.sqrt(len(users[node.id]) / most), 1) if node.kind == "work" else NODE_RADII[node.kind]
+        for node in graph.nodes
+    }
+
+
 def get_layout_graph(graph: graph_data.GraphData) -> layout.graph.LayoutGraph:
     """Return the validated layout input of a non-empty projection.
 
@@ -396,12 +407,11 @@ def get_layout_graph(graph: graph_data.GraphData) -> layout.graph.LayoutGraph:
         return unassigned if key is None else key
 
     labels = {layout_key(cluster.key): cluster.label for cluster in graph.clusters}
-    nodes, subthemes = [], {}
+    nodes, subthemes, radii = [], {}, _disc_radii(graph)
     for node in graph.nodes:
-        radius, hit_radius = NODE_RADII[node.kind]
         lines, roles = _label(node)
         width, height = _size(lines, tuple(LABEL_METRICS[role] for role in roles))
-        sizes = {"radius": radius, "hit_radius": hit_radius, "label_width": width, "label_height": height}
+        sizes = {"radius": radii[node.id], "hit_radius": radii[node.id] + HIT_MARGIN, "label_width": width, "label_height": height}
         nodes.append({"id": node.id, "cluster": layout_key(node.cluster), "hierarchy": node.hierarchy} | sizes)
         if node.subtheme_key is not None:
             nodes[-1]["subtheme"] = node.subtheme_key

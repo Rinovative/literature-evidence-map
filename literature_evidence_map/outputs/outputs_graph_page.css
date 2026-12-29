@@ -213,8 +213,28 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .typeRows{padding-left:10px}
 .globalEvidence>.groupsBody{margin-top:5px}
 .globalEvidence+.globalEvidence{margin-top:8px}
+.outlineRow{border-top:1px solid #dae3dc}
+.outlineRow>summary,.outlineLeaf{align-items:flex-start!important;padding:5px 4px}
+.outlineRow>summary::before{margin-top:6px!important}
+.outlineLeaf{border-top:1px solid #dae3dc;padding-left:25px}
+.outlineBody{padding-left:22px}
+.outlineWorks{padding:2px 0 6px 47px}
+.outlineWorks>.guidePaper{font-size:13px}
+.outlineName{display:flex;align-items:flex-start;gap:8px}
+.outlineMark{flex:none;display:flex;justify-content:center;align-items:center;width:14px;height:20px}
+.outlineName .byAuthor{margin-right:8px;font-size:14px;text-align:left}
+.outlineName small{font-size:12px;color:#526b61;white-space:nowrap}
 .usedWorks p{margin:0 0 6px;font-size:12px}
 .usedWorks .guidePaper{margin:0}
+.usedWork{display:flex;align-items:flex-start;gap:2px}
+.usedWorks .usedToggle{flex:none;width:24px;height:24px;padding:0;border:0;background:none!important;color:inherit;cursor:pointer;border-radius:3px}
+.usedToggle::before{content:"";display:block;box-sizing:border-box;width:7px;height:7px;margin:auto;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg)}
+.usedToggle[aria-expanded=true]::before{transform:rotate(45deg) translate(-1px,-1px)}
+.usedToggle:focus-visible{outline:2px solid #21775f}
+.topicMatches .usedLinks>td{border-top:0;padding:0 0 8px 24px}
+.usedLinks .usedLink>summary{align-items:flex-start;padding:4px;font-weight:400}
+.usedLinks .usedLink>summary::before{margin-top:6px}
+.usedLinks .usedLink .eYear{flex:none}
 .usedWorks tbody th{min-width:160px}
 .usedWorks thead button{font-size:12px}
 .usedWorks .ownUse{font-size:12px;white-space:nowrap}
@@ -519,6 +539,7 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .compactMatrix div{display:grid;grid-template-columns:1fr auto;gap:5px;align-items:baseline}
 .compactMatrix dt,.compactMatrix dd{margin:0}
 .compactMatrix abbr{font-weight:700;color:#53645a;text-decoration:none}
+.compactMatrix abbr[data-status]{font-style:italic;font-weight:400}
 .compactMatrix abbr[data-coloured]{color:var(--code-light)}
 html[data-theme="dark"] .compactMatrix abbr[data-coloured]{color:var(--code-dark)}
 .matrixCard .scopeNote{margin:4px 0;font-size:12px;line-height:1.36;color:#53665c}
@@ -621,11 +642,12 @@ html[data-theme="dark"] .compactMatrix abbr[data-coloured]{color:var(--code-dark
 #radialReading[hidden]{display:none}
 @media(max-width:650px){#radialReading{flex-basis:100%;margin:2px 0 0 2px}
 .mapLayoutChoice{padding:3px 5px}}
-#nodeLegend [data-legend-family]{grid-template-columns:108px minmax(0,1fr)}
-#lineLegend [data-legend-family]{grid-template-columns:92px minmax(0,1fr)}
-#lineLegend .legendHead strong{min-width:98px} /* «Alle» starts where the arrows of the rows below start */
-#lineLegend .legendHead .legendActions{margin-left:0}
-#lineLegend .legendHead [data-legend-all]{padding-left:0}
+#mapKeys{--legend-names:104px}
+.legendbar [data-legend-family]{grid-template-columns:var(--legend-names) minmax(0,1fr)}
+#mapKeys .legendHead strong{box-sizing:border-box;min-width:calc(var(--legend-names) + 6px);padding-right:12px} /* «Alle» starts where the symbols of the rows below start */
+#mapKeys .legendHead .legendActions{margin-left:0}
+#mapKeys .legendHead .legendActions button+button{margin-left:0}
+#mapKeys .legendHead [data-legend-all]{padding-left:0}
 /* every node symbol sits centred in the 17 px of a tier badge, so symbols and texts of all rows line up */
 #nodeLegend .legendToggle>.symbol{margin-left:4px;margin-right:8px}
 #nodeLegend .legendToggle>.guideLegendIcon,#nodeLegend .legendToggle>.resourceIcon:not(.tierIcon){margin-left:1.5px;margin-right:5.5px}
@@ -706,13 +728,13 @@ html{scrollbar-gutter:stable}
 .detailStepper :disabled{color:#77827b;background:#f6f8f5;cursor:default}
 .detailStepper :focus-visible{outline:2px solid #237762;outline-offset:-2px}
 /* rows that explain the discs, in the columns of the entry rows */
-#nodeLegend .legendNote{display:grid; grid-template-columns:108px minmax(0,1fr); color:var(--mid); font-size:11px;}
+#nodeLegend .legendNote{display:grid; grid-template-columns:var(--legend-names) minmax(0,1fr); color:var(--mid); font-size:11px;}
 #nodeLegend:has([data-legend-family="literature"][data-active-paper-mode="false"]) .yearTierNote{opacity:.4;} /* off, but its row stays, so the legend and the map keep their height */
 .legendNote strong{padding-left:15px; font-size:10.7px; font-weight:650;}
 .legendNote div{display:flex; flex-wrap:wrap; gap:0 10px;}
 .legendNote span{display:inline-flex; align-items:center; gap:6px; padding-left:4px; line-height:17px;}
-.legendNote i{box-sizing:border-box; display:inline-block; flex:none; width:13px; height:13px; border-radius:50%; border:2px solid var(--graph-tier-0-line); background:var(--graph-year-1-fill);}
-.noPdfNote i{border:1.35px solid var(--graph-year-4-line); background:var(--graph-bg,#fff);}
+.legendNote span i{box-sizing:border-box; display:inline-block; flex:none; width:13px; height:13px; border-radius:50%; border:2px solid var(--graph-tier-0-line); background:var(--graph-year-1-fill);}
+.noPdfNote span i{border:1.35px solid var(--graph-year-4-line); background:var(--graph-bg,#fff);}
 .yearTierNote .tierRing1{border-color:var(--graph-tier-1-line); border-style:dashed;}
 :root{
   --graph-benchmark-fill: #bddbef;
@@ -1111,7 +1133,7 @@ html[data-theme="dark"] .readout,html[data-theme="dark"] #edgeTooltip,html[data-
   border-color:var(--ui-control-line);
   box-shadow:var(--ui-shadow);
 }
-html[data-theme="dark"] #edgeTooltip small,html[data-theme="dark"] .eYear,html[data-theme="dark"] .branchCount,html[data-theme="dark"] .locRole,html[data-theme="dark"] .locLabel,html[data-theme="dark"] .topicLinks>strong,html[data-theme="dark"] .topicCategory,html[data-theme="dark"] .resourceType,html[data-theme="dark"] .resourceTitle>span,html[data-theme="dark"] .guidePaper small,html[data-theme="dark"] .accessHint,html[data-theme="dark"] .accessAssessment,html[data-theme="dark"] .matrixCaption,html[data-theme="dark"] .matrixCard .scopeNote,html[data-theme="dark"] .evidenceCodes,html[data-theme="dark"] .noEvidence,html[data-theme="dark"] .paperSpecific,html[data-theme="dark"] .workSourcesEmpty,html[data-theme="dark"] .workCitation,html[data-theme="dark"] .workSources .sourceCount,html[data-theme="dark"] .compactMatrix abbr,html[data-theme="dark"] .evidenceKey,html[data-theme="dark"] .publicationDate,html[data-theme="dark"] #localNeighbours h3 span,html[data-theme="dark"] .hopTypeName,html[data-theme="dark"] .localEmpty{
+html[data-theme="dark"] #edgeTooltip small,html[data-theme="dark"] .eYear,html[data-theme="dark"] .branchCount,html[data-theme="dark"] .outlineName small,html[data-theme="dark"] .locRole,html[data-theme="dark"] .locLabel,html[data-theme="dark"] .topicLinks>strong,html[data-theme="dark"] .topicCategory,html[data-theme="dark"] .resourceType,html[data-theme="dark"] .resourceTitle>span,html[data-theme="dark"] .guidePaper small,html[data-theme="dark"] .accessHint,html[data-theme="dark"] .accessAssessment,html[data-theme="dark"] .matrixCaption,html[data-theme="dark"] .matrixCard .scopeNote,html[data-theme="dark"] .evidenceCodes,html[data-theme="dark"] .noEvidence,html[data-theme="dark"] .paperSpecific,html[data-theme="dark"] .workSourcesEmpty,html[data-theme="dark"] .workCitation,html[data-theme="dark"] .workSources .sourceCount,html[data-theme="dark"] .compactMatrix abbr,html[data-theme="dark"] .evidenceKey,html[data-theme="dark"] .publicationDate,html[data-theme="dark"] #localNeighbours h3 span,html[data-theme="dark"] .hopTypeName,html[data-theme="dark"] .localEmpty{
   color:var(--mid);
 }
 html[data-theme="dark"] #edgeTooltip b,html[data-theme="dark"] .paperSummary,html[data-theme="dark"] .dirGroup>summary,html[data-theme="dark"] .relationEnds,html[data-theme="dark"] .transferExample strong,html[data-theme="dark"] .ev strong,html[data-theme="dark"] .topicMatches thead th,html[data-theme="dark"] .methodExplanation,html[data-theme="dark"] .evidenceKey b,html[data-theme="dark"] .moduleSetup dt,html[data-theme="dark"] .basisUse,html[data-theme="dark"] .otherRoleProof summary{
@@ -1141,7 +1163,7 @@ html[data-theme="dark"] .typeGroup,html[data-theme="dark"] .evidence .ev{
 html[data-theme="dark"] .evidence details>summary:hover,html[data-theme="dark"] .globalEvidence>summary:hover{
   background-color:var(--ui-hover);
 }
-html[data-theme="dark"] .ev,html[data-theme="dark"] .typeGroup,html[data-theme="dark"] .topicMatches th,html[data-theme="dark"] .topicMatches td,html[data-theme="dark"] .paperLocation,html[data-theme="dark"] .transferExample,html[data-theme="dark"] .dirGroup+.dirGroup,html[data-theme="dark"] .dirTypes,html[data-theme="dark"] .useRow+.useRow,html[data-theme="dark"] .otherRole,html[data-theme="dark"] .workSourceRow,html[data-theme="dark"] .workPassage+.workPassage,html[data-theme="dark"] #localNeighbours,html[data-theme="dark"] #localNeighbours .hopGroup{
+html[data-theme="dark"] .ev,html[data-theme="dark"] .typeGroup,html[data-theme="dark"] .outlineRow,html[data-theme="dark"] .outlineLeaf,html[data-theme="dark"] .topicMatches th,html[data-theme="dark"] .topicMatches td,html[data-theme="dark"] .paperLocation,html[data-theme="dark"] .transferExample,html[data-theme="dark"] .dirGroup+.dirGroup,html[data-theme="dark"] .dirTypes,html[data-theme="dark"] .useRow+.useRow,html[data-theme="dark"] .otherRole,html[data-theme="dark"] .workSourceRow,html[data-theme="dark"] .workPassage+.workPassage,html[data-theme="dark"] #localNeighbours,html[data-theme="dark"] #localNeighbours .hopGroup{
   border-color:var(--line);
 }
 html[data-theme="dark"] .evidence .ev{
@@ -1239,7 +1261,7 @@ html[data-theme="dark"] #guideChoices [data-active]{background:var(--ui-active);
 /* Evidence status: the Prüfstand legend filter and the status panel of the details */
 :root{--graph-check-verified:#2f7a4f; --graph-check-unverified:#9a6a12; --graph-check-missing:#b0413e; --graph-check-bg:#f8fbf8; --graph-check-line:#d3dfd6;}
 :root[data-theme="dark"]{--graph-check-verified:#8fd6a8; --graph-check-unverified:#f0c56e; --graph-check-missing:#ff9f9a; --graph-check-bg:#1b262a; --graph-check-line:#3a4d50;}
-#nodeLegend .checkFilter{display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:4px; font-size:11px;}
+#nodeLegend .checkFilter{display:grid; grid-template-columns:var(--legend-names) minmax(0,1fr); align-items:center; gap:4px; margin-top:4px; font-size:11px;}
 #nodeLegend .checkFilter .legendOptions{display:flex; flex-wrap:wrap; gap:3px;}
 .checkToggle{min-height:20px; padding:1px 6px; border:1px solid var(--graph-check-line); border-radius:4px; background:var(--graph-check-bg); color:inherit; font-size:11px;}
 .checkToggle[aria-pressed="true"]{border-color:currentColor; font-weight:650;}
@@ -1259,6 +1281,14 @@ html[data-theme="dark"] #guideChoices [data-active]{background:var(--ui-active);
 .checkNote{font-size:12px; opacity:.85;}
 .moreLocators{margin:2px 0;}
 .moreLocators summary{cursor:pointer; font-size:12px; opacity:.85;}
+
+/* Short answers in the start panel and in a question's panel: the answer over its sources; an opened quote takes a line. */
+.answer p{margin:4px 0;}
+.answerList,.answerSources{list-style:none; margin:0; padding:0;}
+.answerList>li{margin-top:6px; padding-top:6px; border-top:1px solid var(--line);}
+.answerSources>li{display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; font-size:12px;}
+.answerSources details[open]{flex-basis:100%;}
+.answerSources details[open]>summary{margin-bottom:4px;} /* room for the focus outline above the quote */
 
 /* Architecture tab: hidden unless the panel shows the architecture (`#panel.archActive`). */
 :root{--arch-new:#005987;--arch-new-bg:#d7efff;--arch-new-ink:#0b3348;}

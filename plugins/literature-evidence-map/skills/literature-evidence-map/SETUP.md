@@ -6,8 +6,12 @@ Once per workspace, before the first project, and again when the user asks. (A k
 
 **What was chosen** you keep as a comment line in `<workspace>/.secrets/api.env`, for example `# setup 2026-01-31: OpenAlex key, Zotero by itself`. `grep '^# setup' <file>` shows it without the keys. The commands need the file for `--env-file`, so make it even when nothing is set up (`mkdir -p -m 700 <workspace>/.secrets`, the file with mode 600). With such a line offer nothing again unless the user asks. What is set up already is not offered: `grep -c '^OPENALEX_API_KEY=.' <file>` (or `ZOTERO_API_KEY`) prints 1 for a key that is there, never its content.
 
-## 1. Explain
-Send the user this text in their language, complete, not shortened to keywords: who knows it skips over it. Leave out only what is set up already. When they have said what they want, begin with two or three sentences that take it up: what they get at the end (a knowledge graph as a web page, a workbook, slides), and that their request comes right after this one-time setup. End with: «Ask me whatever is unclear. Otherwise write "go on", then you can choose, or "later", then we begin without it.» To somebody who only wants to try the tool recommend "later". A dialog in the same message could cover the text. On "later" write the comment line (`# setup 2026-01-31: put off`) and go on with `START.md`.
+## 1. Ask whether now or later
+Your first message is short, about six sentences in the user's language. When they have said what they want, take it up first: what they get at the end (a knowledge graph as a web page, a workbook, slides). Then say that the tool works without any setup, that two free additions make it find more (OpenAlex: finds more papers in a search; Zotero: looks for the PDFs that are not freely available), that each is set up once for all projects and can come at any later time, and let them answer with a word:
+- **"later":** you begin right away. Recommend it to somebody who only wants to try the tool, brings the papers themselves or wants a small first look. Write the comment line (`# setup 2026-01-31: put off`) and go on with `START.md`; you can put its first question into this same message, so that "later" costs no extra round.
+- **"explain":** you send the explanation below and they choose after it. Recommend it for a larger project with a search.
+
+**The explanation** goes out only on that word: in their language, complete, not shortened to keywords, without what is set up already. End it with: «Ask me whatever is unclear. Otherwise write "go on", then you can choose, or "later", then we begin without it.» A dialog in the same message could cover the text.
 
 > **What is this about?**
 > The tool works without any setup. Two free additions make it find more: **OpenAlex** helps to find papers, **Zotero** helps to get their PDFs. You set each up once, for all your projects, and you can also do it later.
@@ -20,7 +24,7 @@ Send the user this text in their language, complete, not shortened to keywords: 
 > - **What OpenAlex sees:** the search phrases and the titles the tool looks up.
 >
 > **Zotero: getting PDFs that are not freely available**
-> - **The problem:** to support a statement with a quote, the tool needs the paper's PDF. It downloads every freely available PDF by itself. Many papers are only at the publisher, behind a subscription, and those it cannot fetch.
+> - **The problem:** to support a statement with a quote, the tool needs the paper's PDF. It tries to download every freely available PDF by itself; some publishers refuse a program even those. Many papers are only at the publisher, behind a subscription, and those it cannot fetch.
 > - **What Zotero is:** a free program for your computer that collects papers. It can look for the PDF of a paper by itself, in more places than the tool, and from your computer: inside your university's network or VPN some publishers let it through.
 > - **How the two work together:** the tool puts the missing papers into a private group in Zotero. Zotero looks for their PDFs while it is open. The tool takes what was found, files it in your project and clears it out of the group. You do nothing for that.
 > - **What is left:** some papers open only after a login in the browser. You get one list of them at the very end and decide whether you want to fetch them.
@@ -30,7 +34,7 @@ Send the user this text in their language, complete, not shortened to keywords: 
 > **If you do not want that, there are three other ways for these PDFs:**
 > - **Zotero with a list:** no account and no key. You open a list from me in Zotero, click «Find Full Text» and give me the export. You do this again for every round.
 > - **By hand in the browser:** at the end you get a page with links, log in at the publisher and save each PDF yourself.
-> - **Leave them out:** these papers are still in the map, sorted by their abstract, but without checked quotes.
+> - **Leave them out:** the few that matter much stay in the map, sorted by their abstract and without checked quotes. The others leave it, and each comes back by itself when you get its PDF one day.
 
 ## 2. Let them choose
 On their word open a dialog (`AskUserQuestion`; without that tool, numbered options to answer with a number). Each question says in one sentence what it decides, each option what it brings and what they have to do, the recommended one first:

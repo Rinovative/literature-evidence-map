@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "literature-evidence-map"
-version = "0.4.0"
+version = "0.4.1"
 description = "Build literature maps you can check quote by quote: an AI agent reads the papers, the code verifies every quote in the PDF."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

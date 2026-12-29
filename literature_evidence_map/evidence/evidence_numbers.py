@@ -4,13 +4,14 @@ Responsibilities:
   - Return the numbers of a text that no quote holds (`missing_numbers`), in the order of the text, each once
   - Read a number as a quote prints it: decimal comma and point and thousands separators are equal (a group of three
     digits after a no-break or thin space or an apostrophe too), a decimal may lack its zero (`.95`), a sign and a percent
-    sign are no part of it, a whole number from 0 to 10 and a number inside a word or identifier (`B12`, `ResNet50`) are
-    no number of the text; a plain space may group thousands, so such digits count in both readings
+    sign are no part of it, a number inside a word or identifier (`B12`, `ResNet50`) and, unless `small` asks for it, a
+    whole number from 0 to 10 are no number of the text; a plain space may group thousands, so such digits count in both readings
   - Count a number as held when a quote holds it, also right before its unit (`450mm`), or a quoted number rounds to it
     at the decimals the text states (59 for 58.97, 0.996 for 0.9960)
 
 Design principles:
-  - A hint for the operating agent, never a refusal: the result decides nothing about a statement
+  - A hint for the operating agent, never a refusal: the result decides nothing about a statement; words an agent draws from
+    a text or translates have to keep its small numbers too
   - Pure text: no record, no PDF; a token that no reading makes a number is left out, so a miss is a missed hint and
     never a false one
 
@@ -59,7 +60,7 @@ def _held(token: str, quoted: Sequence[Decimal]) -> bool:
     return any(value.quantize(Decimal(1).scaleb(-places), context=_CONTEXT) == reading for reading, places in _readings(token) for value in quoted)
 
 
-def missing_numbers(text: str, quotes: Iterable[str | None]) -> list[str]:
+def missing_numbers(text: str, quotes: Iterable[str | None], *, small: bool = False) -> list[str]:
     """Return the numbers of `text` that none of the quotes holds, as the text writes them, in order and each once.
 
     Parameters
@@ -68,11 +69,13 @@ def missing_numbers(text: str, quotes: Iterable[str | None]) -> list[str]:
         The statement.
     quotes : Iterable[str | None]
         Its primary and supporting quotes; a missing quote holds nothing.
+    small : bool
+        Whether the whole numbers 0 to 10 count too: they mostly count items in a statement, but a translation keeps them.
 
     Returns
     -------
     list[str]
-        Empty when the text names no number beyond the whole numbers 0 to 10 or every one stands in a quote.
+        Empty when the text names no number that counts or every one stands in a quote.
 
     """
     spaced = [_BEFORE_UNIT.sub(r"\g<0> ", quote) for quote in quotes if quote]
@@ -80,7 +83,7 @@ def missing_numbers(text: str, quotes: Iterable[str | None]) -> list[str]:
     quoted = [value for token in tokens for value, _ in _readings(token)]
 
     def missing(reading: str) -> list[str]:
-        named = (token for token in dict.fromkeys(_tokens(reading)) if not (token.isdigit() and int(token) <= _SMALL))
+        named = (token for token in dict.fromkeys(_tokens(reading)) if small or not (token.isdigit() and int(token) <= _SMALL))
         return [token for token in named if not _held(token, quoted)]
 
     return min(missing(text), missing(_joined(text)), key=len)  # the reading of plain spaces that leaves fewer open

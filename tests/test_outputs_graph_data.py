@@ -23,6 +23,8 @@ Responsibilities:
   - Check that such a node lists every other place of the works that link it (also through the members of a group),
     each work once however many links it has, the most works first, ties in the taxonomy order, and no place for a node
     with one only
+  - Check that the short answers are projected with their status, pages and quotes, the project's own first, and that
+    the map keeps the answer of a question no work reaches
   - Check that shuffled unordered inputs give byte-identical JSON and that node ids round-trip
 
 Design principles:
@@ -234,6 +236,32 @@ def test_the_map_leaves_out_what_no_work_reaches_and_keeps_an_unplaced_work() ->
     assert [edge for edge in shown.edges if {edge.source, edge.target} & gone] == []
     assert len(whole.edges) - len(shown.edges) == 1
     assert {cluster.key: cluster.size for cluster in shown.clusters}[None] == 1  # the new work without a cluster keeps its place
+
+
+def test_the_projection_holds_the_answers_in_order_and_the_map_keeps_that_of_a_question_no_work_reaches() -> None:
+    project = _project()
+    doubted = schema.Relation.model_validate(_relation(1, "uses", ALPHA) | {"citing": _locator("x.pdf", status="needs_review")})
+    project = dataclasses.replace(project, works=dict(project.works) | {BETA: project.works[BETA].model_copy(update={"relations": [doubted]})})
+
+    def answer(text: str, *sources: tuple[str, str]) -> schema.Answer:
+        return schema.Answer(text=text, sources=[schema.AnswerSource(work=work, item=item) for work, item in sources])
+
+    claim = (GAMMA, "claims.result")
+    reached = project.taxonomy.guiding_questions[0].model_copy(update={"answer": answer("Reached", claim, (BETA, "relations[r1]"))})
+    loose = schema.GuidingQuestion(id="Q9", name="Loose", task="u", description="d", answer=answer("Loose", claim))  # no group guides it
+    taxonomy = dataclasses.replace(project.taxonomy, guiding_questions=(reached, loose))
+    settings = project.settings.model_copy(update={"answer": answer("Own", claim)})
+    graph = graph_data.project_graph(dataclasses.replace(project, settings=settings, taxonomy=taxonomy))
+    quoted = graph_data.SourceView(GAMMA, "claims.result", 1, "a quote")
+    cited = graph_data.SourceView(BETA, "relations[r1]", 1, "a quote")
+    assert graph.answers == (
+        graph_data.AnswerView(None, None, "Own", "verified", (quoted,)),
+        graph_data.AnswerView("question:Q1", reached.name, "Reached", "unverified", (quoted, cited)),
+        graph_data.AnswerView("question:Q9", "Loose", "Loose", "verified", (quoted,)),
+    )
+    shown = graph_data.map_graph(graph)
+    assert "question:Q9" not in {node.id for node in shown.nodes}
+    assert shown.answers == graph.answers
 
 
 def test_an_authored_cluster_key_stays_apart_from_the_unassigned_region() -> None:
