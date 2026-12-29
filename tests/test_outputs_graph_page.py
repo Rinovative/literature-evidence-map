@@ -29,12 +29,13 @@ Responsibilities:
     single codes only and finding a combined cell by each of them; a matrix code with a colour
     drawn in it on a work's matrix card in each theme and one without a colour not; one menu and one card block per matrix with a cell,
     a code of two matrices with the meaning, colour and legend of its own; a rating the code could not confirm marked on
-    the card, an item that needs no quote listed without a badge and in no count; a pair of works named in the details by
+    the card, an item that needs no quote without a badge and in no count, an open rating
+    on the card alone; a pair of works named in the details by
     the role the map draws, its other roles with their quotes; a tier key
     kept inside its attribute; links only to http(s) or relative targets; a selected work's sub-theme in the cluster
     context box and its PDF link through its folder below `pdfs/`; the status, locators and text of every
-    evidence item with exact counts, in groups closed at first that name their worst status; an item's further passage
-    collapsed below its primary rows; the four «Prüfstand»
+    evidence item with exact counts, in groups closed at first that name their worst status; an item's first passage
+    and every line without its quote shown, the others once each behind a fold; the four «Prüfstand»
     choices, also under a legend preview; a hostile title shown as text; no Architektur tab without an extension; with
     one (the test-owned architecture on an English project at 1440 px) the tab drawing every module, a stage fading in
     the lane diagram what it lacks and marking what it adds, a selected module showing its work, the dark theme
@@ -51,8 +52,9 @@ Responsibilities:
   - The search ranking a title before every other hit and an implementation without an assignment opening its work; the
     question menu with descriptions; a card naming its links by kind and showing an address once, a refused link
     counting nowhere; the table of the most used works (counts by strongest role, shared authors, sorting, selection,
-    cluster and filter), a row unfolding to the connections it counts; the outline from the questions to the works;
-    the author groups behind a work's foreign users;
+    cluster and filter), a row unfolding to the connections it counts; the outline from the questions to the works,
+    also in the boxes of a question and a group, a block's works unfolding to their passages under a text that stays
+    in place, ways to one group joined, lists of works in even columns; the author groups behind a work's foreign users;
     discs growing with incoming relations and the second tier's ring in whole dashes
   - Every browser test asserts on close that the page raised no error and requested nothing but itself
 
@@ -140,7 +142,7 @@ _GERMAN = (  # interface words of the German page that an English page must not 
     *("Arbeit", "Leitfrage", "Baustein", "Methodengruppe", "Ressource", "Verbindung", "Knoten", "Themencluster", "Wissensgraph"),
     *("Ohne PDF", "Füllung", "Verfügbarkeit", "Stufe", "Rand", "Kreis", "Thema", "Gezählt", "bauen", "eigene", "gemeinsam"),
     *("Prüfstand", "geprüft", "fehlt", "Zitat", "Ohne Zuordnung", "einblenden", "Schlagw", "Einpassen", "Gesamtnetz", "Zuordnung"),
-    *("genügt", "nötig", "Häkchen", "beantwortet", "Fassung"),
+    *("Gehört", "Gliederung", "weitere", "genügt", "nötig", "Häkchen", "beantwortet", "Fassung"),
 )
 
 
@@ -259,13 +261,16 @@ def _tiered(tiers: tuple[str, ...], language: schema.Language = "de") -> graph_d
 _GAPS = ("unused parts", "no works", "no assignments")
 
 
-def _incomplete(gap: str) -> graph_data.GraphData:
+def _incomplete(gap: str, language: schema.Language = "de", *, special: bool = False) -> graph_data.GraphData:
     """Return the shared fixture as a growing project: a used and an unused term, block, question, method group, cluster and tier.
 
-    «no works» leaves the taxonomy alone, «no assignments» the works with one block that a `uses_block` relation reaches.
+    «no works» leaves the taxonomy alone, «no assignments» the works with one block that a `uses_block` relation reaches;
+    `special` makes the unused block a special case of the used one.
     """
-    project = shared.project()
+    project = shared.project(language)
     blocks = [("A002", "Unused member"), ("A003", "Loose block")]
+    cases = [schema.HierarchyChild(child="A002", detail="Narrower")] if special else []
+    (used,) = project.taxonomy.building_blocks
     taxonomy = dataclasses.replace(
         project.taxonomy,
         guiding_questions=(*project.taxonomy.guiding_questions, schema.GuidingQuestion(id="T2", name="Open", task="Other", description="Open text")),
@@ -274,7 +279,10 @@ def _incomplete(gap: str) -> graph_data.GraphData:
             schema.MethodGroup(id="M1", name="Group", description="Group text", guides=["T1"], members=["A001", "A002"]),
             schema.MethodGroup(id="M2", name="Empty group", description="No work yet", guides=["T2"]),
         ),
-        building_blocks=(*project.taxonomy.building_blocks, *(schema.BuildingBlock(id=key, name=name, description=name) for key, name in blocks)),
+        building_blocks=(
+            used.model_copy(update={"hierarchy": cases}),
+            *(schema.BuildingBlock(id=key, name=name, description=name) for key, name in blocks),
+        ),
         method_families=(schema.CodeLabel(code="DM", label="Diffusion"),),
         keywords=(schema.KeywordGroup(group="Topics", terms=["sampling", "unused"]), schema.KeywordGroup(group="Later", terms=["nothing"])),
     )
@@ -510,7 +518,8 @@ def test_the_further_places_of_the_selected_node_are_named_below_the_map_and_lit
     opened = _Tab(browser, _write_page(_placed_twice(), tmp_path / "graph.html"))
     lit = """[...document.querySelectorAll('#clusterBands [data-lit]')].map(g => g.dataset.region || g.dataset.subregion).concat(
       [...document.querySelectorAll('#subregionCaptions [data-lit]')].map(t => t.textContent).sort())"""
-    named = "[...document.querySelectorAll('#clusterContext:not([hidden]) .furtherPlace')].map(e => e.textContent)"
+    named = """[...document.querySelectorAll('#clusterContext:not([hidden]) .furtherPlace')].map(
+        e => [e.querySelector('button'), e.querySelector('.branchCount')].filter(Boolean).map(part => part.textContent).join(' '))"""
     seen = {}
     for name, call in (
         ("work", f"selectPaper('{shared.KEYS[0]}')"),
@@ -532,8 +541,8 @@ def test_the_further_places_of_the_selected_node_are_named_below_the_map_and_lit
     assert seen["other work"] == [True, [], []]
     assert seen["hover"] == [*seen["work"][:2], []]  # lit under the pointer already, named only once selected
     # with the number of its works there; a sub-theme of another theme behind that theme's short name
-    beyond = "Other \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Other part (1)"
-    assert seen["block"] == [True, ["c1b", "c2a", "Other part", THEORY], [f"{THEORY} (1)", beyond]]
+    beyond = "Other \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Other part 1"
+    assert seen["block"] == [True, ["c1b", "c2a", "Other part", THEORY], [f"{THEORY} 1", beyond]]
     assert (seen["none"], seen["edge"]) == ([True, [], []], [True, [], []])  # an edge takes the place of the selected node
     assert radial == [[], 2]  # no regions to light, the names stay
 
@@ -545,8 +554,22 @@ _PLACE = """() => { const dim = id => nodeEls.get(id).classList.contains('r2dim'
   regions: [...document.querySelectorAll('#clusterBands [data-lit]')].map(g => g.dataset.region || g.dataset.subregion),
   ringed: [...mapLayer.querySelectorAll('.node.further')].map(n => n.dataset.id),
   readout: document.querySelector('#readout').firstChild?.textContent.trim() || '',
-  card: [...document.querySelectorAll('#info [data-place] h3')].map(h => [h.firstChild.textContent.trim(),
-    ...[...h.nextElementSibling.querySelectorAll('button')].map(b => b.dataset.val)])}; }"""
+  card: [...document.querySelectorAll('#info [data-place] .boxFold')].map(row => [row.querySelector('summary > span').textContent,
+    ...[...row.querySelectorAll('button')].map(b => b.dataset.val)])}; }"""
+
+
+def test_the_line_below_the_map_names_three_further_themes_and_folds_more_than_one_other(tab: _Tab) -> None:
+    read = """n => { clusterAtlas.also[S.sel] = Array.from({length: n}, (_, i) => ['none', null, 'Theme ' + i, n - i]); updateDetail();
+        const box = document.querySelector('#clusterContext'), more = box.querySelector('.morePlaces');
+        const names = root => [...root.querySelectorAll('.furtherPlace button')].map(b => b.textContent);
+        return [names(box).length, more && [more.open, more.querySelector('summary').textContent, names(more)]]; }"""
+    page = tab.page
+    page.evaluate("selectApproach('block:A001')")
+    shown = [page.evaluate(read, number) for number in (0, 4, 5)]
+    page.click(".morePlaces > summary")
+    kept = page.evaluate(read, 5)
+    assert shown == [[0, None], [4, None], [5, [False, "+2 weitere Themen", ["Theme 3", "Theme 4"]]]]
+    assert kept[1][0] is True  # as the reader left it
 
 
 def test_the_name_of_a_theme_or_sub_theme_shows_all_its_works_until_escape(browser: "Browser", tmp_path: Path) -> None:
@@ -570,6 +593,7 @@ def test_the_name_of_a_theme_or_sub_theme_shows_all_its_works_until_escape(brows
     after = page.evaluate(drawn)
     page.click('.clusterJump[data-cluster="c2"]')
     isolated = page.evaluate(_PLACE)
+    page.locator("#info .boxFold > summary", has_text="Gehört auch dazu").click()
     page.click(f'#info [data-val="{first}"]')  # from the list of the further works: the selection ends the place
     selected = page.evaluate("[S.sel, S.place, clusterScope]")
     page.click('#clusterContext [data-val="c1"]')
@@ -587,26 +611,26 @@ def test_the_name_of_a_theme_or_sub_theme_shows_all_its_works_until_escape(brows
         "regions": ["c1b"],
         "ringed": [first],
         "readout": f"{THEORY} · 1 Arbeit hier, 1 weitere",
-        "card": [["Hier", second], ["Gehört auch dazu", first]],
+        "card": [["Arbeiten hier", second], ["Gehört auch dazu", first]],
     }
     assert (hovered["place"], other in hovered["lit"], returned) == ("c1b", True, sub)
     assert after == before
     assert (isolated["place"], isolated["lit"], isolated["regions"]) == ("c2", [other], [])  # the isolated map as it was
-    assert isolated["card"] == [["Unterthemen", "c2a"], ["Hier", other], ["Gehört auch dazu", first]]
+    assert isolated["card"] == [["Unterthemen", "c2a"], ["Arbeiten hier", other], ["Gehört auch dazu", first]]
     assert selected == [first, None, ""]
-    assert (theme["lit"], theme["card"]) == ([first, second], [["Unterthemen", "c1a", "c1b"], ["Hier", second, first]])  # newest first
+    assert (theme["lit"], theme["card"]) == ([first, second], [["Unterthemen", "c1a", "c1b"], ["Arbeiten hier", second, first]])  # newest first
 
 
 def test_a_theme_where_nothing_stands_yet_shows_the_works_that_name_its_sub_theme(browser: "Browser", tmp_path: Path) -> None:
     opened = _Tab(browser, _write_page(_placed_twice("c3a"), tmp_path / "graph.html"))
     opened.page.evaluate(f"selectPaper('{shared.KEYS[0]}')")
     cards = []
-    for place in ("#clusterContext [data-val='c3a']", "#info h2 [data-val='c3']"):  # the sub-theme in the box, its theme on the card
+    for place in ("#clusterContext [data-val='c3a']", "#info .topicLinks [data-val='c3']"):  # the sub-theme in the box, its theme on the card
         opened.page.click(place)
         cards.append(opened.page.evaluate(_PLACE)["card"])
     opened.close()
     further = ["Gehört auch dazu", shared.KEYS[0]]
-    assert cards == [[["Hier"], further], [["Unterthemen", "c3a"], ["Hier"], further]]
+    assert cards == [[["Arbeiten hier"], further], [["Unterthemen", "c3a"], ["Arbeiten hier"], further]]
 
 
 def test_sub_theme_names_never_cover_each_other_and_give_way_to_lit_ones(browser: "Browser", tmp_path: Path) -> None:
@@ -1168,16 +1192,20 @@ def test_a_most_used_work_unfolds_to_the_connections_its_numbers_count(browser: 
     opened = _Tab(browser, _write_page(_network(works), tmp_path / "graph.html"))
     page = opened.page
     page.click(".usedWorks > summary")
-    toggle, links = page.locator('[data-used-open="Base"]'), page.locator(".usedWorks .usedLinks")
-    closed = (toggle.get_attribute("aria-expanded"), links.count())
-    toggle.click()
+    row, links = page.locator('[data-used-work="Base"]'), page.locator(".usedWorks .usedLinks")
+    toggle, columns = row.locator(".usedToggle"), "[...document.querySelectorAll('.usedWorks thead th')].map(c => c.getBoundingClientRect().x)"
+    closed, before = (toggle.get_attribute("aria-expanded"), links.count()), page.evaluate(columns)
+    row.locator("td").last.click()  # anywhere on the row, not only on its arrow
     read = """() => [...document.querySelectorAll('.usedLinks .typeGroup')].map(
         g => [g.dataset.type, g.open, ...[...g.querySelectorAll('.usedLink > summary b')].map(b => b.textContent)])"""
     unfolded = page.evaluate(read)
+    page.locator(".usedLinks .typeGroup > summary").first.click()
     page.locator(".usedLink > summary").first.click()
+    page.locator(".usedLink > summary > span").nth(1).evaluate("text => { text.textContent = 'long '.repeat(200); }")
+    after = page.evaluate(columns)
     quote = page.locator(".usedLink[open] q").first.is_visible()
     page.locator(".usedLink[open] .ev button").first.click()  # to the work and back: the row is still unfolded
-    selected = page.evaluate("S.sel")
+    selected = page.evaluate("[S.sel, ...[...document.querySelectorAll('#info .focusedEvidence, #info .focusedEvidence details')].map(d => d.open)]")
     page.click("#home")
     kept = [page.evaluate(read), page.locator(".usedLink[open] > summary b").all_text_contents()]
     page.locator(".usedLinks .typeGroup > summary").nth(1).click()
@@ -1186,13 +1214,14 @@ def test_a_most_used_work_unfolds_to_the_connections_its_numbers_count(browser: 
     page.locator(".usedLink[open] > summary").click()
     page.click('[data-used-sort="year"]')
     shut = page.locator(".usedLink[open]").count()
-    page.click('[data-used-open="Base"]')
-    after = links.count()
+    toggle.click()
+    gone = links.count()
     opened.close()
     assert closed == ("false", 0)
-    assert unfolded == [["extends", True, "New", "Old"], ["compares", False, "Rival"]]
-    assert (kept, sorted_, shut) == ([unfolded, ["New"]], [True, True], 0)  # with the passage that was open, until it is closed
-    assert (quote, selected, after) == (True, "New", 0)
+    assert unfolded == [["extends", False, "New", "Old"], ["compares", False, "Rival"]]
+    assert after == before  # what unfolds never moves a column
+    assert (kept, sorted_, shut) == ([[["extends", True, "New", "Old"], unfolded[1]], ["New"]], [True, True], 0)  # as left, until it is closed
+    assert (quote, selected, gone) == (True, ["New", False, False, False, False], 0)  # a node's connections start folded, too
 
 
 def test_the_outline_leads_from_each_question_over_its_groups_and_blocks_to_the_works(browser: "Browser", tmp_path: Path) -> None:
@@ -1217,6 +1246,76 @@ def test_the_outline_leads_from_each_question_over_its_groups_and_blocks_to_the_
     assert (selected, kept) == ("block:A001", 3)
     assert bare == [["Guide", "1 Baustein · 0 Arbeiten", []], ["Group", "1 Baustein · 0 Arbeiten", []], ["Block", "0 Arbeiten", []]]
     assert gone == 0
+
+
+def test_the_boxes_of_a_question_a_group_and_a_block_unfold_step_by_step_to_the_passages(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_incomplete("none"), tmp_path / "graph.html"))
+    page = opened.page
+    read = """() => [...document.querySelectorAll('#info .outlineRow')].map(row => [
+        row.open, row.querySelector('.outlineName button').textContent,
+        [...row.querySelectorAll(':scope > .outlineWorks > button')].map(work => work.textContent)])"""
+    page.click(".guideOutline > summary")
+    boxes = []
+    for name in ("Guide", "Group"):
+        page.locator(".guideOutline .outlineName button", has_text=name).first.click()
+        boxes.append(page.evaluate(read))
+        page.click("#home")
+        page.evaluate("document.querySelectorAll('.guideOutline .outlineRow').forEach(row => { row.open = true; })")
+    label = page.evaluate("id => D.paperLabels[id].title + originalWorks[id].cite", HUB)
+    page.locator('.guideOutline [data-val="block:A001"]').click()
+    works, row = page.locator("#info .infobox > .boxFold"), page.locator(f'#info [data-source-work="{HUB}"]')
+    folded = [works.get_attribute("open"), row.get_attribute("open"), works.locator(".branchCount").inner_text()]
+    works.locator("summary").first.click()
+    gist = row.locator(".workGist").inner_text()
+    row.locator(".workGist").click()
+    passage = row.locator(".workPassage").first
+    shown = (row.locator(".workGist").is_visible(), passage.locator(".workPassageName").count(), passage.locator("q").first.is_visible())
+    opened.close()
+    block = [False, "Block", [label]]  # nothing but its name and citation stands in the button of a work
+    assert boxes == [[[False, "Group", []], block], [block]]
+    assert (folded, gist, shown) == ([None, None, "1"], "Idea fehlt", (True, 0, True))  # the text beside the work stays and is not repeated
+
+
+def test_ways_to_the_same_group_are_joined_and_the_text_beside_a_work_stays_when_it_unfolds(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_incomplete("none"), tmp_path / "graph.html"))
+    page = opened.page
+    ways = """ways => { const kept = methodPaths['question:T1'], box = document.createElement('div'); methodPaths['question:T1'] = ways;
+        box.innerHTML = belongsTo('block:A001'); methodPaths['question:T1'] = kept;
+        return [...box.querySelectorAll('.branchTrail')].map(row => [!!row.querySelector('.branchJoin'),
+            ...[...row.querySelectorAll('button')].map(step => step.dataset.val)]); }"""
+    top, sub, block = "group:M1", "group:M2", "block:A001"
+    named = [page.evaluate(ways, given) for given in ([[top, block]], [[top, block], [sub, block]], [[top, sub, block], [sub, block]])]
+    page.evaluate("selectApproach('block:A001')")
+    page.locator("#info .boxFold > summary").click()
+    gist = page.locator("#info .workGist").first
+    read = """e => { const row = e.closest('.workSourceRow').getBoundingClientRect(), box = e.getBoundingClientRect();
+        return [box.x - row.x, box.y - row.y]; }"""
+    spots = [gist.evaluate(read)]
+    gist.click()
+    spots.append(gist.evaluate(read))
+    lines = page.locator("#info .workPassage").first
+    left = page.evaluate("[...document.querySelectorAll('#info .workGist, #info .workPassage')].slice(0, 2).map(e => e.getBoundingClientRect().x)")
+    text = lines.inner_text()
+    opened.close()
+    question = "question:T1"
+    assert named == [[[False, question, top]], [[False, question, top], [False, question, sub]], [[True, question, top, question, sub]]]
+    assert spots[0] == spots[1]
+    assert abs(left[0] - left[1]) < 1
+    assert ("Idea" in text, "How text" in text, text.count("Sec. 1")) == (False, True, 1)  # neither the name nor the place stands there twice
+
+
+def test_a_list_of_works_stands_in_columns_of_one_width(browser: "Browser", tmp_path: Path) -> None:
+    works = {f"Work {i}" + " long" * i: {} for i in range(9)}  # no two names of one width
+    opened = _Tab(browser, _write_page(_network(works), tmp_path / "graph.html"))
+    opened.page.evaluate("showPlace('c1')")
+    opened.page.locator("#info .boxFold > summary").first.click()
+    spots = opened.page.evaluate(
+        "[...document.querySelectorAll('#info .workGrid > button')].map(b => b.getBoundingClientRect()).map(b => [b.x, b.y])"
+    )
+    opened.close()
+    row = [x for x, y in spots if y == spots[0][1]]
+    assert 1 < len(row) < len(spots)
+    assert {x for x, _ in spots} == set(row)  # every further row begins where the first one does
 
 
 def test_a_work_names_the_author_groups_behind_its_foreign_users_only_when_they_are_fewer(browser: "Browser", tmp_path: Path) -> None:
@@ -1351,8 +1450,36 @@ def test_a_dragged_node_reroutes_only_its_own_edges_and_the_whole_network_button
     assert (back, baked) == (computed, True)  # the build-time routes fit again
 
 
-def test_an_unused_block_found_by_search_opens_its_neighbourhood(browser: "Browser", tmp_path: Path) -> None:
-    opened = _Tab(browser, _write_page(_incomplete("unused parts"), tmp_path / "graph.html"))
+def test_a_special_case_of_a_block_is_a_connection_like_the_other_steps_of_the_methods(browser: "Browser", tmp_path: Path) -> None:
+    project = _project()
+    general, special = project.taxonomy.building_blocks
+    case = schema.HierarchyChild(child=special.id, detail="A narrower <b>rule</b>.", evidence=["B1"])
+    taxonomy = dataclasses.replace(project.taxonomy, building_blocks=(general.model_copy(update={"hierarchy": [case]}), special))
+    hub = project.works[HUB]
+    idea = hub.implementations[0]
+    idea = idea.model_copy(update={"assignments": [schema.Assignment(block=block.id, question="T1") for block in (general, special)]})
+    works = {**project.works, HUB: hub.model_copy(update={"implementations": [idea]})}
+    graph = graph_data.project_graph(store.Project(project.settings, taxonomy, works, project.resources))
+    opened = _Tab(browser, _write_page(graph, tmp_path / "graph.html"))
+    page = opened.page
+    drawn = "scene.edges.filter(e => e.t === 'task').map(e => [e.a, e.b])"
+    row = """id => { selectApproach(id); const rows = [...document.querySelectorAll('#info [data-type=task] .ev')];
+        return rows.map(row => [row.closest('[data-direction]').dataset.direction,
+            ...[...row.querySelectorAll('.relationEnds button')].map(button => button.dataset.val),
+            row.querySelector('p').textContent, row.querySelector('.methodEvidence button').dataset.val]); }"""
+    before = page.evaluate(drawn)
+    shown = [page.evaluate(row, f"block:{block.id}") for block in (general, special)]
+    page.evaluate("S.types.delete('task'); makeScene()")
+    after = page.evaluate(drawn)
+    opened.close()
+    step = ["block:A001", "block:A999"]
+    assert (before, after) == ([step], [])  # the legend's switch of this kind of connection hides it, too
+    assert shown == [[[side, *step, "A narrower <b>rule</b>.", HUB]] for side in ("out", "in")]
+
+
+@pytest.mark.parametrize(("special", "near"), [(False, ["block:A002"]), (True, ["block:A001", "block:A002"])], ids=["alone", "special case"])
+def test_an_unused_block_found_by_search_opens_its_neighbourhood(browser: "Browser", tmp_path: Path, *, special: bool, near: list[str]) -> None:
+    opened = _Tab(browser, _write_page(_incomplete("unused parts", special=special), tmp_path / "graph.html"))
     page = opened.page
     page.fill("#search", "unused member")
     page.press("#search", "Enter")
@@ -1362,7 +1489,7 @@ def test_an_unused_block_found_by_search_opens_its_neighbourhood(browser: "Brows
     page.click("#home")
     after = page.evaluate(drawn)
     opened.close()
-    assert local == [True, True, ["block:A002"]]  # nothing links it: the view holds the block alone
+    assert [*local[:2], sorted(local[2])] == [True, True, near]  # no work reaches it: at most the block it is a special case of
     assert "block:A002" not in after
 
 
@@ -1520,7 +1647,7 @@ def test_a_card_marks_only_the_rating_that_is_not_confirmed(browser: "Browser", 
     cells = opened.page.evaluate("""[...document.querySelectorAll('#info .compactMatrix abbr')].map(
       a => [a.textContent, a.title, a.getAttribute('aria-label'), getComputedStyle(a).fontStyle, getComputedStyle(a).color])""")
     group = opened.page.locator('#info [data-check-group="matrix:0"]')
-    assert (group.locator(".branchCount").text_content(), group.locator("li").count()) == ("2", 3)  # the open rating is listed, not counted
+    assert (group.locator(".branchCount").text_content(), group.locator("li").count()) == ("2", 2)  # the open rating is on the card alone
     opened.close()
     assert cells == [
         ["B", "Balance · ungeprüft", "B · ungeprüft", "italic", "rgb(11, 93, 140)"],  # a coloured code keeps its colour
@@ -1529,20 +1656,21 @@ def test_a_card_marks_only_the_rating_that_is_not_confirmed(browser: "Browser", 
     ]
 
 
-def test_an_item_that_needs_no_quote_is_listed_without_a_badge_and_counts_nowhere(browser: "Browser", tmp_path: Path) -> None:
+def test_an_item_that_needs_no_quote_has_no_badge_and_no_count_and_without_a_passage_no_line(browser: "Browser", tmp_path: Path) -> None:
     second = shared.KEYS[1]
     path = _write_page(_rated(), tmp_path / "graph.html")
     opened = _Tab(browser, path, fragment="#paper=" + second)
     page = opened.page
-    panel = page.locator("#info [data-check-panel]")
-    assert panel.locator("li[data-check-item]").count() == 1  # the open rating stays listed
+    panel = page.locator("#info .checkPanel")
+    assert panel.locator("li[data-check-item], .checkGroup").count() == 0  # the open rating stands on the matrix card alone
+    assert page.locator("#info .compactMatrix abbr", has_text="?").count() == 1
     assert panel.locator(".checkChip, .branchCount").count() == 0  # neither the panel nor its group nor the item wears a badge, nor a number
     assert [text.split()[-1] for text in panel.locator("[data-check-count]").all_text_contents()] == ["0", "0", "0"]
     page.click('#nodeLegend [data-check="verified"]')
     assert page.locator(f'#nodes .node.checkDim[data-id="{second}"]').count() == 1  # an unquoted item matches no status
     opened.close()
     opened = _Tab(browser, path, fragment="#resource=resource%3Ar1")
-    setup = opened.page.locator('#info [data-check-panel] [data-check-item="resource:r1/product.setup"]')
+    setup = opened.page.locator('#info .checkPanel [data-check-item="resource:r1/product.setup"]')
     assert (setup.locator(".checkLocator").text_content(), setup.locator(".checkChip, .checkNote").count()) == ("Seite 3 · Sec. 2", 0)
     opened.close()
 
@@ -1583,7 +1711,7 @@ def test_links_lead_only_to_web_or_relative_targets(tab: _Tab) -> None:
 @pytest.mark.parametrize("tab", [{"fragment": "#paper=" + HUB}], indirect=True)
 def test_a_selected_work_shows_its_sub_theme_and_links_its_pdf_in_its_folder(tab: _Tab) -> None:
     context = tab.page.locator("#clusterContext").inner_text()
-    assert f" \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} {SUBTHEME} · " in context
+    assert f" \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} {SUBTHEME}" in context
     hrefs = tab.page.evaluate("[...document.querySelectorAll('#info a[href]')].map(a => a.getAttribute('href'))")
     assert f"pdfs/{FOLDER}/{HUB}.pdf" in hrefs
 
@@ -1595,14 +1723,14 @@ def test_every_evidence_item_shows_its_status_locators_and_text(tab: _Tab) -> No
     assert proof.get_attribute("data-status") == "missing"
     assert all(part in (proof.text_content() or "") for part in ("fehlt", "Seite 3 · Sec. 2", "Zitat fehlt"))
     assert info.locator('.focusedEvidence [data-check-item="resource:r1/work_links[l1]"]').count() == 1  # a resource connection
-    row = info.locator(f'[data-check-panel] [data-check-item="{HUB}/implementations[B1]"]')
+    row = info.locator(f'.checkPanel [data-check-item="{HUB}/implementations[B1]"]')
     assert all(part in (row.text_content() or "") for part in ("Idea", "How text", "Seite 2 · Sec. 1", "a quote"))
 
 
 @pytest.mark.parametrize("tab", [{"fragment": "#paper=" + HUB}], indirect=True)
 def test_the_status_panel_counts_and_locates_every_item(tab: _Tab, built: tuple[graph_data.GraphData, Any, Any]) -> None:
     expected = Counter(item.status for item in built[0].evidence if item.owner == HUB)
-    panel = tab.page.locator("#info [data-check-panel]")
+    panel = tab.page.locator("#info .checkPanel")
     panel.locator("summary").first.click()  # the panel's own; its items' further passages have theirs
     words = {"verified": "geprüft", "unverified": "ungeprüft", "missing": "fehlt"}
     shown = {key: panel.locator(f'[data-check-count="{key}"]').inner_text() for key in _CHOICES[1:]}
@@ -1625,14 +1753,61 @@ def test_the_status_panel_counts_and_locates_every_item(tab: _Tab, built: tuple[
 
 @pytest.mark.parametrize("tab", [{"fragment": "#paper=" + HUB}], indirect=True)
 def test_further_passages_follow_the_primary_rows_collapsed(tab: _Tab) -> None:
-    panel = tab.page.locator("#info [data-check-panel]")
+    panel = tab.page.locator("#info .checkPanel")
     panel.locator("summary").first.click()
     panel.locator('[data-check-group="blocks"] > summary').click()
     more = panel.locator(f'li[data-check-item="{HUB}/implementations[B1]"] details.moreLocators')
-    assert (more.count(), more.get_attribute("open"), more.locator("summary").inner_text()) == (1, None, "+1 weitere Stelle")
+    assert (more.count(), more.get_attribute("open"), more.locator("summary").text_content()) == (1, None, "+1 weitere Stelle ungeprüft")
     more.locator("summary").click()
     row = " ".join(more.locator(".checkLocator").inner_text().split())
     assert row == "Seite 4 · Fig. 3 a further quote ungeprüft"  # a passage the code did not confirm carries the `unverified` chip
+
+
+def test_an_item_shows_one_passage_and_every_other_one_once_behind_the_fold(tab: _Tab) -> None:
+    read = """item => { const box = document.createElement('div'); box.innerHTML = checkLocators(item);
+        const text = row => row.textContent.replace(/\\s+/g, ' ').trim(), more = box.querySelector('.moreLocators');
+        return [[...box.children].filter(row => row !== more).map(text), more ? [...more.children].map(text) : null]; }"""
+
+    def passage(page: int, quote: str = "words", status: str = "verified") -> dict[str, Any]:
+        return {"page": page, "place": "", "quote": quote, "status": status}
+
+    first, second, lost = passage(1), passage(2, status="verified_normalized"), passage(3, status="needs_review")
+    items = [
+        {"status": "verified", "locators": [first, dict(first)], "supporting": [first | {"place": "Sec. 1"}]},
+        {"status": "unverified", "locators": [first, second, lost], "supporting": [dict(second), passage(4)]},
+        {"status": "unverified", "locators": [first, passage(5, "", "unverified")], "supporting": [second]},
+        {"status": "missing", "locators": [], "supporting": []},
+    ]
+    shown = [tab.page.evaluate(read, item) for item in items]
+    assert shown[0] == [["Seite 1 words"], None]  # the same quote of the same page is one passage
+    assert shown[1] == [["Seite 1 words"], ["+3 weitere Stellen", "Seite 2 words", "Seite 3 words ungeprüft", "Seite 4 words"]]
+    note = tab.page.evaluate("U.check.noQuote")
+    assert shown[2] == [["Seite 1 words", f"Seite 5 {note}"], ["+1 weitere Stelle", "Seite 2 words"]]  # a gap is never folded away
+    assert shown[3] == [[note], None]
+
+
+def test_a_closed_row_names_the_worst_status_of_what_it_holds(tab: _Tab) -> None:
+    heads = """row => [...document.querySelectorAll('#info ' + row)].map(
+        fold => [...fold.querySelectorAll(':scope > summary .checkChip')].map(chip => chip.textContent))"""
+    tab.page.evaluate("id => selectPaper(id)", HUB)
+    work = [
+        tab.page.evaluate(heads, row) for row in (".focusedEvidence", ".typeGroup[data-type=extends]", ".typeGroup[data-type=belongs]", ".hopGroup")
+    ]
+    tab.page.evaluate("selectApproach('block:A001')")
+    block = [tab.page.evaluate(heads, row) for row in (".boxFold", ".workSourceRow", ".focusedEvidence")]
+    assert work == [[["fehlt"]], [["fehlt"]], [["ungeprüft"]], [[]]]  # the last one holds no statement
+    assert block == [[["fehlt"]], [["fehlt"]], [["ungeprüft"]]]  # the last one only for a further passage
+
+
+def test_a_row_written_later_into_the_most_used_works_names_its_worst_status_too(tab: _Tab) -> None:
+    heads = "[...document.querySelectorAll('.usedLinks .typeGroup > summary')].map(head => head.querySelector('.checkChip')?.textContent)"
+    page = tab.page
+    page.click(".usedWorks > summary")
+    page.click(f'[data-used-work="{shared.KEYS[1]}"] .usedToggle')
+    opened = page.evaluate(heads)
+    page.click("[data-used-sort=cites]")
+    sorted_again = page.evaluate(heads)
+    assert opened == sorted_again == ["fehlt"]
 
 
 def test_the_four_check_choices_dim_exactly_what_does_not_match(tab: _Tab, built: tuple[graph_data.GraphData, Any, Any]) -> None:
@@ -1917,7 +2092,13 @@ def test_an_english_project_shows_no_german_interface_word(browser: "Browser", t
     opened.page.evaluate("(clearSelection(), paintNetwork(), updateDetail())")  # the start panel with the answers
     text += opened.page.evaluate(read)
     opened.close()
+    opened = _Tab(browser, _write_page(_incomplete("none", "en"), tmp_path / "groups.html"))
+    for node in ("question:T1", "group:M1", "block:A001", "resource:r1"):  # the box of every other kind of node
+        text += opened.page.evaluate(f"(S.sel = {node!r}, updateDetail(), ({read})())")
+    text += opened.page.evaluate(f"(S.sel = null, showPlace('c1'), ({read})())")
+    opened.close()
     assert "In short" in text
+    assert all(word in text for word in ("Method group", "Outline", "Belongs to", "Papers and passages", "Papers here"))
     assert [word for word in _GERMAN if word in text] == []
 
 
@@ -1949,15 +2130,15 @@ def test_a_card_names_its_links_by_kind_and_shows_an_address_once(
     browser: "Browser", tmp_path: Path, language: schema.Language, words: tuple[str, ...]
 ) -> None:
     opened = _Tab(browser, _linked_page(language, tmp_path), fragment="#paper=" + HUB)
-    groups = [".primaryAccess", ".associatedResources .accessLinks", ".links:not(.primaryAccess)"]
+    groups = [".primaryAccess", ".associatedResources .accessLinks"]
     read = "groups => groups.map(g => [...document.querySelectorAll('#info .infobox ' + g + ' a')].map(a => [a.textContent, a.title]))"
-    primary, resource, further = opened.page.evaluate(read, groups)
+    primary, resource = opened.page.evaluate(read, groups)
     opened.close()
     weights, dataset, docs, papers = words
-    assert primary == [["PDF ↗", "PDF"], ["Code ↗", "GitHub"], [f"{weights} ↗", "Hub"]]
     assert resource == [[f"{docs} · Manual ↗", "Manual"]]  # the code's address stands above; two links of this kind take their labels
     named = [[f"{dataset} ↗", "Record"], [f"{docs} · Guide ↗", "Guide"], [f"{papers} ↗", "Reading"]]
-    assert further == [*named, ["Slides ↗", "Slides"], ["Blog ↗", "Blog"]]  # another kind and none show the label
+    own = [["PDF ↗", "PDF"], ["Code ↗", "GitHub"], [f"{weights} ↗", "Hub"]]
+    assert primary == [*own, *named, ["Slides ↗", "Slides"], ["Blog ↗", "Blog"]]  # another kind and none show the label
 
 
 def test_links_with_one_name_and_label_are_told_apart_by_their_address(browser: "Browser", tmp_path: Path) -> None:

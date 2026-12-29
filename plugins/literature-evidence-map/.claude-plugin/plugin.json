@@ -1,6 +1,6 @@
 {
   "name": "literature-evidence-map",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Build literature maps you can check quote by quote, with an AI agent and the literature-evidence-map toolbox.",
   "author": { "name": "Rino M. Albertin" },
   "repository": "https://github.com/Rinovative/literature-evidence-map"

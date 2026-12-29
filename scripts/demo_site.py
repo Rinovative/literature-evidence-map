@@ -82,7 +82,7 @@ def pictures() -> int:
     """Write the three pictures of the README; return 1 on a page error, before anything is written."""
     url, errors = (DOCS / DEMO).as_uri(), list[str]()
     result = '#info [data-check-item$="claims.result"] .moreLocators summary'
-    opened = ("#themeToggle", "#info [data-check-panel] > summary", "#info [data-check-group=statements] > summary", result)
+    opened = ("#themeToggle", "#info .checkPanel > summary", "#info [data-check-group=statements] > summary", result)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         overview = _open(browser, errors, url, 2400, 1300)

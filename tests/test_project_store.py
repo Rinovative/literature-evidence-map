@@ -716,12 +716,14 @@ def test_a_sub_theme_names_a_cluster_without_parent_and_a_work_may_be_classified
     loaded = store.load_project(project_dir)
     placed = loaded.works[ALPHA].classification
     assert placed.cluster == "c1a"
-    root = placed.model_copy(update={"cluster": "c1", "also_clusters": ["c2"]})  # loads, but the review and `status` name it
+    root = placed.model_copy(update={"cluster": "c1", "also_clusters": ["c2"]})  # loads, but `store` and `status` name it
+    further = placed.model_copy(update={"also_clusters": ["c1z", "c2"]})  # a sub-theme and a cluster without one
 
     def problems(value: schema.Classification) -> set[str]:
         return set(store.classification_problems(value, loaded.settings, loaded.taxonomy, stored=value))
 
-    assert problems(root) - problems(placed) == {"cluster 'c1' has sub-themes: name one of ['c1z', 'c1a']"}  # taxonomy order
+    assert problems(root) - problems(further) == {"cluster 'c1' has sub-themes: name one of ['c1z', 'c1a']"}  # taxonomy order
+    assert problems(placed) - problems(further) == {"also_clusters 'c1' has sub-themes: name one of ['c1z', 'c1a']"}  # a further place alike
     third = {"key": "c1b", "label": "Deeper", "short": "D", "parent": "c1a"}  # a sub-theme as parent: a third level
     mutate(project_dir, clusters, lambda data: data.extend([third, {"key": "c3", "label": "Lost", "short": "L", "parent": "c9"}]))
     assert violations(project_dir) == [

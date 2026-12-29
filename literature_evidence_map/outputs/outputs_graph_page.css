@@ -74,9 +74,9 @@ html:has(#panel.immersive){overflow:hidden;scrollbar-gutter:auto} /* the page's 
 .info h2{font-size:21px;line-height:1.18;letter-spacing:-.025em;margin:4px 0}
 .info p{margin:3px 0 7px}
 .infobox{border:1px solid var(--line);border-radius:7px;background:white;padding:12px 15px;margin-bottom:8px}
-.links{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:8px 0 0}
-.links a{display:inline-block;color:var(--green);background:#f9fcf7;border:1px solid #b8ccbe;border-radius:5px;padding:4px 8px;font-size:12px;font-weight:650;text-decoration:none}
-.links a:hover{text-decoration:underline}
+:is(.links,.accessLinks){display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:8px 0 0}
+:is(.links,.accessLinks) a{display:inline-block;color:var(--green);background:#f9fcf7;border:1px solid #b8ccbe;border-radius:5px;padding:4px 8px;font-size:12px;font-weight:650;text-decoration:none}
+:is(.links,.accessLinks) a:hover{text-decoration:underline}
 .rules{display:grid;grid-template-columns:1fr 1fr;gap:9px 17px;margin:10px 0 0}
 .rules dt{color:var(--teal);font-size:12px;font-weight:650}
 .rules dd{margin:1px 0;font-size:13px}
@@ -115,6 +115,13 @@ html:has(#panel.immersive){overflow:hidden;scrollbar-gutter:auto} /* the page's 
 .byAuthor{padding:0;color:var(--teal);background:transparent;border:0;text-align:left}
 .variant a{font-size:12px;margin-right:7px}
 .infobox h3{font-size:15px;margin:12px 0 5px}
+.boxKind{display:flex;align-items:center;gap:6px;margin-bottom:3px;color:#546758;font-size:12px;font-weight:650}
+.infobox>p,.infobox>.answer{max-width:88ch;line-height:1.46}
+.boxFold{border-top:1px solid #dae3dc}
+.boxFold>summary{padding:7px 4px;font-size:14px;font-weight:650}
+:is(.boxFold,.focusedEvidence)>summary>small{font-size:12px;font-weight:450;color:#526b61}
+.boxBody{padding:5px 4px 9px 25px}
+.infobox>:not(.boxFold)+.boxFold{margin-top:12px}
 .variant .muted{font-size:12px}
 @media(max-width:730px){.variant{grid-template-columns:1fr;gap:4px}}
 header{height:38px;font-weight:600;font-size:15px;letter-spacing:.012em;padding:0 clamp(11px,1.5vw,30px)}
@@ -171,8 +178,7 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .readout{font-size:11px}}
 .relationName{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:650}
 .relationName svg{flex:none;vertical-align:middle}
-.dirGroup{padding:5px 5px 4px}
-.dirGroup h3{font-size:17px;margin:10px 0 4px}
+.dirGroup h3{font-size:14px;margin:10px 0 4px}
 .typeGroup{margin:7px 0 9px;border:1px solid #dae3dc;border-radius:5px;padding:4px 10px;background:#fff}
 .typeGroup h4,.typeGroup summary{margin:2px 0;font-size:13px;font-weight:650}
 .ev.edge{display:grid;grid-template-columns:40px minmax(0,1fr);gap:8px;padding:8px 1px;align-items:start}
@@ -185,9 +191,7 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .typeGroup summary{cursor:pointer}
 .typeGroup summary .muted{font-size:12px}
 .focusedEvidence{padding:12px 15px}
-.focusedEvidence>h2{font-size:20px}
 @media(max-width:650px){.ev.edge{grid-template-columns:32px minmax(0,1fr);gap:5px}
-.dirGroup{padding:2px 0}
 .typeGroup{padding:4px 6px}
 .legend{align-items:flex-start}
 .focusedEvidence{padding:8px}}
@@ -195,19 +199,15 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .legend i.symbol{margin-right:4px}
 .legend .sample{margin-right:4px}
 .toolbar .buttons button,.toolbar .tools .drop{margin-left:3px}
-.focusedEvidence>h2{margin-bottom:7px}
-.dirGroup+.dirGroup{border-top:1px solid #cfdbd5}
-.evidence details>summary,.globalEvidence>summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;border-radius:3px}
-.evidence details>summary::-webkit-details-marker,.globalEvidence>summary::-webkit-details-marker{display:none}
-.evidence details>summary::before,.globalEvidence>summary::before{display:block;content:"";box-sizing:border-box;width:7px;height:7px;margin:0 3px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);flex:none}
-.evidence details[open]>summary::before,.globalEvidence[open]>summary::before{transform:rotate(45deg) translate(-1px,-1px)}
-.evidence details>summary:hover,.globalEvidence>summary:hover{background:#f2f6f3}
-.evidence details>summary:focus-visible,.globalEvidence>summary:focus-visible{outline:2px solid #21775f;outline-offset:1px}
-.dirGroup>summary{font-size:16px;font-weight:650;padding:10px 5px;color:#224a41}
+:is(.evidence,.infobox,.furtherPlaces) details>summary,.globalEvidence>summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;border-radius:3px}
+:is(.evidence,.infobox,.furtherPlaces) details>summary::-webkit-details-marker,.globalEvidence>summary::-webkit-details-marker{display:none}
+:is(.evidence,.infobox,.furtherPlaces) details>summary::before,.globalEvidence>summary::before{display:block;content:"";box-sizing:border-box;width:7px;height:7px;margin:0 3px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);flex:none}
+:is(.evidence,.infobox,.furtherPlaces) details[open]>summary::before,.globalEvidence[open]>summary::before{transform:rotate(45deg) translate(-1px,-1px)}
+:is(.evidence,.infobox,.furtherPlaces) details>summary:hover,.globalEvidence>summary:hover{background:#f2f6f3}
+:is(.evidence,.infobox,.furtherPlaces) details>summary:focus-visible,.globalEvidence>summary:focus-visible{outline:2px solid #21775f;outline-offset:1px}
 .branchCount{font-size:12px;font-weight:550;color:#526b61;font-variant-numeric:tabular-nums}
 .branchCount::before{content:"("}
 .branchCount::after{content:")"}
-.dirTypes{margin:0 0 7px 10px;padding-left:11px;border-left:1px solid #d2dfd7}
 .typeGroup>summary{padding:6px 4px;font-size:14px;line-height:1.25}
 .typeCaption{display:flex;align-items:center;gap:7px}
 .typeRows{padding-left:10px}
@@ -218,8 +218,7 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .outlineRow>summary::before{margin-top:6px!important}
 .outlineLeaf{border-top:1px solid #dae3dc;padding-left:25px}
 .outlineBody{padding-left:22px}
-.outlineWorks{padding:2px 0 6px 47px}
-.outlineWorks>.guidePaper{font-size:13px}
+.outlineWorks{padding:5px 0 8px 47px}
 .outlineName{display:flex;align-items:flex-start;gap:8px}
 .outlineMark{flex:none;display:flex;justify-content:center;align-items:center;width:14px;height:20px}
 .outlineName .byAuthor{margin-right:8px;font-size:14px;text-align:left}
@@ -232,6 +231,9 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .usedToggle[aria-expanded=true]::before{transform:rotate(45deg) translate(-1px,-1px)}
 .usedToggle:focus-visible{outline:2px solid #21775f}
 .topicMatches .usedLinks>td{border-top:0;padding:0 0 8px 24px}
+.usedLinks>td>div{width:0;min-width:100%} /* takes the table's width and never widens a column */
+[data-used-work]{cursor:pointer}
+[data-used-work]:hover{background:#f2f6f3}
 .usedLinks .usedLink>summary{align-items:flex-start;padding:4px;font-weight:400}
 .usedLinks .usedLink>summary::before{margin-top:6px}
 .usedLinks .usedLink .eYear{flex:none}
@@ -262,8 +264,8 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .evInner{grid-column:1}
 .dualSources,.transferExample{grid-template-columns:1fr}
 .dualSources{gap:8px}}
-.topicLinks{display:grid;grid-template-columns:minmax(94px,8.6rem) minmax(0,1fr);align-items:baseline;gap:8px;margin:6px 0}
-.topicLinks>strong,.topicCategory{color:#546758;font-size:12px;font-weight:650}
+.topicLinks{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:12px;margin:6px 0}
+.topicLinks>strong{color:#546758;font-size:12px;font-weight:650}
 .topicMatches{overflow-x:auto}
 .topicMatches table{width:100%;border-collapse:collapse;font-size:13px}
 .topicMatches th,.topicMatches td{vertical-align:top;text-align:left;border-top:1px solid #d7e2db;padding:6px 9px 6px 0}
@@ -316,18 +318,16 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 @media(max-width:700px){#legendTopicSelect{font-size:10.5px;max-width:140px}}
 .resourceIcon{flex:none;vertical-align:middle}
 .legendToggle[aria-pressed=false] .resourceIcon{opacity:.34}
-.resourceCard .resourceType,.resourceTitle{display:flex;align-items:center;gap:6px}
-.resourceType{font-size:12px;font-weight:650;color:#435e5f;margin-bottom:4px}
-.associatedResources{border-top:1px solid #dce4df;margin:11px 0 0;padding-top:8px}
-.associatedResources h3{font-size:14px;margin:0 0 5px}
-.associatedResource{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 15px;padding:4px 0}
+.resourceTitle{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px}
+.associatedResource{display:grid;grid-template-columns:19rem minmax(0,1fr);align-items:center;gap:4px 18px;padding:4px 0}
+.associatedResource>.accessLinks{margin:0}
+@media(max-width:700px){.associatedResource{grid-template-columns:minmax(0,1fr)}}
 .resourceTitle>span{color:#526a68;font-size:12px}
-.accessLinks,.paperAccess{display:flex;flex-wrap:wrap;gap:3px 17px}
-.accessLinks a{color:#175f6b;text-decoration:underline;text-underline-offset:2px;font-weight:600}
+.paperAccess{display:flex;flex-wrap:wrap;gap:3px 17px}
 .resourceEvidence .accessLinks{margin-top:4px}
 .resourceEvidenceText p{margin:3px 0}
-.accessLinks,.paperAccess{gap:0}
-.accessLinks>a,.paperAccess>a{display:inline-block;margin-right:16px;margin-bottom:3px}
+.paperAccess{gap:0}
+.paperAccess>a{display:inline-block;margin-right:16px;margin-bottom:3px}
 #tagDrop>summary{box-sizing:border-box;width:max-content;max-width:100%;white-space:nowrap}
 .paperKeywords{color:#345f53;font-weight:600}
 .nlabel tspan[data-label-role=author]{fill:#2f5145}
@@ -335,8 +335,9 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .guideLegendIcon{flex:none}
 .legendToggle[aria-pressed=false] .guideLegendIcon{opacity:.34}
 
+.workGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr));align-items:start;gap:7px 18px;font-size:13px}
+.workGrid>.guidePaper{margin:0;font-size:inherit}
 .guidePaper{display:inline-flex!important;flex-direction:column;align-items:flex-start;text-align:left;vertical-align:top;margin:1px 12px 5px 0}
-[data-place] .guidePaper{font-size:13px}
 .guidePaper b{font-weight:600}
 .guidePaper small{font-weight:450;font-size:11px;color:#47665a}
 #neighborOrbitKey{display:flex;gap:6px 17px;align-items:center;background:#fafbf9;border-block:1px solid #dae2dc;padding:4px 10px;font-size:11.5px;line-height:1.3;min-height:25px;overflow-x:auto;white-space:nowrap}
@@ -395,7 +396,6 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .readout{flex-wrap:wrap;column-gap:8px;row-gap:1px}
 .nodeDegreeBrief{color:#3a554c;font-size:11px;font-weight:550}
 .nodeDegreeDetail{margin:4px 0 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;color:#334c42;font-size:12px;font-variant-numeric:tabular-nums}
-.nodeDegreeDetail b{font-weight:620}
 .nodeDegreeDetail span{color:#4c625a}
 .layoutRibbon{display:flex;align-items:stretch;border-top:1px solid #d7e0d9;border-bottom:1px solid #d6dfd7;min-height:23px;background:#f7f8f6}
 .layoutRibbon select{align-self:stretch;font-size:12px;font-weight:650;border:0;border-right:1px solid #cdd7cf;border-radius:0;background:#f2f5f1;padding:2px 5px 2px 8px;max-width:141px;color:#29493d}
@@ -410,7 +410,13 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 #clusterContext strong{color:#354d40}
 #clusterContext .byAuthor{font-weight:inherit}
 .furtherPlaces{margin-top:3px;line-height:1.55}
-.furtherPlace{display:inline-block;margin-right:10px}
+.furtherPlace{display:inline-flex;align-items:baseline;gap:4px;max-width:100%;margin-right:10px}
+.furtherPlace .clusterDot{flex:none;margin:0}
+.morePlaces{display:inline-block;vertical-align:bottom}
+.morePlaces[open]{display:block}
+.furtherPlaces .morePlaces>summary{gap:5px;width:fit-content}
+.morePlaces[open]>summary{margin-bottom:4px}
+.furtherPlace .branchCount{font-size:inherit;font-weight:450}
 @media(max-width:730px){.layoutRibbon select{max-width:95px;font-size:10.5px}
 #clusterBar{flex-wrap:nowrap;overflow-x:auto;min-width:0}
 .clusterJump{font-size:10.5px}}
@@ -478,10 +484,12 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .otherRoleProof{margin-top:.6rem;font-size:.95em}
 .otherRoleProof summary{cursor:pointer;color:#344c48;font-weight:600}
 .otherRole{border-inline-start:2px solid #baccc6;margin-top:.5rem;padding-inline-start:.65rem}
-.methodExplanation{font-size:.95rem;line-height:1.5;max-width:82ch;color:#233e3a}
+.methodExplanation{color:#233e3a}
 .branchTrail{margin:.15rem 0;color:#62553a;font-size:.85rem}
-.branchTrail>span{color:#9c8253}
-.topicMatches .methodBranch th{background:#f4efdf;color:#604f36;text-align:left;padding:.4rem .5rem;font-size:.8rem;letter-spacing:.01em}
+.branchJoin{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
+.branchJoin>div:first-child{padding-right:8px;border-right:1.5px solid currentColor}
+.branchJoin>div>div+div{margin-top:3px}
+.branchTrail span{color:#9c8253}
 .panel .legendbar{align-items:flex-start}
 #mapKeys{grid-template-columns:fit-content(427px) minmax(0,1fr);gap:13px}
 .legendHead .legendActions{margin-left:7px}
@@ -532,7 +540,7 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 :is(#keywordChoices,.termChoices) .keywordOptions label[hidden]{display:none}
 :is(#keywordChoices,.termChoices) label.chosen{background:#e7efe9;border-color:#87ab97}
 :is(#keywordChoices,.termChoices) small{color:#57685d;padding:0 0 0 2px;font-size:11px;font-variant-numeric:tabular-nums}
-.paperSummary{max-width:88ch;line-height:1.46;color:#223e34}
+.paperSummary{color:#223e34}
 .matrixCard{margin:11px 0 8px;max-width:48ch}
 .matrixCaption{color:#496052;font-size:12px;font-weight:650}
 .compactMatrix{display:grid;grid-template-columns:repeat(3,max-content);gap:2px 14px;margin:4px 0 3px;max-width:100%;font-size:13px}
@@ -547,7 +555,7 @@ html[data-theme="dark"] .compactMatrix abbr[data-coloured]{color:var(--code-dark
 .evidenceCodes summary{cursor:pointer}
 @media(max-width:760px){.toolbar #availabilityDrop .facetMenu,.toolbar #keywordDrop .facetMenu,.toolbar .matrixDrop .facetMenu{width:auto}}
 @media(max-width:350px){.compactMatrix{column-gap:7px}}
-.accessHint{max-width:84ch;color:#4f6357;font-size:12px}
+.accessHint{color:#4f6357;font-size:12px}
 .termDrop{max-width:100%}
 .termDrop>summary{max-width:260px}
 .termDrop>summary>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* a project's own title of any length; the menu shows it whole */
@@ -556,25 +564,28 @@ html[data-theme="dark"] .compactMatrix abbr[data-coloured]{color:var(--code-dark
 @media (max-width:950px){.toolbar .facetDrop{position:static}.toolbar .termDrop .facetMenu,.toolbar #availabilityDrop .facetMenu,.toolbar #keywordDrop .facetMenu,.toolbar .matrixDrop .facetMenu{left:8px;right:8px;top:auto;width:auto;min-width:0;max-width:680px}}
 .methodEvidence ul,.methodMembers ul{padding-left:1.35em;margin:.25rem 0 .4rem}
 .methodMembers ul{display:flex;gap:.25rem 1.55rem;flex-wrap:wrap}
-.methodComparison{margin:.3rem 0 .6rem}
-.methodComparison summary{font-size:.86rem;color:#5c533e}
-.methodComparison p{max-width:83ch;font-size:.86rem}
 .methodJumpList{font-size:.87rem}
-.methodBranch .byAuthor{color:#385575}
 .methodEvidence li{margin:.2rem 0}
 @media(max-width:600px){.panel .visual{min-height:310px}}
-.workSources{margin-top:14px;max-width:1150px}
-.workSources .sourceCount{font-size:.85em;color:#58695d;font-weight:500}
-.workSourceRow{display:grid;grid-template-columns:minmax(155px,0.52fr) minmax(0,1.65fr);gap:9px 16px;padding:8px 0;border-top:1px solid #d8e3dc;font-size:13px}
+.workSourceRow{border-top:1px solid #d8e3dc;font-size:13px}
+.workSourceRow{--work:min(38%,360px)}
+.workSourceRow>summary{align-items:flex-start!important;padding:5px 0}
+.workSourceRow>summary::before{margin-top:7px!important}
+.workLabel{flex:0 0 var(--work)}
 .workSourceRow .workLabel .guidePaper{margin:1px 0;padding:0}
+.workGist{display:-webkit-box;min-width:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.workSourceRow[open] .workGist{display:block}
+.workExamples{padding:6px 0 10px calc(29px + var(--work))}
 .workLabel .guidePaper b{line-height:1.3}
 .workPassage+.workPassage{border-top:1px dashed #dce4de;margin-top:6px;padding-top:6px}
 .workPassageName{font-weight:600;line-height:1.35;margin:0 0 2px}
 .workCitation{display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 9px;margin-top:3px;color:#52665a;font-size:12px}
 .workCitation a{white-space:normal;text-underline-offset:2px}
 .workSourcesEmpty{font-size:13px;color:#53665b}
-@media(max-width:670px){.workSourceRow{grid-template-columns:1fr;gap:4px}
-.workExamples{margin-left:4px}}
+@media(max-width:670px){.workSourceRow>summary{flex-wrap:wrap}
+.workLabel{flex:1 1 calc(100% - 25px)}
+.workGist{margin-left:21px}
+.workExamples{padding-left:21px}}
 #localDepthStepper{display:inline-flex;align-items:center;gap:0;vertical-align:middle}
 #localDepthStepper button,#localDepthStepper input{box-sizing:border-box;height:26px;min-height:26px;margin:0;line-height:1.1}
 #localDepthStepper button{display:inline-flex;align-items:center;justify-content:center;width:24px;padding:0!important;font-size:14px;border-color:#c4d1c7}
@@ -590,12 +601,11 @@ html[data-theme="dark"] .compactMatrix abbr[data-coloured]{color:var(--code-dark
 #localNeighbours .hopGroup summary{font-size:12px;font-weight:650;padding:4px 0;cursor:pointer;width:fit-content}
 .hopType{display:grid;grid-template-columns:90px minmax(0,1fr);align-items:baseline;gap:7px;padding:4px 0 4px 11px}
 .hopTypeName{font-size:11px;font-weight:650;color:#516957}
-.hopType ul{list-style:none;margin:0;padding:0;display:flex;align-items:baseline;gap:3px 14px;flex-wrap:wrap}
+.hopType ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr));align-items:start;gap:3px 18px}
 .hopType li{min-width:0;max-width:100%;line-height:1.4}
 .hopType .byAuthor{overflow-wrap:anywhere;text-align:left;font-size:12px;font-weight:500}
 .localEmpty{margin:3px 0;color:#53665b;font-size:12px}
-@media(max-width:600px){.hopType{grid-template-columns:minmax(0,1fr);gap:2px}
-.hopType ul{gap:3px 9px}}
+@media(max-width:600px){.hopType{grid-template-columns:minmax(0,1fr);gap:2px}}
 #mapKeys{grid-template-columns:minmax(460px,.96fr) minmax(0,1.04fr);column-gap:13px}
 .legendbar [data-legend-family]{grid-template-columns:77px minmax(0,1fr);gap:4px}
 .legendFamilyToggle,.legendHelpButton{display:inline-flex;align-items:center;justify-self:start;text-align:left;gap:4px;color:#395a4d;background:transparent;border:0;border-radius:3px;font-size:10.7px;line-height:17px;padding:1px 2px}
@@ -627,9 +637,6 @@ html[data-theme="dark"] .compactMatrix abbr[data-coloured]{color:var(--code-dark
 .legendHelpButton{margin-top:2px}
 .legendFamilyToggle{line-height:20px}}
 .immersive #legendExplanations{flex:none;max-height:36vh;overflow-y:auto;overscroll-behavior:contain}
-.focusedEvidence h2{font-size:17px}
-.focusedEvidence .dirGroup{margin:0}
-.focusedEvidence .dirCaption{font-size:14px}
 @media(min-width:1121px){#mapKeys{grid-template-columns:minmax(385px,.815fr) minmax(0,1.185fr);column-gap:10px}}
 @media(min-width:766px) and (max-width:1120px){#mapKeys{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:7px}}
 @media(max-width:739px){#clusterBands [data-radial-title]{display:none}}
@@ -962,7 +969,7 @@ html[data-theme="dark"] .panel,html[data-theme="dark"] .infobox,html[data-theme=
 html[data-theme="dark"] .visual{
   background:var(--graph-bg);
 }
-html[data-theme="dark"] a,html[data-theme="dark"] .byAuthor,html[data-theme="dark"] .accessLinks a,html[data-theme="dark"] .help summary{
+html[data-theme="dark"] a,html[data-theme="dark"] .byAuthor,html[data-theme="dark"] .help summary{
   color:var(--green);
 }
 html[data-theme="dark"] a:hover,html[data-theme="dark"] .byAuthor:hover{
@@ -1045,7 +1052,7 @@ html[data-theme="dark"] :is(#keywordChoices,.termChoices) .keywordOptions label:
   background-color:var(--ui-hover);
   border-color:var(--ui-control-line);
 }
-html[data-theme="dark"] .facetFoot,html[data-theme="dark"] .matrixChoices tbody tr,html[data-theme="dark"] .associatedResources{
+html[data-theme="dark"] .facetFoot,html[data-theme="dark"] .matrixChoices tbody tr{
   border-color:var(--line);
 }
 html[data-theme="dark"] .kwChip[aria-pressed=true]{
@@ -1133,21 +1140,21 @@ html[data-theme="dark"] .readout,html[data-theme="dark"] #edgeTooltip,html[data-
   border-color:var(--ui-control-line);
   box-shadow:var(--ui-shadow);
 }
-html[data-theme="dark"] #edgeTooltip small,html[data-theme="dark"] .eYear,html[data-theme="dark"] .branchCount,html[data-theme="dark"] .outlineName small,html[data-theme="dark"] .locRole,html[data-theme="dark"] .locLabel,html[data-theme="dark"] .topicLinks>strong,html[data-theme="dark"] .topicCategory,html[data-theme="dark"] .resourceType,html[data-theme="dark"] .resourceTitle>span,html[data-theme="dark"] .guidePaper small,html[data-theme="dark"] .accessHint,html[data-theme="dark"] .accessAssessment,html[data-theme="dark"] .matrixCaption,html[data-theme="dark"] .matrixCard .scopeNote,html[data-theme="dark"] .evidenceCodes,html[data-theme="dark"] .noEvidence,html[data-theme="dark"] .paperSpecific,html[data-theme="dark"] .workSourcesEmpty,html[data-theme="dark"] .workCitation,html[data-theme="dark"] .workSources .sourceCount,html[data-theme="dark"] .compactMatrix abbr,html[data-theme="dark"] .evidenceKey,html[data-theme="dark"] .publicationDate,html[data-theme="dark"] #localNeighbours h3 span,html[data-theme="dark"] .hopTypeName,html[data-theme="dark"] .localEmpty{
+html[data-theme="dark"] #edgeTooltip small,html[data-theme="dark"] .eYear,html[data-theme="dark"] .branchCount,html[data-theme="dark"] .outlineName small,html[data-theme="dark"] .locRole,html[data-theme="dark"] .locLabel,html[data-theme="dark"] .topicLinks>strong,html[data-theme="dark"] .boxKind,html[data-theme="dark"] .boxFold>summary>small,html[data-theme="dark"] .resourceTitle>span,html[data-theme="dark"] .guidePaper small,html[data-theme="dark"] .accessHint,html[data-theme="dark"] .accessAssessment,html[data-theme="dark"] .matrixCaption,html[data-theme="dark"] .matrixCard .scopeNote,html[data-theme="dark"] .evidenceCodes,html[data-theme="dark"] .noEvidence,html[data-theme="dark"] .paperSpecific,html[data-theme="dark"] .workSourcesEmpty,html[data-theme="dark"] .workCitation,html[data-theme="dark"] .compactMatrix abbr,html[data-theme="dark"] .evidenceKey,html[data-theme="dark"] .publicationDate,html[data-theme="dark"] #localNeighbours h3 span,html[data-theme="dark"] .hopTypeName,html[data-theme="dark"] .localEmpty{
   color:var(--mid);
 }
-html[data-theme="dark"] #edgeTooltip b,html[data-theme="dark"] .paperSummary,html[data-theme="dark"] .dirGroup>summary,html[data-theme="dark"] .relationEnds,html[data-theme="dark"] .transferExample strong,html[data-theme="dark"] .ev strong,html[data-theme="dark"] .topicMatches thead th,html[data-theme="dark"] .methodExplanation,html[data-theme="dark"] .evidenceKey b,html[data-theme="dark"] .moduleSetup dt,html[data-theme="dark"] .basisUse,html[data-theme="dark"] .otherRoleProof summary{
+html[data-theme="dark"] #edgeTooltip b,html[data-theme="dark"] .paperSummary,html[data-theme="dark"] .relationEnds,html[data-theme="dark"] .transferExample strong,html[data-theme="dark"] .ev strong,html[data-theme="dark"] .topicMatches thead th,html[data-theme="dark"] .methodExplanation,html[data-theme="dark"] .evidenceKey b,html[data-theme="dark"] .moduleSetup dt,html[data-theme="dark"] .basisUse,html[data-theme="dark"] .otherRoleProof summary{
   color:var(--ink);
 }
 html[data-theme="dark"] .variant.selected{
   background-color:var(--ui-active);
 }
-html[data-theme="dark"] .links a,html[data-theme="dark"] .jumpDetail{
+html[data-theme="dark"] :is(.links,.accessLinks) a,html[data-theme="dark"] .jumpDetail{
   background-color:var(--ui-input);
   border-color:var(--ui-control-line);
   color:var(--green);
 }
-html[data-theme="dark"] .links a:hover,html[data-theme="dark"] .jumpDetail:hover{
+html[data-theme="dark"] :is(.links,.accessLinks) a:hover,html[data-theme="dark"] .jumpDetail:hover{
   background-color:var(--ui-hover);
   color:#bbf2e6;
 }
@@ -1160,30 +1167,23 @@ html[data-theme="dark"] .relationEnds .byAuthor,html[data-theme="dark"] .infobox
 html[data-theme="dark"] .typeGroup,html[data-theme="dark"] .evidence .ev{
   background-color:var(--ui-input);
 }
-html[data-theme="dark"] .evidence details>summary:hover,html[data-theme="dark"] .globalEvidence>summary:hover{
+html[data-theme="dark"] :is(.evidence,.infobox,.furtherPlaces) details>summary:hover,html[data-theme="dark"] .globalEvidence>summary:hover,html[data-theme="dark"] [data-used-work]:hover{
   background-color:var(--ui-hover);
 }
-html[data-theme="dark"] .ev,html[data-theme="dark"] .typeGroup,html[data-theme="dark"] .outlineRow,html[data-theme="dark"] .outlineLeaf,html[data-theme="dark"] .topicMatches th,html[data-theme="dark"] .topicMatches td,html[data-theme="dark"] .paperLocation,html[data-theme="dark"] .transferExample,html[data-theme="dark"] .dirGroup+.dirGroup,html[data-theme="dark"] .dirTypes,html[data-theme="dark"] .useRow+.useRow,html[data-theme="dark"] .otherRole,html[data-theme="dark"] .workSourceRow,html[data-theme="dark"] .workPassage+.workPassage,html[data-theme="dark"] #localNeighbours,html[data-theme="dark"] #localNeighbours .hopGroup{
+html[data-theme="dark"] .ev,html[data-theme="dark"] .typeGroup,html[data-theme="dark"] .outlineRow,html[data-theme="dark"] .outlineLeaf,html[data-theme="dark"] .topicMatches th,html[data-theme="dark"] .topicMatches td,html[data-theme="dark"] .paperLocation,html[data-theme="dark"] .transferExample,html[data-theme="dark"] .boxFold,html[data-theme="dark"] .useRow+.useRow,html[data-theme="dark"] .otherRole,html[data-theme="dark"] .workSourceRow,html[data-theme="dark"] .workPassage+.workPassage,html[data-theme="dark"] #localNeighbours,html[data-theme="dark"] #localNeighbours .hopGroup{
   border-color:var(--line);
 }
 html[data-theme="dark"] .evidence .ev{
   border-left-color:var(--rel);
 }
-html[data-theme="dark"] .useRow .useRole,html[data-theme="dark"] .branchTrail,html[data-theme="dark"] .branchTrail>span,html[data-theme="dark"] .methodComparison summary{
+html[data-theme="dark"] .useRow .useRole,html[data-theme="dark"] .branchTrail,html[data-theme="dark"] .branchTrail span{
   color:var(--amber);
-}
-html[data-theme="dark"] .topicMatches .methodBranch th{
-  background-color:#332e26;
-  color:#f1cf9e;
-}
-html[data-theme="dark"] .methodBranch .byAuthor{
-  color:var(--ui-blue);
 }
 html[data-theme="dark"] button:focus-visible,html[data-theme="dark"] input:focus-visible,html[data-theme="dark"] select:focus-visible,html[data-theme="dark"] summary:focus-visible,html[data-theme="dark"] a:focus-visible,html[data-theme="dark"] [role=button]:not(svg *):focus-visible{
   outline:2px solid var(--focus);
   outline-offset:2px;
 }
-html[data-theme="dark"] #localDepthStepper button:not(:disabled):focus-visible,html[data-theme="dark"] #localDepth:focus-visible,html[data-theme="dark"] .detailStepper :focus-visible,html[data-theme="dark"] .mapLayoutChoice button:focus-visible,html[data-theme="dark"] .legendbar .legendToggle:focus-visible,html[data-theme="dark"] .legendFamilyToggle:focus-visible,html[data-theme="dark"] .legendHelpButton:focus-visible,html[data-theme="dark"] .evidence details>summary:focus-visible,html[data-theme="dark"] .globalEvidence>summary:focus-visible{
+html[data-theme="dark"] #localDepthStepper button:not(:disabled):focus-visible,html[data-theme="dark"] #localDepth:focus-visible,html[data-theme="dark"] .detailStepper :focus-visible,html[data-theme="dark"] .mapLayoutChoice button:focus-visible,html[data-theme="dark"] .legendbar .legendToggle:focus-visible,html[data-theme="dark"] .legendFamilyToggle:focus-visible,html[data-theme="dark"] .legendHelpButton:focus-visible,html[data-theme="dark"] :is(.evidence,.infobox,.furtherPlaces) details>summary:focus-visible,html[data-theme="dark"] .globalEvidence>summary:focus-visible{
   outline-color:var(--focus);
 }
 #tagDrop > #tags{
@@ -1271,8 +1271,7 @@ html[data-theme="dark"] #guideChoices [data-active]{background:var(--ui-active);
 .checkChip[data-status="unverified"],[data-check-bibliography="not-found"] .checkNote{color:var(--graph-check-unverified);}
 .checkChip[data-status="missing"]{color:var(--graph-check-missing);}
 .checkProof{margin:4px 0;}
-.checkPanel{margin:8px 0; padding:4px 8px; border:1px solid var(--graph-check-line); border-radius:4px;}
-.checkPanel summary{cursor:pointer; font-weight:600;}
+.checkGroup>summary{font-size:13px; font-weight:600;}
 .checkGroup{margin:0; padding:3px 0; border-top:1px solid var(--graph-check-line);}
 .checkItems{margin:4px 0; padding-left:18px;}
 .checkItems li{margin:4px 0;}

@@ -438,8 +438,10 @@ class _Adapter:
             kinds[node.kind].append(node)
         evidence: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
         for item in graph.evidence:
-            locators = [{"page": view.page, "place": _place(view), "quote": view.quote} for view in item.locators]
-            supporting = [{"page": view.page, "place": _place(view), "quote": view.quote, "status": view.status} for view in item.supporting]
+            locators, supporting = (
+                [{"page": view.page, "place": _place(view), "quote": view.quote, "status": view.status} for view in views]
+                for views in (item.locators, item.supporting)
+            )
             group, label = self.heading(item)
             entry = {"path": item.path, "group": group, "label": label, "text": item.text, "status": item.status}
             evidence[item.owner].append(entry | {"locators": locators, "supporting": supporting})

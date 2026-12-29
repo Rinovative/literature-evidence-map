@@ -65,7 +65,7 @@ def test_texts_are_bare_and_every_row_names_its_evidence_item_with_its_text() ->
     rows = [*data["ideas"], *data["inheritance"], *data["componentUses"], *(link for row in data["resources"] for link in row["connections"])]
     assert all(row["item"] in items for row in rows)
     assert all(row["workItem"] in items for row in data["resources"])
-    assert items[f"{first}/relations[r2]"]["locators"] == [{"page": 2, "place": "Sec. 1", "quote": "a quote"}]
+    assert items[f"{first}/relations[r2]"]["locators"] == [{"page": 2, "place": "Sec. 1", "quote": "a quote", "status": "verified"}]
     assert {key: items[f"{first}/implementations[B1]"][key] for key in ("label", "text", "status")} == {
         "label": "Idea",
         "text": "How text",

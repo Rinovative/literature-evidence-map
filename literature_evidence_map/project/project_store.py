@@ -588,6 +588,15 @@ def validate_records(
         raise ValueError("\n".join(lines))
 
 
+def _bare_themes(value: schema.Classification, taxonomy: Taxonomy) -> list[str]:
+    """Return a reason per place of a work, its own and the further ones, that is a cluster with sub-themes."""
+    subthemes: dict[str | None, list[str]] = {}
+    for cluster in taxonomy.topic_clusters:
+        subthemes.setdefault(cluster.parent, []).append(cluster.key)
+    places = [("cluster", value.cluster), *(("also_clusters", key) for key in value.also_clusters)]
+    return [f"{name} {key!r} has sub-themes: name one of {subthemes[key]}" for name, key in places if key is not None and key in subthemes]
+
+
 def classification_problems(
     value: schema.Classification,
     settings: schema.ProjectSettings,
@@ -639,9 +648,8 @@ def classification_problems(
 
     scalar("tier", value.tier, tiers)
     scalar("cluster", value.cluster, {cluster.key for cluster in taxonomy.topic_clusters})
-    if value.cluster is not None and (subthemes := [cluster.key for cluster in taxonomy.topic_clusters if cluster.parent == value.cluster]):
-        problems.append(f"cluster {value.cluster!r} has sub-themes: name one of {subthemes}")
     listed("also_clusters", value.also_clusters, {cluster.key for cluster in taxonomy.topic_clusters})
+    problems += _bare_themes(value, taxonomy)
     if (value.cluster is None and value.also_clusters) or value.cluster in value.also_clusters:
         problems.append("also_clusters hold neither the primary cluster nor any cluster without a primary")
     listed("method_tags", value.method_tags, {entry.code for entry in taxonomy.method_families})

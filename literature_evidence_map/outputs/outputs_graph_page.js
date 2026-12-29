@@ -470,7 +470,7 @@ function switchPaperMode(mode,selectedKey,solo){
 }
 
 const kind={
- task:{v:'gliedert sich in',c:'var(--graph-edge-task)',d:'5 4',description:'Der Pfeil führt von der Leitfrage zu einer Methodengruppe, von einer Gruppe zu einer Untergruppe oder von einer Gruppe zu einem ihrer konkreten Bausteine.'},
+ task:{v:'gliedert sich in',c:'var(--graph-edge-task)',d:'5 4',description:'Der Pfeil führt von der Leitfrage zu einer Methodengruppe, von einer Gruppe zu einer Untergruppe, von einer Gruppe zu einem ihrer konkreten Bausteine oder von einem Baustein zu einem Sonderfall davon.'},
  belongs:{v:'zeigt Baustein',c:'var(--graph-edge-belongs)',description:'Die Arbeit beschreibt eine konkrete Anwendung, Entwicklung oder Prüfung dieses Bausteins. Die Fundstelle zeigt, was genau gemacht wurde.'},
  extends:{v:'baut auf',c:'var(--graph-edge-extends)',description:'Die Arbeit greift eine konkrete Methode, Datenbasis, Versuchsanordnung oder einen Trainingsschritt aus der Bezugsarbeit auf. Im Beleg steht, was sie übernimmt oder weiterentwickelt.'},
  compares:{v:'vergleicht mit',c:'var(--graph-edge-compares)',d:'7 3',description:'Die Arbeit vergleicht eigene Ergebnisse mit einer Methode, Messung oder publizierten Vergleichszahl aus der Bezugsarbeit.'},
@@ -586,22 +586,19 @@ function radialCoverage(id){
  return '<p class="radialCoverage"><strong>Zugeordnete Publikationen im Gesamtbestand</strong> '+
    tierDefinitions.map(t=>'<span title="'+esc(t.label)+'">'+esc(t.code)+' '+counts[t.code]+'</span>').join(' · ')+'</p>';
 }
+// Every box below the legend is built alike: the kind of the node with its mark on the map, its name, its texts and where it belongs, then
+// what unfolds, as rows of one look that are closed at first.
+function boxHead(mark,type,name){return '<div class="boxKind">'+mark+'<span>'+type+'</span></div><h2>'+name+'</h2>'}
+function boxFold(key,title,held,body,look=''){
+ return '<details class="boxFold'+look+'"'+branchAttributes(key,false)+'><summary><span>'+title+'</span> '+held+'</summary><div class="boxBody">'+body+'</div></details>';
+}
+const boxCount=n=>'<span class="branchCount">'+n+'</span>';
+function boxPlaces(rows){
+ return rows.length?'<div class="topicLinks"><strong>Gehört zu</strong><div>'+rows.map(row=>'<div class="branchTrail">'+row+'</div>').join('')+'</div></div>':'';
+}
 function hierarchyText(id){
  const text=D.methodDescriptions[id];
  return (text?'<p class="methodExplanation">'+esc(text)+'</p>':'')+radialCoverage(id);
-}
-function componentParents(id){
- const examples=D.componentHierarchy.filter(e=>e.a===id||e.b===id);
- if(!examples.length)return '';
- return '<details class="methodComparison"><summary>Einordnung an konkreten Beispielen</summary>'+examples.map(e=>{
-  const unique=new Map();
-  for(const key of e.evidence){
-   const i=ideas[key],p=papers[i.paperId];if(!p.pdf)continue;
-   const url=p.pdf+(i.paperPage?'#page='+i.paperPage:'');
-   unique.set(url,ref(url,p.cite+(i.paperPage?' · PDF · Seite '+i.paperPage:'')));
-  }
-  return '<p>'+esc(e.d)+' '+[...unique.values()].join(' · ')+'</p>';
- }).join('')+'</details>';
 }
 const relationOrder=Object.keys(kind);
 // The project's start colouring (year or tier): the state a click on that colouring's legend switch would leave.
@@ -858,7 +855,8 @@ function paperEvidenceBlock(id){
  if(!first)return ''; // a project without a matrix shows no rating line, as it hides the matrix filter
  const p=originalWorks[id],rated=matrices.filter(matrix=>isRated(matrix,p));
  if(!rated.length)return '<p class="noEvidence">'+esc(first.label+' · '+first.names[U.emptyCell])+'</p>';
- return rated.map(matrix=>matrixCard(matrix,p,matrix===rated.at(-1)?D.matrixScope?.[id]:'')).join(''); // the one scope stands below the last matrix
+ const scope=D.matrixScope?.[id]; // stands below the last matrix, unless it is the work's own limit, which the card names above
+ return rated.map(matrix=>matrixCard(matrix,p,matrix===rated.at(-1)&&scope!==D.paperLabels[id].limit?scope:'')).join('');
 }
 function matrixCard(matrix,p,scope){
  const cells=matrix.columns.map(([column,name])=>{
@@ -874,7 +872,8 @@ function matrixCard(matrix,p,scope){
 }
 // Evidence status: the map stays unmarked; the details list every item with its status and locators,
 // and the legend filter dims what does not match. Missing is counted apart from unverified. An item that needs
-// no quote has the status null: it is listed without a chip and counts nowhere.
+// no quote has the status null: it counts nowhere and is listed without a chip, or not at all without a passage (an open or empty cell
+// of a matrix, which the card shows).
 const checkStates=['all','verified','unverified','missing'];
 const checkSet=statuses=>new Set(statuses.filter(Boolean));
 // Every evidence item by its id `<owner>/<path>`, the `item` of each relation, idea, use and resource connection row.
@@ -903,16 +902,33 @@ function checkCounts(items=Object.values(D.evidence).flat()){
  return counts;
 }
 const statusChip=s=>s?'<span class="checkChip" data-status="'+esc(s)+'">'+esc(U.check.status[s])+'</span>':'';
-// Page, place and quote of every locator of an item; the "no quote" label (`noQuote`) where a quote it needs is missing. Its
-// further passages follow collapsed; one the code did not find in the PDF text carries the `unverified` chip.
+// Page, place and quote of an item: its first passage, and every one that lacks a quote it needs (`noQuote`). The others follow collapsed,
+// each passage once, though two parts of a statement can rest on the same quote of a page; one the code did not find in the PDF text carries the
+// `unverified` chip.
+const lost=l=>l.quote&&l.status&&!['verified','verified_normalized'].includes(l.status);
 const locatorPlace=l=>[l.page?U.check.page+' '+l.page:'',l.place||''].filter(Boolean).map(esc).join(' · ');
 function checkLocators(i){
  const none=!i.status||i.status==='verified'?'':' <span class="checkNote">'+esc(U.check.noQuote)+'</span>';
- const rows=i.locators.map(l=>'<div class="checkLocator">'+locatorPlace(l)+(l.quote?' <q>'+esc(l.quote)+'</q>':none)+'</div>').join('');
- const further=i.supporting||[];
- const more=further.length?'<details class="moreLocators"><summary>'+esc(further.length===1?U.check.furtherOne:U.check.furtherMany.replace('{n}',further.length))+'</summary>'+
-  further.map(l=>'<div class="checkLocator">'+locatorPlace(l)+' <q>'+esc(l.quote)+'</q>'+(l.status==='verified'||l.status==='verified_normalized'?'':' '+statusChip('unverified'))+'</div>').join('')+'</details>':'';
- return (rows||(none&&'<div class="checkLocator">'+none+'</div>'))+more;
+ const passages=new Map();
+ for(const l of [...i.locators,...(i.supporting||[])]){
+  const text=locatorPlace(l)+(l.quote?' <q>'+esc(l.quote)+'</q>':''),same=l.quote?JSON.stringify([l.page||null,l.page?null:l.place,l.quote,lost(l)]):text;
+  if(!passages.has(same))passages.set(same,[text,l]);
+ }
+ const all=[...passages.values()],line=(text,note)=>'<div class="checkLocator">'+text+note+'</div>';
+ const shown=all.filter(([,l])=>l===i.locators[0]||none&&!l.quote),further=all.filter(row=>!shown.includes(row));
+ return (shown.map(([text,l])=>line(text,l.quote?'':none)).join('')||(none&&line('',none)))+(further.length?'<details class="moreLocators"><summary>'+
+  esc(further.length===1?U.check.furtherOne:U.check.furtherMany.replace('{n}',further.length))+'</summary>'+
+  further.map(([text,l])=>line(text,lost(l)?' '+statusChip('unverified'):'')).join('')+'</details>':'');
+}
+// A closed row names the worst status of what it holds, when something in it is not verified. To be called on markup written into the box.
+function markFolds(container){
+ for(const fold of container.querySelectorAll('details')){
+  const head=fold.querySelector(':scope>summary'),held=new Set([...fold.querySelectorAll('.checkChip')].map(chip=>chip.dataset.status));
+  const worst=['missing','unverified'].find(status=>held.has(status));
+  if(!worst)continue;
+  head.querySelector('.checkChip')?.remove();
+  (head.querySelector('.workGist')||head).insertAdjacentHTML('beforeend',' '+statusChip(worst));
+ }
 }
 // The status and locators of the evidence item of a shown connection.
 function checkProof(x){
@@ -927,15 +943,14 @@ function statusPanel(id){
  const values=p?[[U.check.area,p.area],[U.check.contribution,p.contribution],[U.check.method,p.method]].filter(([,v])=>v).map(([k,v])=>'<span>'+esc(k)+': '+esc(v)+'</span>').join(' · '):'';
  const bundle=p?(values?'<p class="checkBundle" data-check-classification><b>'+esc(U.check.classification)+'</b> '+values+'</p>':'')+
   (p.bibliographyFound?'':'<p class="checkBundle" data-check-bibliography="not-found"><b>'+esc(U.check.bibliography)+'</b> <span class="checkNote">'+esc(U.check.notFound)+'</span></p>'):'';
- const worst=list=>['missing','unverified','verified'].find(s=>list.some(i=>i.status===s)); // none without an item that needs a quote
  const row=i=>'<li data-check-item="'+esc(id+'/'+i.path)+'" data-status="'+esc(i.status)+'">'+statusChip(i.status)+' <b>'+esc(i.label)+'</b>'+
   (i.text&&i.text!==i.label?' <span class="checkText">'+esc(i.text)+'</span>':'')+checkLocators(i)+'</li>';
- const groups=U.evidenceGroups.map(([key,title])=>({key,title,held:items.filter(i=>i.group===key)})).filter(g=>g.held.length);
+ const groups=U.evidenceGroups.map(([key,title])=>({key,title,held:items.filter(i=>i.group===key&&(i.status||i.locators.length))})).filter(g=>g.held.length);
  const checked=list=>list.filter(i=>i.status).length; // the group's number, none for a group without an item that needs a quote
  const sections=groups.map(({key,title,held})=>'<details class="checkGroup" data-check-group="'+esc(key)+'"'+branchAttributes('check/'+id+'/'+key,groups.length===1)+'><summary>'+esc(title)+(checked(held)?' <span class="branchCount">'+checked(held)+'</span>':'')+
-  (worst(held)==='verified'?'':' '+statusChip(worst(held)))+'</summary><ul class="checkItems">'+held.map(row).join('')+'</ul></details>').join('');
- return '<details class="checkPanel" data-check-panel'+branchAttributes('check/'+id,false)+'><summary>'+esc(U.check.title)+' '+statusChip(worst(items))+'</summary>'+
-  summary+(items.length?'<p class="checkNote" data-check-meaning>'+esc(U.check.meaning)+'</p>':'')+bundle+sections+'</details>';
+  '</summary><ul class="checkItems">'+held.map(row).join('')+'</ul></details>').join('');
+ return boxFold('check/'+id,esc(U.check.title),statusChip(items.some(i=>i.status)?'verified':''),summary+
+  (items.length?'<p class="checkNote" data-check-meaning>'+esc(U.check.meaning)+'</p>':'')+bundle+sections,' checkPanel');
 }
 
 function groupPaperCount(g){return [...g.allPapers].filter(id=>tagMatches(id)).length}
@@ -966,8 +981,16 @@ for(const [tid,paths] of Object.entries(methodPaths)){
   }
  }
 }
+// A block's special cases follow it as its own steps, each with the reasons and implementations its project names.
+const blockSteps=new Map();
+for(const {a:special,b:general,d,evidence} of D.componentHierarchy){
+ const id='X-'+general+'-'+special;
+ if(!blockSteps.has(id))blockSteps.set(id,{id,a:general,b:special,t:'task',guideItems:new Map(),reasons:[],evidence:[]});
+ const step=blockSteps.get(id);step.reasons.push(d);step.evidence.push(...evidence);
+}
+methodGroupEdges.push(...blockSteps.values());
 function activeMethodPaths(){
- const nodes=new Set(),edges=new Set();
+ const nodes=new Set(),edges=new Set(blockSteps.values());
  for(const [tid,paths] of Object.entries(methodPaths)){
   const members=activeTopicItems(topics.get(tid));
   for(const trail of paths){
@@ -987,20 +1010,22 @@ function addGuideLayer(vs,edges){
  }
  if(S.types.has('task'))for(const e of active.edges)if(vs.has(e.a)&&vs.has(e.b))edges.push(e);
 }
-function methodTrail(tid,path){
- return [tid,...path].map(id=>nodeButton(id)).join(' <span aria-hidden="true">›</span> ');
-}
+const branchStep=' <span aria-hidden="true">›</span> ';
+const methodTrail=way=>way.map(nodeButton).join(branchStep);
 // The paths of a question whose every step the map shows, each from its first method group to its building block.
 function shownTrails(tid,links=new Set(scene.edges.filter(e=>e.t==='task').map(e=>e.a+'/'+e.b))){
  return (methodPaths[tid]||[]).filter(trail=>trail.every((to,i)=>links.has((i?trail[i-1]:tid)+'/'+to)));
 }
-function groupGuideLinks(gid){
- const trails=[];
- for(const [tid,paths] of Object.entries(methodPaths)){
-  for(const path of paths)if(path[path.length-1]===gid)trails.push('<div class="branchTrail">'+methodTrail(tid,path.slice(0,-1))+'</div>');
+// The ways from the questions down to a method group or a building block; those that end in the same group are joined and name it once.
+function belongsTo(id){
+ const ends=new Map();
+ for(const [tid,paths] of Object.entries(methodPaths))for(const path of paths)if(path.includes(id)){
+  const way=[tid,...path.slice(0,path.indexOf(id))],end=way.at(-1);
+  if(!ends.has(end))ends.set(end,new Set());
+  ends.get(end).add(methodTrail(way.slice(0,-1)));
  }
- if(!trails.length)return '';
- return '<div class="topicLinks"><strong>Methodische Einordnung</strong><div>'+trails.join('')+'</div></div>';
+ return boxPlaces([...ends].map(([end,ways])=>ways.size>1?'<div class="branchJoin"><div>'+[...ways].map(way=>'<div>'+way+'</div>').join('')+'</div><div>'+
+  branchStep+nodeButton(end)+'</div></div>':[...ways,nodeButton(end)].filter(Boolean).join(branchStep)));
 }
 function guideGroupsSummary(tid){
  const seen=activeMethodPaths().nodes;
@@ -1008,20 +1033,16 @@ function guideGroupsSummary(tid){
  return ids.length?'<p class="methodJumpList"><strong>Methodengruppen</strong> '+ids.map(nodeButton).join(' · ')+'</p>':'';
 }
 function methodGroupInfo(g){
- const visible=activeMethodPaths().edges;
- const parents=[],children=[];
- for(const e of visible){
-  if(e.a===g.id&&scene.idSet.has(e.b))children.push(e.b);
-  if(e.b===g.id&&scene.idSet.has(e.a))parents.push(e.a);
- }
+ const children=[...activeMethodPaths().edges].filter(e=>e.a===g.id&&scene.idSet.has(e.b)).map(e=>e.b);
+ const trails=[...topics.keys()].flatMap(tid=>shownTrails(tid)).filter(trail=>trail.includes(g.id)).map(trail=>trail.slice(trail.indexOf(g.id)+1));
  const parts=(name,ids)=>ids.length?'<div class="methodMembers"><h3>'+name+'</h3><ul>'+ids.map(id=>'<li>'+nodeButton(id)+'</li>').join('')+'</ul></div>':'';
- return '<section class="infobox" data-method-group="'+esc(g.id)+'"><div class="topicCategory">Methodengruppe</div><h2>'+esc(g.name)+'</h2><p class="methodExplanation">'+esc(g.description)+'</p>'+radialCoverage(g.id)+
-  parts('Zugeordnet zu',parents)+parts('Untergruppen',children.filter(id=>methodGroups.has(id)))+parts('Bausteine',children.filter(id=>groups.has(id)))+'</section>';
+ return '<section class="infobox" data-method-group="'+esc(g.id)+'">'+boxHead(legendSymbol('node','methodGroup'),'Methodengruppe',esc(g.name))+'<p class="methodExplanation">'+esc(g.description)+'</p>'+radialCoverage(g.id)+
+  belongsTo(g.id)+(outlineSection(g.id,trails)||parts('Untergruppen',children.filter(id=>methodGroups.has(id)))+parts('Bausteine',children.filter(id=>groups.has(id))))+'</section>';
 }
 function methodGroupProof(e){
  const child=methodGroups.get(e.b);
- const description=child?.description||D.methodDescriptions[e.b];
- const proof=new Set();
+ const description=e.reasons?.join(' ')||child?.description||D.methodDescriptions[e.b];
+ const proof=new Set((e.evidence||[]).filter(bid=>tagMatches(ideas[bid].paperId)));
  for(const [tid,gids] of e.guideItems)for(const gid of gids)for(const bid of topics.get(tid).gids.get(gid)||[]){
   if(tagMatches(ideas[bid].paperId))proof.add(bid);
  }
@@ -1036,17 +1057,6 @@ function methodGroupProof(e){
   return '<li>'+nodeButton(id)+' '+[...links].join(' · ')+'</li>';
  });
  return '<p>'+esc(description)+'</p>'+(list.length?'<details class="methodEvidence"><summary>Belegte Umsetzungen ('+list.length+')</summary><ul>'+list.join('')+'</ul></details>':'');
-}
-function renderBranchRows(tid,records,renderRow,cols){
- const available=new Map(records.map(r=>[r.gid,r]));
- const grouped=new Map();
- for(const path of methodPaths[tid]){
-  const cid=path[path.length-1];if(!available.has(cid))continue;
-  const trail=path.slice(0,-1),k=trail.join('/');
-  if(!grouped.has(k))grouped.set(k,{trail,rows:[]});
-  grouped.get(k).rows.push(available.get(cid));
- }
- return [...grouped.values()].map(g=>'<tr class="methodBranch"><th scope="row" colspan="'+cols+'">'+g.trail.map(nodeButton).join(' › ')+'</th></tr>'+g.rows.map(renderRow).join('')).join('');
 }
 
 function paperStatus(id){return resourceById[id]?.kind || (S.paperColorMode==='tier'?tierKeyOf(id):publicationYearKey(papers[id].year))}
@@ -1246,6 +1256,8 @@ function makeFilteredScene(){
    for(const g of additionalGroupsByPaper.get(p.id)||[])vs.add(g);
   }
  }
+ // A selected block, question or method group that no work reaches is drawn, too, while no filter applies.
+ if(S.sel&&!papers[S.sel]&&S.nodeKinds.has(legendKindOf(S.sel))&&!S.tags.size&&!facetEnabled())vs.add(S.sel);
  const edges=[];addGuideLayer(vs,edges);
  for(const pair of literaturePairs.values()){
   const x=visiblePaperRelation(pair);
@@ -1254,8 +1266,6 @@ function makeFilteredScene(){
  for(const e of resourceEdges)if(S.types.has(e.t)&&vs.has(e.a)&&vs.has(e.b))edges.push(e);
  if(S.types.has('belongs'))for(const x of membership)if(vs.has(x.a)&&vs.has(x.b))edges.push(x);
  if(S.types.has('belongs'))for(const e of componentEdges)if(vs.has(e.a)&&vs.has(e.b))edges.push(e);
- // A selected block, question or method group that no link reaches is drawn while no filter applies.
- if(S.sel&&!papers[S.sel]&&!registerDegree.has(S.sel)&&S.nodeKinds.has(legendKindOf(S.sel))&&!S.tags.size&&!facetEnabled())vs.add(S.sel);
  facetOutsideId=null;
  if(retainedFacetFocus&&retainedFacetFocus===S.sel&&!vs.has(S.sel)&&
     S.nodeKinds.has(legendKindOf(S.sel))&&(!clusterScope||clusterOf(S.sel)===clusterScope)){
@@ -1307,15 +1317,15 @@ function cardLinks(groups){
  }).join(''));
 }
 const accessLinks=markup=>markup?'<div class="accessLinks">'+markup+'</div>':'';
-function resourceShelf(entries,links){
+function resourceShelf(id,entries,links){
  if(!entries.length)return '';
- return '<section class="associatedResources"><h3>Ressourcen zu dieser Arbeit</h3>'+entries.map((r,i)=>
+ return boxFold('resources/'+id,'Ressourcen zu dieser Arbeit',boxCount(entries.length),entries.map((r,i)=>
   '<div class="associatedResource" data-associated-resource="'+esc(r.id)+'"><div class="resourceTitle">'+resourceIcon(r.kind)+btn(r.resource,'resource',r.id,'byAuthor')+'<span>'+esc(resourceTypes[r.kind].single)+'</span></div>'+accessLinks(links[i])+'</div>'
- ).join('')+'</section>';
+ ).join(''),' associatedResources');
 }
 function resourceInfo(r){
  const links=accessLinks(cardLinks([r.links])[0]),who=esc(resourceOrigin(r));
- return '<section class="infobox resourceCard" data-resource="'+esc(r.id)+'"><div class="resourceType">'+resourceIcon(r.kind)+esc(resourceTypes[r.kind].single)+(who?' · '+who:'')+'</div><h2>'+esc(r.resource)+'</h2><p>'+esc(r.description)+'</p>'+links+(r.accessNote?'<p class="accessHint">'+esc(r.accessNote)+'</p>':'')+statusPanel(r.id)+'</section>';
+ return '<section class="infobox" data-resource="'+esc(r.id)+'">'+boxHead(resourceIcon(r.kind),esc(resourceTypes[r.kind].single)+(who?' · '+who:''),esc(r.resource))+'<p>'+esc(r.description)+'</p>'+links+(r.accessNote?'<p class="accessHint">'+esc(r.accessNote)+'</p>':'')+statusPanel(r.id)+'</section>';
 }
 function resourceEvidence(e){
  const p=papers[e.workId],r=resourceById[e.resourceId];
@@ -1336,15 +1346,15 @@ function paperInfo(p){
  const pdf=p.preprint?{label:'PDF (Preprint)',hint:'Das PDF ist die arXiv-Fassung; der Eintrag nennt die veröffentlichte. Zahlen und Seiten können abweichen.'}:{label:'PDF'};
  const own=[{...pdf,url:p.pdf},...['code','weights'].flatMap(kind=>access[kind].map(l=>({kind,...l})))];
  const [primary,...shelf]=cardLinks([own,...resources.map(r=>r.links),GRAPH.webAccess[p.id]||[]]),extra=shelf.pop();
- return '<section class="infobox"><h2>'+esc(info.title)+'</h2><p class="paperCitation">'+esc(p.cite)+' · '+esc(p.title)+dateLabel(p)+'</p>'+
-  (primary?'<div class="links primaryAccess" aria-label="Zugänge zur Arbeit">'+primary+'</div>':'')+
+ const tier=tierStatus['tier'+D.paperTiers[p.id]]?.text;
+ return '<section class="infobox">'+boxHead(legendSymbol('node',tierKeyOf(p.id)),'Arbeit'+(tier?' · '+esc(tier):''),esc(info.title))+'<p class="paperCitation">'+esc(p.cite)+' · '+esc(p.title)+dateLabel(p)+'</p>'+
+  (primary+extra?'<div class="links primaryAccess" aria-label="Zugänge zur Arbeit">'+primary+extra+'</div>':'')+
+  (access.note?'<p class="accessAssessment">'+esc(access.note)+'</p>':'')+
   '<p class="paperSummary">'+esc(info.description)+'</p>'+
   (info.result?'<p><b>Ergebnis</b> · '+esc(info.result)+'</p>':'')+
   (info.limit?'<p><b>Geltungsbereich</b> · '+esc(info.limit)+'</p>':'')+
   paperTerms(p,info)+
-  paperEvidenceBlock(p.id)+statusPanel(p.id)+
-  (extra?'<div class="links">'+extra+'</div>':'')+
-  (access.note?'<p class="accessAssessment">'+esc(access.note)+'</p>':'')+resourceShelf(resources,shelf)+'</section>';
+  paperEvidenceBlock(p.id)+resourceShelf(p.id,resources,shelf)+statusPanel(p.id)+'</section>';
 }
 
 function dateKey(id){
@@ -1403,9 +1413,11 @@ function relatedPaperButton(id,where=''){ // `where`: markup of a further line
  const label=D.paperLabels[id],paper=originalWorks[id];
  return '<button type="button" class="byAuthor guidePaper" data-cmd="paper" data-val="'+esc(id)+'" title="'+esc(paper.title)+'"><b>'+esc(label.title)+'</b><small>'+esc(paper.cite)+'</small>'+where+'</button>';
 }
-function workPassage(paper,entry){
+// The place of a passage, unless the item of its statement names it with the quote.
+const placeNote=(x,text)=>text&&!checkItems.get(x.item)?.locators.length?'<span class="muted">'+esc(text)+'</span> ':'';
+function workPassage(paper,entry,gist){ // `gist`: the text that stands beside the work already
  const v=entry.variant,u=entry.use;
- const title=v?v.name:'',body=v?v.how:u.how;
+ const lines=v?[['workPassageName',v.name],['',v.how]]:[['',u.how]];
  const citation=v?v.paperSpot:u.label;
  // For a PDF, the human-checked printed location gives the exact first page
  // of the passage and can differ from the older, general paperPage anchor.
@@ -1415,19 +1427,20 @@ function workPassage(paper,entry){
  const links=locator?ref(v.target.url+'#page='+locator[1],'PDF · Seite '+locator[1]+(locator[2]||'')):
   v?originalNote(v):ref(url,u.pg?'PDF · Seite '+u.pg:'PDF');
  return '<div class="workPassage"'+(v?' data-work-variant="'+esc(v.id)+'"':' data-work-usage')+'>'+
-  (title?'<div class="workPassageName">'+esc(title)+'</div>':'')+'<div>'+esc(body)+'</div>'+
-  '<div class="workCitation">'+(note?'<span>'+esc(note)+'</span>':'')+links+'</div>'+checkProof(v||u)+'</div>';
+  lines.filter(([,text])=>text&&text!==gist).map(([look,text])=>'<div'+(look?' class="'+look+'"':'')+'>'+esc(text)+'</div>').join('')+
+  '<div class="workCitation">'+placeNote(v||u,note)+links+'</div>'+checkProof(v||u)+'</div>';
 }
+// A work of a building block with what it does there; it unfolds to its passages.
 function workSourceRow(gid,pid){
- const passages=componentSourceRows.get(gid)?.get(pid)||[];
- return '<article class="workSourceRow" data-source-work="'+esc(pid)+'"><div class="workLabel">'+relatedPaperButton(pid)+
-  '</div><div class="workExamples">'+passages.map(note=>workPassage(originalWorks[pid],note)).join('')+'</div></article>';
+ const passages=componentSourceRows.get(gid)?.get(pid)||[],first=passages[0]?.variant||passages[0]?.use,gist=first?.name||first?.how||'';
+ return '<details class="workSourceRow" data-source-work="'+esc(pid)+'"'+branchAttributes('works/'+gid+'/'+pid,false)+'><summary><span class="workLabel">'+relatedPaperButton(pid)+
+  '</span><span class="workGist">'+esc(gist)+'</span></summary><div class="workExamples">'+passages.map((note,i)=>workPassage(originalWorks[pid],note,i?'':gist)).join('')+'</div></details>';
 }
 function groupInfo(g){
  const sorted=[...(visibleMethodWorks().get(g.id)||[])].sort(orderPapers);
- const list=sorted.length?'<section class="workSources"><h3>Arbeiten und Fundstellen <span class="sourceCount">('+sorted.length+')</span></h3>'+sorted.map(pid=>workSourceRow(g.id,pid)).join('')+'</section>':
+ const list=sorted.length?boxFold('works/'+g.id,'Arbeiten und Fundstellen',boxCount(sorted.length),sorted.map(pid=>workSourceRow(g.id,pid)).join('')):
   '<p class="workSourcesEmpty">In dieser Ansicht ist keine Arbeit direkt mit dem Baustein verbunden.</p>';
- return '<section class="infobox"><h2>'+esc(g.name)+'</h2>'+hierarchyText(g.id)+componentParents(g.id)+groupGuideLinks(g.id)+list+'</section>';
+ return '<section class="infobox">'+boxHead(legendSymbol('node','approach'),'Baustein',esc(g.name))+hierarchyText(g.id)+belongsTo(g.id)+list+'</section>';
 }
 // A short answer, marked when it is unverified, over the works and pages it rests on, each with its quotes behind a fold.
 function answerMarkup(answer){
@@ -1448,37 +1461,38 @@ function answerOverview(){
  return '<details class="evidence globalEvidence shortAnswers"'+branchAttributes('answers',true)+'><summary>Kurz beantwortet</summary>'+
   answerMarkup(answers.get(null))+(list?'<ul class="answerList">'+list+'</ul>':'')+'</details>';
 }
+// The rows below a node: every step of its trails, down to the building blocks and the works of each, all folded at first. A click on a
+// row unfolds it, one on a name leads to it.
+function outlineCount(blocks,works){
+ const held=new Set(blocks.flatMap(gid=>[...(works.get(gid)||[])])).size;
+ return blocks.length+' '+(blocks.length===1?'Baustein':'Bausteine')+' · '+held+' '+(held===1?'Arbeit':'Arbeiten');
+}
+const lastSteps=trails=>[...new Set(trails.map(trail=>trail.at(-1)))];
+function outlineRows(trails,path,works=visibleMethodWorks()){
+ return [...new Set(trails.map(trail=>trail[0]))].map(id=>{
+  const below=trails.filter(trail=>trail[0]===id).map(trail=>trail.slice(1)),block=groups.has(id);
+  const held=block?[...(works.get(id)||[])].sort(orderPapers):[];
+  const count=block?held.length+' '+(held.length===1?'Arbeit':'Arbeiten'):outlineCount(lastSteps(below),works);
+  const name='<span class="outlineName"><span class="outlineMark">'+legendSymbol('node',topics.has(id)?'topic':block?'approach':'methodGroup')+'</span><span>'+nodeButton(id)+' <small>'+count+'</small></span></span>';
+  if(block&&!held.length)return '<div class="outlineLeaf">'+name+'</div>';
+  return '<details class="outlineRow"'+branchAttributes('outline/'+path+id,false)+'><summary>'+name+'</summary><div class="'+(block?'outlineWorks workGrid':'outlineBody')+'">'+
+   (block?held.map(pid=>relatedPaperButton(pid)):outlineRows(below,path+id+'/',works)).join('')+'</div></details>';
+ });
+}
+// The outline in the box of a question or a method group; empty without a trail.
+function outlineSection(id,trails){
+ return trails.length?boxFold('parts/'+id,'Gliederung','<small>'+outlineCount(lastSteps(trails),visibleMethodWorks())+'</small>',outlineRows(trails,id+':').join('')):'';
+}
 // The start panel's outline: every question of the map over its method groups, their building blocks and the works of each.
 function guideOutline(){
- const works=visibleMethodWorks(),links=new Set(scene.edges.filter(e=>e.t==='task').map(e=>e.a+'/'+e.b));
- const row=(id,trails,path)=>{ // `trails`: the paths below this node
-  const block=groups.has(id),blocks=block?[id]:[...new Set(trails.map(trail=>trail.at(-1)))];
-  const held=[...new Set(blocks.flatMap(gid=>[...(works.get(gid)||[])]))].sort(orderPapers);
-  const count=held.length+' '+(held.length===1?'Arbeit':'Arbeiten');
-  const name='<span class="outlineName"><span class="outlineMark">'+legendSymbol('node',topics.has(id)?'topic':block?'approach':'methodGroup')+'</span><span>'+nodeButton(id)+' <small>'+
-   (block?'':blocks.length+' '+(blocks.length===1?'Baustein':'Bausteine')+' · ')+count+'</small></span></span>';
-  if(block&&!held.length)return '<div class="outlineLeaf">'+name+'</div>';
-  const next=block?[]:[...new Set(trails.map(trail=>trail[0]))];
-  return '<details class="outlineRow"'+branchAttributes('outline/'+path+id,false)+'><summary>'+name+'</summary><div class="'+(block?'outlineWorks':'outlineBody')+'">'+
-   (block?held.map(pid=>relatedPaperButton(pid)).join(''):next.map(to=>row(to,trails.filter(trail=>trail[0]===to).map(trail=>trail.slice(1)),path+id+'/')).join(''))+'</div></details>';
- };
- return [...topics.keys()].map(tid=>[tid,shownTrails(tid,links)]).filter(([,trails])=>trails.length).map(([tid,trails])=>row(tid,trails,''));
+ const links=new Set(scene.edges.filter(e=>e.t==='task').map(e=>e.a+'/'+e.b));
+ return outlineRows([...topics.keys()].flatMap(tid=>shownTrails(tid,links).map(trail=>[tid,...trail])),'');
 }
 function topicInfo(topic){
- const works=visibleMethodWorks(),unique=new Set(),records=[];
- for(const gid of new Set(shownTrails(topic.id).map(trail=>trail.at(-1)))){
-  const docs=[...(works.get(gid)||[])].sort(orderPapers);
-  docs.forEach(pid=>unique.add(pid));
-  records.push({gid,docs});
- }
- const contents=renderBranchRows(topic.id,records,row=>
-  '<tr class="guideSourceRow" data-guide-component="'+esc(row.gid)+'"><th scope="row">'+btn(groups.get(row.gid).name,'approach',row.gid,'byAuthor')+
-  '</th><td>'+(row.docs.length?row.docs.map(relatedPaperButton).join(' '):'–')+'</td></tr>',2);
- const n=records.length,summary=n+' '+(n===1?'Baustein':'Bausteine')+' · '+unique.size+' '+(unique.size===1?'Arbeit':'Arbeiten');
- const table=n?'<div class="topicMatches"><table><thead><tr><th scope="col">Baustein</th><th scope="col">Arbeiten</th></tr></thead><tbody>'+contents+'</tbody></table></div>':
+ const outline=outlineSection(topic.id,shownTrails(topic.id))||
   (scene.edges.some(e=>e.t==='task'&&e.a===topic.id)?guideGroupsSummary(topic.id):
    '<p class="workSourcesEmpty">In dieser Ansicht ist keine Untergliederung der Leitfrage sichtbar.</p>');
- return '<section class="infobox" data-guide="'+esc(topic.id)+'"><div class="topicCategory">Methodische Leitfrage</div><h2>'+esc(topic.name)+'</h2>'+answerMarkup(answers.get(topic.id))+hierarchyText(topic.id)+(n?'<p>'+summary+'</p>':'')+table+'</section>';
+ return '<section class="infobox" data-guide="'+esc(topic.id)+'">'+boxHead(legendSymbol('node','topic'),'Methodische Leitfrage',esc(topic.name))+answerMarkup(answers.get(topic.id))+hierarchyText(topic.id)+outline+'</section>';
 }
 
 function familyMark(type){
@@ -1494,7 +1508,7 @@ function evidenceFor(e){
  if(e.resourceId)return resourceEvidence(e);
  if(e.t==='task')return methodGroupProof(e);
  if(e.t==='belongs'&&e.sources)return componentUseRow(e);
- if(e.t==='belongs')return e.variants.map(id=>{const i=ideas[id];return '<div>'+esc(i.name)+' <span class="muted">'+esc(i.paperSpot)+'</span> '+originalNote(i)+checkProof(i)+'</div>'}).join('');
+ if(e.t==='belongs')return e.variants.map(id=>{const i=ideas[id];return '<div>'+esc(i.name)+' '+placeNote(i,i.paperSpot)+originalNote(i)+checkProof(i)+'</div>'}).join('');
  const pair=e.pair||literaturePairs.get(pairKey(e.a,e.b));
  const records=pair?paperPairEvidence(pair):[e];
  const remaining=records.filter(x=>x.id!==e.id);
@@ -1535,17 +1549,17 @@ function rememberBranches(container){
 }
 function byType(edges,focus,side){
  const types=relationOrder.filter(t=>edges.some(e=>e.t===t));
- return types.map((t,index)=>{
+ return types.map(t=>{
   const subset=sortedEdges(edges.filter(e=>e.t===t),focus);
   const key=[S.topic,focus,side,t].filter(Boolean).join('/');
   const header=familyMark(t)+' <span class="branchCount">'+subset.length+'</span>';
   const body=subset.map(e=>proofRow(e,focus)).join('');
-  return '<details class="typeGroup" data-type="'+t+'"'+branchAttributes(key,index===0)+'><summary><span class="typeCaption">'+header+'</span></summary><div class="typeRows">'+body+'</div></details>';
+  return '<details class="typeGroup" data-type="'+t+'"'+branchAttributes(key,false)+'><summary><span class="typeCaption">'+header+'</span></summary><div class="typeRows">'+body+'</div></details>';
  }).join('');
 }
-function directionSection(edges,id,side,title,initiallyOpen){
+function directionSection(edges,id,side,title){
  if(!edges.length)return '';
- return '<details class="dirGroup" data-direction="'+side+'"'+branchAttributes([S.topic,id,side].filter(Boolean).join('/'),initiallyOpen)+'><summary><span class="dirCaption">'+esc(title)+'</span><span class="branchCount">'+edges.length+'</span></summary><div class="dirTypes">'+byType(edges,id,side)+'</div></details>';
+ return '<section class="dirGroup" data-direction="'+side+'"><h3>'+esc(title)+' '+boxCount(edges.length)+'</h3>'+byType(edges,id,side)+'</section>';
 }
 function directDegreeIndex(edges){
  const index=new Map(),seen=new Set();
@@ -1590,15 +1604,11 @@ function degreeText(pair){
  }
  return vn+' von '+tn+(tn===1?' direktem Nachbarn':' direkten Nachbarn')+' · '+v.edges+' von '+t.edges+(t.edges===1?' Verbindung':' Verbindungen')+' sichtbar';
 }
-function nodeDegreeMarkup(id,detailed=false,pair=nodeDegrees(id)){
+function nodeDegreeMarkup(id,pair=nodeDegrees(id)){
  const v=pair.visible,t=pair.total;
  const attributes='data-node-degree="'+esc(id)+'" data-visible-neighbors="'+v.neighbors.size+'" data-total-neighbors="'+t.neighbors.size+'" data-visible-edges="'+v.edges+'" data-total-edges="'+t.edges+'" data-visible-in="'+v.in+'" data-total-in="'+t.in+'" data-visible-out="'+v.out+'" data-total-out="'+t.out+'" data-visible-undirected="'+v.undirected+'" data-total-undirected="'+t.undirected+'"';
  const hint='Gezählt werden unmittelbar verbundene Knoten und die zugehörigen Linien. Ein Knoten mit mehreren Linien zählt als ein Nachbar.';
- const text=degreeText(pair);
- if(!detailed)return '<small class="nodeDegreeBrief" '+attributes+' title="'+hint+'">'+text+'</small>';
- const direction=(label,key)=>label+' '+(v[key]===t[key]?v[key]:v[key]+' von '+t[key]);
- return '<div class="nodeDegreeDetail" '+attributes+' title="'+hint+'"><b>'+text+'</b> <span>'+
-  [direction('Ausgehend','out'),direction('Eingehend','in')].join(' · ')+'</span></div>';
+ return '<small class="nodeDegreeBrief" '+attributes+' title="'+hint+'">'+degreeText(pair)+'</small>';
 }
 let detailRadius=1,detailProfile=null;
 function appendNeighbourhood(container,id){
@@ -1670,11 +1680,13 @@ $('#info').addEventListener('keydown',e=>{
  }
 });
 function appendNodeDegree(container,id,pair=nodeDegrees(id)){
- container.querySelector('.focusedEvidence h2').insertAdjacentHTML('afterend',nodeDegreeMarkup(id,true,pair)+authorGroupsMarkup(id));
+ const head=container.querySelector('.focusedEvidence>summary');
+ head.insertAdjacentHTML('beforeend',nodeDegreeMarkup(id,pair));head.insertAdjacentHTML('afterend',authorGroupsMarkup(id));
  appendNeighbourhood(container,id);
 }
 
-function updateDetail(){
+function updateDetail(){fillDetail();markFolds($('#info'))}
+function fillDetail(){
  syncClusterContext();
  syncLocalControls();
  const architecture=$('#panel').classList.contains('archActive');
@@ -1687,7 +1699,7 @@ function updateDetail(){
  el.hidden=architecture&&!id&&!edge;
  if(el.hidden){el.textContent='';return}
  if(edge){
-  el.innerHTML='<section class="infobox"><div>'+familyMark(edge.t)+'</div><h2>'+evidenceHeading(edge)+'</h2>'+evidenceFor(edge)+'</section>';
+  el.innerHTML='<section class="infobox"><div class="boxKind">'+familyMark(edge.t)+'</div><h2>'+evidenceHeading(edge)+'</h2>'+evidenceFor(edge)+'</section>';
   return;
  }
  if(id){
@@ -1703,9 +1715,9 @@ function updateDetail(){
    if(link.a===id)outgoing.push(link);
    if(link.b===id)incoming.push(link);
   }
-  const evidence='<section class="evidence focusedEvidence"><h2>Verbindungen und Nachbarschaft</h2>'+
-   directionSection(outgoing,id,'out','Ausgehend · Pfeil beginnt hier',false)+
-   directionSection(incoming,id,'in','Eingehend · Pfeil endet hier',false)+'</section>';
+  const evidence='<details class="evidence globalEvidence focusedEvidence"'+branchAttributes('links/'+id,false)+'><summary>Verbindungen und Nachbarschaft </summary>'+
+   directionSection(outgoing,id,'out','Ausgehend · Pfeil beginnt hier')+
+   directionSection(incoming,id,'in','Eingehend · Pfeil endet hier')+'</details>';
   el.innerHTML=card+evidence;
   if(architecture&&openPublication&&shownCore.has(id)){
    const reasons=shownCore.get(id);
@@ -1727,30 +1739,30 @@ function updateDetail(){
  }
  const rows=usedWorks();if(!rows.length)return;
  el.insertAdjacentHTML('beforeend','<details class="evidence globalEvidence usedWorks"'+branchAttributes('used',false)+'><summary>Meistgenutzte Arbeiten <span class="branchCount">'+rows.length+'</span></summary><div class="groupsBody"></div></details>');
- const used=el.lastElementChild;
+ const used=el.lastElementChild,table=used.querySelector('.groupsBody');
  fillOnOpen(used,()=>usedTable(rows));
  used.addEventListener('click',e=>{
   rememberBranches(used);
-  const row=e.target.closest('[data-used-open]');
-  if(row){
-   const id=row.dataset.usedOpen,open=!usedOpen.delete(id);
+  // The whole row unfolds, as a summary does; only the work's name in it leads to the work.
+  const row=e.target.closest('[data-used-work]'),toggle=row?.querySelector('.usedToggle');
+  if(row&&[null,toggle].includes(e.target.closest('button'))){
+   const id=row.dataset.usedWork,open=!usedOpen.delete(id);
    if(open)usedOpen.add(id);
-   row.setAttribute('aria-expanded',open);
-   const at=row.closest('tr');
-   if(open)at.insertAdjacentHTML('afterend',usedLinks(id));else at.nextElementSibling.remove();
+   toggle.setAttribute('aria-expanded',open);
+   if(open){row.insertAdjacentHTML('afterend',usedLinks(id));markFolds(row.nextElementSibling)}else row.nextElementSibling.remove();
    return;
   }
   const key=e.target.closest('[data-used-sort]')?.dataset.usedSort,all=e.target.closest('[data-used-all]');
   if(all)usedAll=!usedAll;else if(key)usedSort={key,flip:usedSort.key===key&&!usedSort.flip};else return;
   const left=used.querySelector('.topicMatches').scrollLeft;
-  used.querySelector('.groupsBody').innerHTML=usedTable(rows);
+  table.innerHTML=usedTable(rows);markFolds(table);
   used.querySelector('.topicMatches').scrollLeft=left;
   // Only after the rows went away the control may lie outside the view; more rows appear where the reader looks.
   used.querySelector(all?'[data-used-all]':'[data-used-sort="'+key+'"]').focus({preventScroll:!all||usedAll});
  });
 }
 function fillOnOpen(details,render){
- const body=details.querySelector('.groupsBody'),fill=()=>{if(details.open&&!body.children.length)body.innerHTML=render()};
+ const body=details.querySelector('.groupsBody'),fill=()=>{if(details.open&&!body.children.length){body.innerHTML=render();markFolds(body)}};
  details.addEventListener('toggle',fill);fill();
 }
 // The works that other works of the visible network use. An edge of the network is a pair of works in its strongest shown role
@@ -1798,10 +1810,10 @@ const usedOpen=new Set(); // the works whose connections are unfolded
 const usedLink=e=>'<details class="usedLink"'+branchAttributes(['used',e.b,e.t,e.a].join('/'),false)+'><summary><span class="eYear">'+(yearFor(e,e.b)||'')+'</span><span><b>'+esc(shortTitle(e.a))+'</b> <span class="muted">'+esc(originalWorks[e.a].cite)+'</span>'+(e.t!=='cites'&&e.d?'<br>'+esc(e.d):'')+'</span></summary>'+proofRow(e,e.b)+'</details>';
 function usedLinks(id){
  const edges=scene.edges.filter(e=>e.b===id);
- return '<tr class="usedLinks"><td colspan="'+usedColumns.length+'">'+papersLegend.filter(t=>edges.some(e=>e.t===t)).map((t,index)=>{
+ return '<tr class="usedLinks"><td colspan="'+usedColumns.length+'"><div>'+papersLegend.filter(t=>edges.some(e=>e.t===t)).map(t=>{
   const subset=sortedEdges(edges.filter(e=>e.t===t),id);
-  return '<details class="typeGroup" data-type="'+t+'"'+branchAttributes(['used',id,t].join('/'),index===0)+'><summary><span class="typeCaption">'+familyMark(t)+' <span class="branchCount">'+subset.length+'</span></span></summary>'+subset.map(usedLink).join('')+'</details>';
- }).join('')+'</td></tr>';
+  return '<details class="typeGroup" data-type="'+t+'"'+branchAttributes(['used',id,t].join('/'),false)+'><summary><span class="typeCaption">'+familyMark(t)+' <span class="branchCount">'+subset.length+'</span></span></summary>'+subset.map(usedLink).join('')+'</details>';
+ }).join('')+'</div></td></tr>';
 }
 function usedTable(rows){
  const column=usedColumns.find(c=>c.key===usedSort.key),upward=Boolean(column.up)!==usedSort.flip;
@@ -1810,7 +1822,7 @@ function usedTable(rows){
   return (upward?d:-d)||b.extends-a.extends||b.compares-a.compares||b.cites-a.cites||a.cite.localeCompare(b.cite,'de');
  };
  const head=usedColumns.map(c=>'<th scope="col"'+(c===column?' aria-sort="'+(upward?'ascending':'descending')+'"':'')+'><button type="button" class="byAuthor" data-used-sort="'+c.key+'">'+esc(c.label)+'</button></th>').join('');
- const cell=(r,key)=>key==='title'?'<th scope="row"><div class="usedWork"><button type="button" class="usedToggle" data-used-open="'+esc(r.id)+'" aria-expanded="'+usedOpen.has(r.id)+'" aria-label="Verbindungen" title="Verbindungen"></button>'+relatedPaperButton(r.id)+'</div></th>':'<td>'+esc(key==='year'?r.year||'':key==='tier'?tierStatus[tierKeyOf(r.id)].text:r[key])+(r.own[key]?' <span class="muted ownUse">+ '+r.own[key]+' eigene</span>':'')+'</td>';
+ const cell=(r,key)=>key==='title'?'<th scope="row"><div class="usedWork"><button type="button" class="usedToggle" aria-expanded="'+usedOpen.has(r.id)+'" aria-label="Verbindungen" title="Verbindungen"></button>'+relatedPaperButton(r.id)+'</div></th>':'<td>'+esc(key==='year'?r.year||'':key==='tier'?tierStatus[tierKeyOf(r.id)].text:r[key])+(r.own[key]?' <span class="muted ownUse">+ '+r.own[key]+' eigene</span>':'')+'</td>';
  return '<p class="muted">So viele Arbeiten im sichtbaren Netz nutzen eine Arbeit, jede einmal in ihrer stärksten Rolle gezählt; neue sind womöglich noch nicht genutzt. «Eigene» haben eine Autorin oder einen Autor mit ihr gemeinsam und zählen für die Reihenfolge nicht.</p><div class="topicMatches"><table><thead><tr>'+head+'</tr></thead><tbody>'+
   rows.sort(order).slice(0,usedAll?rows.length:USED_ROWS).map(r=>'<tr data-used-work="'+esc(r.id)+'">'+usedColumns.map(c=>cell(r,c.key)).join('')+'</tr>'+(usedOpen.has(r.id)?usedLinks(r.id):'')).join('')+'</tbody></table></div>'+
   (rows.length>USED_ROWS?'<button type="button" class="byAuthor" data-used-all aria-expanded="'+usedAll+'">'+(usedAll?'Weniger zeigen':'Alle zeigen')+' <span class="branchCount">'+(usedAll?USED_ROWS:rows.length)+'</span></button>':'');
@@ -1880,11 +1892,12 @@ const litPlace=()=>S.place===clusterScope?null:shownPlace();
 const placeCount=({works,further})=>works.length+' '+(works.length===1?'Arbeit':'Arbeiten')+' hier'+(further.size?', '+further.size+' weitere':'');
 function placeInfo(place){
  const theme=places.get(place.theme),dot=clusterAtlas.groups[place.theme||place.key],parts=[...places.values()].filter(p=>p.theme===place.key);
- const list=(title,ids,where)=>'<h3>'+title+' <span class="branchCount">'+ids.length+'</span></h3><div>'+ids.sort(orderPapers).map(id=>relatedPaperButton(id,where?.(id))).join('')+'</div>';
+ const list=(part,title,ids,where)=>boxFold('place/'+place.key+'/'+part,title,boxCount(ids.length),'<div class="workGrid">'+ids.sort(orderPapers).map(id=>relatedPaperButton(id,where?.(id))).join('')+'</div>');
  const stands=id=>{const c=clusterInfo(id),sub=places.get(clusterAtlas.sub[id]);return '<small>'+groupSwatch(c)+esc(sub?c.short+' › '+sub.label:c.label)+'</small>'};
- return '<section class="infobox" data-place="'+esc(place.key)+'"><h2>'+(dot?groupSwatch(dot):'')+(theme?btn(theme.label,'place',theme.key,'byAuthor')+' › ':'')+esc(place.label)+'</h2>'+
-  (parts.length?'<h3>Unterthemen</h3><div>'+parts.map(p=>'<button type="button" class="byAuthor guidePaper" data-cmd="place" data-val="'+esc(p.key)+'"><b>'+esc(p.label)+'</b><small>'+placeCount(p)+'</small></button>').join('')+'</div>':'')+
-  list('Hier',[...place.works])+(place.further.size?list('Gehört auch dazu',[...place.further],stands):'')+'</section>';
+ return '<section class="infobox" data-place="'+esc(place.key)+'">'+boxHead(dot?groupSwatch(dot):'',theme?'Unterthema':'Thema',esc(place.label))+
+  boxPlaces(theme?[btn(theme.label,'place',theme.key,'byAuthor')]:[])+
+  (parts.length?boxFold('place/'+place.key+'/parts','Unterthemen',boxCount(parts.length),'<div class="workGrid">'+parts.map(p=>'<button type="button" class="byAuthor guidePaper" data-cmd="place" data-val="'+esc(p.key)+'"><b>'+esc(p.label)+'</b><small>'+placeCount(p)+'</small></button>').join('')+'</div>'):'')+
+  list('here','Arbeiten hier',[...place.works])+(place.further.size?list('further','Gehört auch dazu',[...place.further],stands):'')+'</section>';
 }
 function showPlace(key){ // the shown one again: its end
  const next=S.place===key?null:key;
@@ -1898,19 +1911,24 @@ function framePlace({members}){ // the camera moves only when a member lies outs
  const box=outlineBox(nodes.map(n=>[n.x,n.y])),v=viewport(),margin=60;
  cameraTo(nativeZoom()*Math.min(1,v.w/(2*(box.rx+margin)),v.h/(2*(box.ry+margin))),box.x,box.y);
 }
+// The theme of the chosen node, one line for every kind: where it stands, then where it belongs, too, the themes with the most of its
+// works first. A question can reach over a dozen of them, so the first few stand there and the others unfold.
+const PLACES_SHOWN=3;
 function syncClusterContext(){
- const box=$('#clusterContext'),id=S.sel;
+ const box=$('#clusterContext'),id=S.sel;rememberBranches(box);
  if(!id||!clusterAtlas.of[id]){box.hidden=true;return}
- const c=clusterInfo(id),further=furtherPlaces(id);
+ const c=clusterInfo(id);
  box.hidden=false;
  const own=places.get(clusterAtlas.sub[id]),sub=own?' › '+btn(own.label,'place',own.key,'byAuthor'):'';
- const others=further.map(([key,subtheme,label,works])=>{
+ const others=furtherPlaces(id).map(([key,subtheme,label,works])=>{
   const g=clusterAtlas.groups[key],theme=subtheme&&g&&g!==c?g.short+' › ':'';
-  return '<span class="furtherPlace">'+(g?groupSwatch(g):'')+btn(theme+label,'place',subtheme||key,'byAuthor')+(works?' ('+works+')':'')+'</span>';
+  return '<span class="furtherPlace">'+(g?groupSwatch(g):'')+btn(theme+label,'place',subtheme||key,'byAuthor')+
+   (works?' <span class="branchCount" title="Zahl der verknüpften Arbeiten">'+works+'</span>':'')+'</span>';
  });
- const head=originalWorks[id]?'Auch in:':'Auch in (Zahl der verknüpften Arbeiten):';
- box.innerHTML=groupSwatch(c)+'<strong>'+btn(c.label,'place',c.key,'byAuthor')+'</strong>'+sub+' · '+esc(clusterEvidence(id))+
-  (others.length?'<div class="furtherPlaces">'+esc(head)+' '+others.join(' ')+'</div>':'');
+ const rest=others.length>PLACES_SHOWN+1?others.splice(PLACES_SHOWN):[]; // a single one takes no more room than its fold
+ box.innerHTML='<span title="'+esc(clusterEvidence(id))+'">'+groupSwatch(c)+'<strong>'+btn(c.label,'place',c.key,'byAuthor')+'</strong>'+sub+'</span>'+
+  (others.length?'<div class="furtherPlaces">Auch in: '+others.join(' ')+(rest.length?'<details class="morePlaces"'+branchAttributes('places/'+id,false)+
+   '><summary>+'+rest.length+' weitere Themen</summary>'+rest.join(' ')+'</details>':'')+'</div>':'');
 }
 function activeRegions(){
  if(mapLayoutMode==='radial'&&!(S.localMode&&S.localCompact))return [];
