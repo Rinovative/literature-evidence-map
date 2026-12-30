@@ -14,6 +14,8 @@ Responsibilities:
     `records/architecture/`, and the project's stored work keys; and that every module and every variant that links works
     names at least one of them, and no other work, as its implementation template (`basis`), a module also through one of its
     variants
+  - Name the arrows of the master drawings and of the lane diagram that a view shows too close to another one or with too
+    short a run before their tip (`crowded_arrows`)
 
 Design principles:
   - Every model forbids unknown fields and coerces nothing; a violation is reported as `architecture.json: <field>: …`
@@ -40,8 +42,12 @@ Notes:
 
 """
 
+import itertools
+import math
 import os
-from collections.abc import Collection, Iterable, Mapping
+import re
+from collections import Counter
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -58,6 +64,10 @@ OVERALL = "all"  # the id of the overall view beside the stage ids, on the page 
 Signal = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]  # the key of a signal family of `Architecture.signals`
 Point = tuple[float, float]
 Slot = tuple[str, float, float, float]  # id, x, y, width
+STRAIGHT = 16  # the run before an arrow's tip, longer than its head, so the head follows no bend
+APART = 12  # between the ends of two arrows, wider than a head
+BESIDE = 6  # between two arrows that run side by side
+_LANE_ARROW = re.compile(r'<g\b(?=[^>]*\bclass="edge\b)[^>]*\bdata-parts="([^"]+)"[^>]*>\s*<path\b[^>]*\bd="([^"]+)"')
 
 
 class _Model(BaseModel):
@@ -161,7 +171,6 @@ class Route(_Model):
     label: schema.Own | None = None
     main: bool = False
     when: When | None = None
-    offset: float = 0
     underpass: bool = False
     signal: Signal | None = None
 
@@ -364,6 +373,93 @@ def _check_drawing(document: Architecture, check: _Checker) -> None:
         for index, text in enumerate(texts):
             check.when(f"lanes.titles.{key}[{index}]", text.when)
     check.need("cards", document.cards, modules, "a module")
+
+
+def _corners(path: str) -> list[Point]:
+    """Return the corners of a path of absolute M, L, H and V commands, none of a path with another command or without a start."""
+    corners: list[Point] = []
+    for command, given in re.findall(r"([A-Za-z])([^A-Za-z]*)", path):
+        values = [float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", given)]
+        if command in "HV" and not corners:
+            return []
+        if command == "H":
+            corners += [(value, corners[-1][1]) for value in values]
+        elif command == "V":
+            corners += [(corners[-1][0], value) for value in values]
+        elif command in "ML":
+            corners += zip(values[::2], values[1::2], strict=False)
+        else:
+            return []
+    return corners
+
+
+def _merged(line: Iterable[Point]) -> list[Point]:
+    """Return a line without repeated points and the corners at which it goes straight on, as the page draws it."""
+    points: list[Point] = []
+    for point in line:
+        if points and point == points[-1]:
+            continue
+        if len(points) > 1 and any(points[-2][axis] == points[-1][axis] == point[axis] for axis in (0, 1)):
+            points.pop()
+        points.append(point)
+    return points
+
+
+def _gap(first: Iterable[Point], second: Iterable[Point]) -> float:
+    """Return the distance at which two lines run side by side, infinite where no stretch of one lies beside a parallel one of the other."""
+    gaps = [math.inf]
+    for one, two in itertools.product(itertools.pairwise(first), itertools.pairwise(second)):
+        for along, across in ((0, 1), (1, 0)):
+            (low, high), (start, stop) = (sorted(point[along] for point in run) for run in (one, two))
+            if max(low, start) < min(high, stop) and one[0][across] == one[1][across] and two[0][across] == two[1][across]:
+                gaps.append(abs(one[0][across] - two[0][across]))
+    return min(gaps)
+
+
+def _crowded(drawing: str, lines: Mapping[str, Sequence[Point]], shown: Mapping[str, int]) -> Iterator[str]:
+    """Yield the arrows of one drawing in one view that break a distance, each with the distance it has and the one it needs.
+
+    `shown` counts the arrows along each line: the page draws them APART on both sides of it, so the line needs that much more.
+    """
+    reach = {name: (count - 1) * APART / 2 for name, count in shown.items()}
+    arrows = {name: line for name in shown if len(line := _merged(lines[name])) > 1}
+    for name, line in arrows.items():
+        if (run := math.dist(*line[-2:])) < STRAIGHT + reach[name]:
+            yield f"{drawing} {name}: {run:g} < {STRAIGHT + reach[name]:g}"
+    for (one, first), (other, second) in itertools.combinations(arrows.items(), 2):
+        ends = min(math.dist(a, b) for a in (first[0], first[-1]) for b in (second[0], second[-1]))
+        for distance, least in ((ends, APART), (_gap(first, second), BESIDE)):
+            if distance < (needed := least + reach[one] + reach[other]):
+                yield f"{drawing} {one} + {other}: {distance:g} < {needed:g}"
+                break
+
+
+def crowded_arrows(extension: Extension) -> tuple[str, ...]:
+    """Return the arrows some stage or the overall view shows too close together or bent at the tip, each with its distance and the one it needs."""
+    document = extension.document
+    choices = {
+        f"{key}-{index}": {key, *document.choice_requires.get(f"{key}-{index}", ())}
+        for key, entries in document.variants.items()
+        for index in range(len(entries))
+    }
+    views = [(set(stage.ids), set(stage.visible_choices)) for stage in document.stages] + [(set(document.modules), set(choices))]
+    lanes = {parts: _corners(path) for parts, path in _LANE_ARROW.findall(extension.lanes)}
+    found: dict[str, None] = {}
+    for modules, named in views:
+        chosen = {choice for choice in named if choices[choice] <= modules}  # the page shows no other
+
+        def holds(when: When, modules: set[str] = modules, chosen: set[str] = chosen) -> bool:
+            wanted, unwanted = {*when.has} <= modules and {*when.choices} <= chosen, {*when.lacks} & modules or {*when.no_choices} & chosen
+            return wanted and not unwanted and (not when.any_choices or bool({*when.any_choices} & chosen))
+
+        shown = [route for route in document.routes if {route.source, route.target} <= modules and (route.when is None or holds(route.when))]
+        names = Counter(f"{route.start}-{route.end}" for route in shown)
+        for drawing, master in (("desktop", document.masters.desktop), ("portrait", document.masters.portrait)):
+            found |= dict.fromkeys(_crowded(drawing, master.paths, names))
+        hidden = {rule.parts for rule in document.lanes.hidden if holds(rule.when)}
+        drawn = dict.fromkeys((parts for parts in lanes if {*parts.split()} <= modules and parts not in hidden), 1)
+        found |= dict.fromkeys(_crowded("lanes", lanes, drawn))
+    return tuple(found)
 
 
 def _text(path: Path, relative: str, where: str, errors: list[str]) -> str | None:

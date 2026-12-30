@@ -10,6 +10,7 @@ Responsibilities:
   - Check the refusals: PDF bytes of another sha256 raise, an OCR entry, unreadable bytes, a page whose page text
     differs from what its characters rebuild and a page whose text a glyph breaks into lines have no layout, the other
     pages keeping theirs
+  - Check which letters and digits `read_raised` gives as printed raised, and where it gives none or refuses
 
 Design principles:
   - The PDFs are built in the test from text runs placed with `Tm` in Helvetica and Helvetica-Bold, and in Helvetica
@@ -186,6 +187,61 @@ def test_a_page_whose_text_its_characters_do_not_rebuild_has_no_layout(title_pdf
     first, second = layout.read_layouts(title_pdf, changed, pages=2)
     assert first is None
     assert second is not None
+
+
+def _raise(content: str, rise: float = 4, size: float = 7, back: float = 10) -> str:
+    """Return a part of a run's content set in `size` points `rise` above the line, the run going on in `back` points on it."""
+    return f") Tj /F1 {size} Tf {rise} Ts ({content}) Tj /F1 {back} Tf 0 Ts ("
+
+
+RAISED_PAGE: list[_Run] = [
+    ("F1", 10, 20, 230, f"p21{_raise('Cip1')} flow{_raise('12')} SiO{_raise('2', -2)} and GSK3"),
+    ("F1", 10, 20, 260, "2015 volume"),  # a line above: its digits are no superscripts
+    ("F1", 10, 20, 215, "3 markers"),  # the next line
+    ("F1", 7, 20, 200, f"small print{_raise('9', 3, 5, 7)}"),  # a smaller line is measured by its own letters
+    ("F1", 30, 20, 150, "D"),  # a drop cap measures none of the lines beside it
+    ("F1", 10, 60, 160, f"rift 34 of sand{_raise('5')}"),
+    ("F1", 10, 20, 130, f"\\(78 %\\).{_raise('6')}"),  # a line without a letter is measured by its first digit
+]
+
+
+def test_letters_and_digits_printed_above_their_line_are_raised_and_no_other(tmp_path: Path) -> None:
+    pdf = tmp_path / "raised.pdf"
+    pdf.write_bytes(_pdf([RAISED_PAGE]))
+    texts = text.read_page_texts(pdf)
+    (raised,) = layout.read_raised(pdf, texts)
+    assert "".join(texts.pages[0][at] for at in sorted(raised)) == "Cip112956"
+
+
+@pytest.mark.parametrize("call", ["FPDFText_GetCharOrigin", "FPDFText_GetLooseCharBox"])
+def test_nothing_is_raised_on_a_page_with_a_character_pdfium_cannot_place(call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pdf = tmp_path / "raised.pdf"
+    pdf.write_bytes(_pdf([RAISED_PAGE]))
+    texts = text.read_page_texts(pdf)
+    read, calls = getattr(layout.pdfium_c, call), itertools.count(1)
+    monkeypatch.setattr(layout.pdfium_c, call, lambda *given: read(*given) if next(calls) != 20 else 0)
+    assert layout.read_raised(pdf, texts) == (frozenset(),)
+
+
+def test_nothing_is_raised_without_the_characters_of_the_page_texts_and_another_pdf_raises(tmp_path: Path) -> None:
+    pdf, turned, broken = (tmp_path / f"{name}.pdf" for name in ("raised", "turned", "broken"))
+    pdf.write_bytes(_pdf([RAISED_PAGE]))
+    broken.write_bytes(b"%PDF-1.4 no objects")
+    document = pdfium.PdfDocument(pdf.read_bytes())
+    document[0].set_rotation(90)
+    document.save(turned)
+    document.close()
+    texts = text.read_page_texts(pdf)
+    unreadable = text.PageTexts(hashlib.sha256(broken.read_bytes()).hexdigest(), texts.pages, text.TEXT_LAYER, "f" * 64)
+    for path, given in (
+        (pdf, dataclasses.replace(texts, extractor=ocr.EXTRACTOR)),
+        (pdf, dataclasses.replace(texts, pages=(texts.pages[0].replace("flow", "flaw"),))),
+        (turned, text.read_page_texts(turned)),
+        (broken, unreadable),
+    ):
+        assert layout.read_raised(path, given) == (frozenset(),)
+    with pytest.raises(ValueError, match="sha256"):
+        layout.read_raised(turned, texts)
 
 
 def test_a_page_whose_text_a_glyph_breaks_into_lines_has_no_layout(tmp_path: Path) -> None:

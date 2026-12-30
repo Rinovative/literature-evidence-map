@@ -830,7 +830,7 @@ def test_a_project_without_tiers_and_clusters_is_one_chapter_without_topics_and_
     assert _listed(deck, chapter[0])[:4] == ["Ohne Cluster", "Lee (2021)", "Smith (2020)", "Kim (2019)"]
     plain = _table(deck, chapter[0])
     heads = [[cell.text for cell in shown.rows[0].cells] for shown in (tiered, plain)]
-    assert heads == [["Zitation", "Methode", "Mechanismus", "Stufe"], ["Zitation", "Methode", "Mechanismus"]]
+    assert heads == [["Zitation", "Methode", "Beschreibung", "Stufe"], ["Zitation", "Methode", "Beschreibung"]]
     widths = [sum(column.width for column in shown.columns) for shown in (tiered, plain)]
     assert abs(widths[0] - widths[1]) <= len(tiered.columns)  # Cm() truncates each column to whole EMU
 
@@ -884,7 +884,7 @@ def test_chosen_slide_columns_show_area_contribution_and_year_and_the_mechanism_
     _present(project, slide_columns=["citation", "area", "contribution", "year", "mechanism"])
     deck = _deck(project)
     assert _rows(deck, K1) == [
-        ["Zitation", "Bereich", "Beitragsart", "Jahr", "Mechanismus"],
+        ["Zitation", "Bereich", "Beitragsart", "Jahr", "Beschreibung"],
         ["1 Rauschen"],
         ["Smith (2020)", "Diffusion models", "Verfahren", "2020", ""],
         ["2 Transport"],

@@ -12,7 +12,8 @@ Responsibilities:
   - Check the locations: recorded order, a non-OA, non-https or landing-only location skipped, the next one tried after a
     rejection (a malformed URL included); a rerun skips a verified receipt (not one whose recorded size differs), never
     retries a rejected location, also one a run recorded before it was interrupted, and retries a failed one; a
-    candidate whose PDF the import filed and removed is done, named with its work and without an import command
+    candidate whose PDF the import filed and removed is done, named with its work and without an import command; an
+    article of PubMed Central is asked for in its open data store alone, the latest of its versions, and once
   - Check the downloader on a fake transport and clock: a redirect to http and a sixth redirect refused, a body over the
     cap refused while streaming, 429 then 200 with `Retry-After` (seconds or an HTTP-date, a malformed one ignored) and
     the per-host pace honoured, three 503, timeouts or resets `failed` after the backoff, a body that ends early after a
@@ -373,6 +374,37 @@ def test_locations_are_tried_in_order_skipping_unusable_ones_and_a_rerun_skips_d
     fetch.run_fetch(project, loader, ["W1"])  # the rejected location is not tried again, the fetched one is
     assert net.urls() == ["https://b.org/good.pdf"]
     assert [attempt.outcome for attempt in receipt(project, "W1").attempts] == ["rejected", "fetched", "fetched"]
+
+
+def pmc_versions(*versions: int) -> fetch.Response:
+    """Return the store's answer with the folders of an article's versions."""
+    folders = "".join(f"<CommonPrefixes><Prefix>PMC77.{version}/</Prefix></CommonPrefixes>" for version in versions)
+    return ok(f"<ListBucketResult><Prefix>PMC77.</Prefix>{folders}</ListBucketResult>".encode())
+
+
+PMC_LIST = f"{fetch.PMC_STORE}?list-type=2&delimiter=/&prefix=PMC77."
+
+
+def test_an_article_of_pubmed_central_comes_from_the_latest_version_in_its_store_and_its_page_is_not_asked(project: Path) -> None:
+    add_candidate(project, "W1", [location(None, landing="https://pmc.ncbi.nlm.nih.gov/articles/PMC77/")])
+    latest = f"{fetch.PMC_STORE}PMC77.10/PMC77.10.pdf"
+    loader, net = downloader(Clock(), {PMC_LIST: [pmc_versions(1, 10, 2)], latest: [ok()]})
+    fetch.run_fetch(project, loader, ["W1"])
+    assert net.urls() == [PMC_LIST, latest]
+    assert [(attempt.url, attempt.outcome) for attempt in receipt(project, "W1").attempts] == [(latest, "fetched")]
+
+
+def test_an_article_the_store_of_pubmed_central_lacks_is_rejected_once_and_the_next_location_is_tried(project: Path) -> None:
+    pages = [
+        location("https://pmc.ncbi.nlm.nih.gov/articles/PMC77/pdf/a.pdf"),
+        location(None, landing="https://www.ncbi.nlm.nih.gov/pmc/articles/77"),
+    ]
+    add_candidate(project, "W1", [*pages, location("https://a.org/missing.pdf")])
+    loader, net = downloader(Clock(), {PMC_LIST: [pmc_versions()], "https://a.org/missing.pdf": [status(404)]})
+    fetch.run_fetch(project, loader, ["W1"])
+    fetch.run_fetch(project, loader, ["W1"])  # neither is asked again
+    assert net.urls() == [PMC_LIST, "https://a.org/missing.pdf"]
+    assert [attempt.reason for attempt in receipt(project, "W1").attempts] == ["not in the open data of PubMed Central", "HTTP 404"]
 
 
 def test_a_fetched_and_imported_candidate_is_done_although_the_import_removed_its_file(project: Path, tmp_path: Path) -> None:

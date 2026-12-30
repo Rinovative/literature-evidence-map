@@ -15,6 +15,8 @@ Responsibilities:
     new authors; and each refusal writing nothing
   - Check corrected `authors` beside a key: they replace the names of an identified work with its label and split names,
     unchanged names change nothing, and each refusal writes nothing
+  - Check corrected `publication` data beside a key: given fields replace or clear the stored ones and are named in the
+    record and the line, also for a work without any; an identification drops them; and each refusal writes nothing
   - Check resources: a new one named by its key, its link quotes checked against the works they name (one of the same
     call, one without PDF), a stored one merged, its links appended or replaced, and each refusal writing nothing
   - Check that a page is a hint: a quote on another page verified there, a page outside the document no refusal and no
@@ -44,8 +46,8 @@ Responsibilities:
     its page, and the refusal of a reference to an unknown work, a cluster outside the project's list, an unknown key
     of an entry, a display or an implementation and a given locator status, each reason listed and every record left
     unchanged; and the refusal of two new works with one PDF, of a given file that is no PDF and of a YAML syntax error
-  - Check the exclusion of a candidate, a work and a resource with and without a reason, the reason recorded first kept,
-    and the refusal of an id that names nothing
+  - Check the exclusion of a candidate, a work and a resource with and without a reason, a recorded entry replaced by one
+    that differs and kept by its id alone, and the refusal of an id that names nothing
   - Check that a new conference paper takes the year its proceedings title holds, in its key and label too, and that a
     journal and a title with no, several or a later year change nothing
   - Check the `slide` section: its statements located like the others, figures stored as given (captions unchecked), a
@@ -260,6 +262,13 @@ def test_a_changed_matrix_code_drops_the_quotes_of_the_former_one_unless_a_new_o
     assert stored.lines == (f"stored {ALPHA}: cleared matrix.locators.a, cleared matrix.supporting.a",)
 
 
+def test_a_null_quote_removes_the_evidence_of_a_cell_whose_code_stays(full: Path) -> None:
+    stored = _store(full, {"works": [{"key": ALPHA, "matrix": {"quotes": {"a": None}}}]})
+    matrix = store.load_project(full).works[ALPHA].matrix
+    assert (matrix.cells, list(matrix.locators), matrix.supporting) == ({"a": "B", "b": "M"}, ["b"], {})
+    assert stored.lines == (f"stored {ALPHA}: cleared matrix.locators.a, cleared matrix.supporting.a",)
+
+
 def test_null_clears_optional_fields_claims_cells_and_link_lists_and_the_line_names_each(full: Path) -> None:
     entry = {
         "key": ALPHA,
@@ -393,7 +402,7 @@ def test_a_changed_relation_keeps_every_field_not_given_and_a_given_quote_gets_i
     assert changed == before[1].model_copy(update={"role": "uses", "citing": changed.citing})
     assert changed.citing.quote == NOWHERE
     assert stored.lines == (f"stored {ALPHA}",)
-    assert stored.unconfirmed[0] == f'{ALPHA} update_relations[0]: unverified: "{NOWHERE}"'
+    assert stored.unconfirmed[0] == f'{ALPHA} update_relations[0]: unverified (no match): "{NOWHERE}"'
     _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "gist": "Few words", "group": "Group"}]}]})
     worded = store.load_project(project).works[ALPHA].relations[0]
     assert worded == proven.model_copy(update={"gist": "Few words", "group": "Group"})
@@ -409,7 +418,7 @@ def test_a_changed_relation_keeps_every_field_not_given_and_a_given_quote_gets_i
     assert store.load_project(project).works[ALPHA].relations[0] == proven.model_copy(update={"detail": "x"})  # its quote stays, its words go
     further = [{"quote": FURTHER}, {"quote": NOWHERE}]
     stored = _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "supporting": further}]}]})
-    assert stored.unconfirmed == (f'{ALPHA} update_relations[0].supporting[1]: unverified: "{NOWHERE}"',)
+    assert stored.unconfirmed == (f'{ALPHA} update_relations[0].supporting[1]: unverified (no match): "{NOWHERE}"',)
     _store(project, {"works": [{"key": ALPHA, "update_relations": [{"id": "r3", "quote": QUOTE}]}]})
     held = store.load_project(project).works[ALPHA].relations[0]
     assert [item.status for item in held.supporting] == ["verified", "unverified"]  # a new quote alone keeps them
@@ -497,7 +506,7 @@ def test_authors_given_with_a_key_replace_the_names_of_an_identified_work_with_i
     stored = _store(project, entry, {NEW_CROSSREF: registered})
     work = store.load_project(project).works[BETA].metadata
     assert stored.lines == (f"stored {BETA}: corrected metadata.authors",)
-    assert (work.authors, work.citation_label) == (["Ann Kim", "Jo Van Lee"], "Kim, Lee (2022)")
+    assert (work.authors, work.citation_label) == (["Ann Kim", "Jo Van Lee"], "Kim, Van Lee (2022)")
     assert work.author_names == [schema.AuthorName(family="Kim", given="Ann"), schema.AuthorName(family="Van Lee", given="Jo")]
     assert work.identified_from == schema.SourceRef.model_validate(source)
     assert _store(project, entry).lines == (f"stored {BETA}",)  # unchanged names are no change and need no lookup
@@ -510,14 +519,42 @@ def test_authors_given_with_a_key_replace_the_names_of_an_identified_work_with_i
         ({"new": {"openalex": "W5"}, "authors": ["Jo Lee"]}, "authors corrects the names of a stored work beside its key"),
         ({"key": BETA, "authors": []}, "authors holds every author of the work"),
         ({"key": BETA, "authors": ["Jo Lee", " "]}, "authors holds every author of the work"),
+        ({"key": BETA, "publication": {"volume": "1"}, "identify": {"openalex": "W5"}}, "publication corrects the data of a stored work"),
+        ({"new": {"openalex": "W5"}, "publication": {"volume": "1"}}, "publication corrects the data of a stored work"),
+        ({"key": BETA, "publication": {"type": "article"}}, "metadata.publication.type: a type given by hand is one of journal-article"),
+        ({"key": BETA, "publication": {"providers": "crossref"}}, "publication.providers"),
     ],
-    ids=["with-identify", "with-new", "empty-list", "blank-name"],
+    ids=[
+        *("with-identify", "with-new", "empty-list", "blank-name"),
+        *("publication-with-identify", "publication-with-new", "type-of-openalex", "no-field-of-the-data"),
+    ],
 )
-def test_corrected_authors_are_refused_beside_new_or_identify_and_when_a_name_is_missing(project: Path, entry: dict[str, Any], reason: str) -> None:
+def test_corrections_are_refused_beside_new_or_identify_and_with_a_value_that_is_none(project: Path, entry: dict[str, Any], reason: str) -> None:
     before = _records(project)
     with pytest.raises(ValueError, match=reason):
         _store(project, {"works": [entry]})
     assert _records(project) == before
+
+
+def test_publication_data_given_with_a_key_are_corrected_until_an_identification_replaces_them(project: Path) -> None:
+    held = {"providers": ["openalex"], "type": "article", "container": "Archive", "pages": "1"}
+    metadata = {"title": "Graph networks", "citation_label": "Lee (2019)", "publication": held}
+    _rewrite(project, {"metadata": metadata}, BETA)
+    given = {"publisher": "Flow University", "type": "dissertation", "container": None}
+    stored = _store(project, {"works": [{"key": key, "publication": given} for key in (BETA, ALPHA)]})
+    works = store.load_project(project).works
+    fields = {"type": "dissertation", "publisher": "Flow University", "corrected": ["type", "container", "publisher"]}
+    assert works[BETA].metadata.publication == schema.Publication.model_validate({"providers": ["openalex"], "pages": "1"} | fields)
+    assert works[ALPHA].metadata.publication == schema.Publication.model_validate({"providers": []} | fields)  # a work without any
+    named = "corrected metadata.publication.publisher, corrected metadata.publication.type"
+    assert stored.lines == (f"stored {BETA}: cleared metadata.publication.container, {named}", f"stored {ALPHA}: {named}")
+    assert _store(project, {"works": [{"key": BETA, "publication": given}]}).lines == (f"stored {BETA}",)
+    identified = {"works": [{"key": BETA, "identify": {"doi": "10.1000/new"}}]}
+    assert _store(project, identified, {NEW_DOI: ANSWER, NEW_CROSSREF: REGISTERED}).lines == (
+        f"stored {BETA} (identified from openalex): cleared the corrections of metadata.publication",
+    )
+    found = store.load_project(project).works[BETA].metadata.publication
+    assert found == schema.Publication(providers=["crossref"], type="journal-article", container="J. Flow")
 
 
 def test_a_work_no_provider_knows_takes_the_given_authors_and_year_and_stays_unidentified(project: Path) -> None:
@@ -706,11 +743,12 @@ def test_a_new_work_by_doi_or_openalex_id_takes_the_provider_metadata_its_key_an
         "doi": "https://doi.org/10.1000/NEW",
         "title": "Image Synthesis with Graph Networks",
         "publication_year": 2022,
-        "authorships": [{"author": {"display_name": "Ann Kim"}}],
+        "authorships": [{"author": {"display_name": "Ann van Kim"}}],
         "type": "article",
         "primary_location": {"source": {"display_name": "J. Flow", "type": "journal", "host_organization_name": "Flow Press"}},
     }
-    registered = {"message": {"DOI": "10.1000/new", "type": "journal-article", "container-title": ["J. Flow"], "volume": "5"}}
+    source = {"DOI": "10.1000/new", "type": "journal-article", "container-title": ["J. Flow"], "volume": "5"}
+    registered = {"message": source | {"author": [{"given": "Ann", "family": "van Kim"}]}}
     entry = {"new": new, "pdf": "kim.pdf", "claims": {"result": {"text": "t", "quote": QUOTE, "page": 2}}}
     api = FakeApi({NEW_DOI: answer, NEW_ID: answer, NEW_CROSSREF: registered})
     stored = update.store_files(project, project.parent / "cache", [_file(project, {"works": [entry]})], env={}, transport=api)
@@ -721,7 +759,13 @@ def test_a_new_work_by_doi_or_openalex_id_takes_the_provider_metadata_its_key_an
     )
     assert sum(call.startswith("https://api.openalex.org") for call in api.calls) == 1  # the found answer is reused
     assert stored.warnings == ()
-    assert (work.metadata.title, work.metadata.authors, work.metadata.year, work.metadata.doi) == (answer["title"], ["Ann Kim"], 2022, "10.1000/new")
+    assert (work.metadata.title, work.metadata.authors, work.metadata.year, work.metadata.doi) == (
+        answer["title"],
+        ["Ann van Kim"],
+        2022,
+        "10.1000/new",
+    )
+    assert work.metadata.citation_label == "van Kim (2022)"  # the split family name, while the key takes the last word
     assert work.metadata.identified_from == schema.SourceRef(artifact="openalex", ref="W5")
     assert work.metadata.pdf is not None
     assert work.metadata.pdf.sha256 == hashlib.sha256(data).hexdigest()
@@ -831,7 +875,7 @@ def test_a_blocked_filing_place_refuses_the_call_before_the_first_write_and_the_
     _store(project, data)
     assert pdfs.pdf_files(project) == {
         f"{ALPHA}.pdf": paths.pdfs(project) / "01_C1" / f"{ALPHA}.pdf",
-        f"{BETA}.pdf": paths.pdfs(project) / f"{BETA}.pdf",
+        f"{BETA}.pdf": project / paths.LEFT_OUT / f"{BETA}.pdf",
     }
     assert [item.id for item in store.load_project(project).exclusions] == [BETA]
 
@@ -858,6 +902,20 @@ def test_a_claim_naming_a_number_none_of_its_quotes_holds_is_stored_with_a_warni
     assert set(store.load_project(project).works[ALPHA].claims.model_dump(exclude_none=True)) == {"result", "limit", "use"}  # all stored anyway
 
 
+def test_an_id_given_with_the_title_of_another_work_is_refused_and_a_doubt_is_a_warning(project: Path) -> None:
+    found = {"id": "https://openalex.org/W5", "doi": "https://doi.org/10.1000/new", "title": "Canonical Regions of Views", "publication_year": 2016}
+    answers = {NEW_DOI: found | {"authorships": [{"author": {"display_name": "Bo Park"}}]}}
+    wrong, retitled = ({"doi": "10.1000/new", "title": "Structure from Flows", "authors": [name]} for name in ("Ann Kim", "Bo Park"))
+    before = _records(project)
+    with pytest.raises(
+        ValueError, match=r"10\.1000/new names «Canonical Regions of Views» by Bo Park, not «Structure from Flows» by Ann Kim; give the work's own id"
+    ):
+        _store(project, {"works": [{"new": wrong}]}, answers)
+    assert _records(project) == before
+    stored = _store(project, {"works": [{"new": retitled}]}, answers)
+    assert any("not «Structure from Flows» by Bo Park; look whether that is the same work" in warning for warning in stored.warnings)
+
+
 def test_the_command_names_the_place_of_every_quote_it_could_not_confirm(full: Path, capsys: pytest.CaptureFixture[str]) -> None:
     long = "none of these words\nstands in the paper " + "x" * 60
     alpha = {
@@ -882,14 +940,14 @@ def test_the_command_names_the_place_of_every_quote_it_could_not_confirm(full: P
     printed = capsys.readouterr().out.splitlines()
     assert printed[printed.index("quote statuses: no_text 2, unverified 7, verified 4") + 1 :] == [
         f"{ALPHA} claims.limit: unverified: no quote",  # the test's file lists the slots sorted
-        f'{ALPHA} claims.result.supporting[1]: unverified: "{NOWHERE}"',
-        f'{ALPHA} matrix.quotes.a: unverified: "none of these words stands in the paper {"x" * 40}…"',
-        f'{ALPHA} slide.core: unverified: "{NOWHERE}"',
-        f'{ALPHA} add_implementations[0].how: unverified: "{NOWHERE}"',
-        f'{ALPHA} add_relations[1]: unverified: "{NOWHERE}"',
+        f'{ALPHA} claims.result.supporting[1]: unverified (no match): "{NOWHERE}"',
+        f'{ALPHA} matrix.quotes.a: unverified (no match): "none of these words stands in the paper {"x" * 40}…"',
+        f'{ALPHA} slide.core: unverified (no match): "{NOWHERE}"',
+        f'{ALPHA} add_implementations[0].how: unverified (no match): "{NOWHERE}"',
+        f'{ALPHA} add_relations[1]: unverified (no match): "{NOWHERE}"',
         f'{BETA} relations[0]: no_text: "{QUOTE}"',
         f'demo-set described_by: no_text: "{QUOTE}"',
-        f'demo-set add_work_links[0]: unverified: "{NOWHERE}"',
+        f'demo-set add_work_links[0]: unverified (no match): "{NOWHERE}"',
     ]
 
 
@@ -1039,18 +1097,19 @@ def test_the_slide_section_locates_its_statements_merges_into_the_stored_slide_a
         _store(project, {"works": [{"key": ALPHA, "slide": {"figures": [[{"page": 1, "caption": "Figure 1"}]] * 4}}]})
 
 
-def test_the_command_excludes_a_candidate_a_work_and_a_resource_and_keeps_each_recorded_reason(project: Path) -> None:
+def test_the_command_excludes_a_candidate_a_work_and_a_resource_and_only_an_entry_with_a_reason_replaces_the_recorded_one(project: Path) -> None:
     found = {"id": "W77", "title": "Unrelated", "discoveries": [{"run": "q1", "route": "query", "query": "diffusion models"}]}
     candidates.record(project, candidates.load(project, ()), schema.Candidate.model_validate(found))
     resource = schema.Resource(key="demo-set", kind="dataset", name="Demo", description="d")
     store.write_record(project / "records" / "resources" / "demo-set.yaml", resource)
     path = _file(project, {"exclude": ["W77", {"id": BETA, "reason": "off topic"}, BETA]})
     assert cli.main(["store", "--project", str(project), "--cache", str(project.parent / "cache"), str(path)]) == 0
-    stored = _store(project, {"exclude": [{"id": "W77", "reason": "a later reason"}, "demo-set"]})
+    stored = _store(project, {"exclude": [{"id": "W77", "reason": "a later reason"}, "demo-set", BETA]})
     default = "excluded by the operating agent (store)"
     recorded = store.load_project(project).exclusions
-    assert [(item.id, item.reason) for item in recorded] == [("W77", default), (BETA, "off topic"), ("demo-set", default)]
-    assert stored.excluded == ("demo-set",)
+    assert [(item.id, item.reason) for item in recorded] == [(BETA, "off topic"), ("W77", "a later reason"), ("demo-set", default)]
+    assert stored.excluded == ("W77", "demo-set")
+    assert _store(project, {"exclude": [{"id": BETA, "reason": "off topic"}]}).excluded == ()  # the recorded entry again
     before = _records(project)
     for value, reason in (("W78", "'W78' is neither a candidate nor a work or resource"), ({"id": BETA}, "reason")):
         with pytest.raises(ValueError, match=reason):
@@ -1065,6 +1124,7 @@ def test_a_work_left_out_until_its_pdf_is_back_with_it_and_nothing_else_can_wait
     for given in ({"id": BETA, **waiting}, {"id": BETA, "reason": "not wanted"}, {"id": BETA, **waiting}):  # each replaces the one before
         assert _store(project, {"exclude": [given]}).excluded == (BETA,)
         assert store.load_project(project).exclusions == (schema.Exclusion.model_validate(given),)
+    assert _store(project, {"exclude": [BETA]}).excluded == ()  # the id alone does not end the waiting
     (project.parent / "lee.pdf").write_bytes(_pdf(["Graph networks by J. Lee"]))
     filing = {"works": [{"key": BETA, "pdf": "lee.pdf"}]}
     refused = f"{BETA}' is no work without a PDF"

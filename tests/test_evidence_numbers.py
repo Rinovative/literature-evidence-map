@@ -4,8 +4,9 @@ Responsibilities:
   - Check the rounding of a quoted number to the decimals of the text (59 for 58.97, 0.996 for 0.9960, not the reverse)
   - Check that decimal comma and point and thousands separators are equal, also a no-break space or apostrophe group, that
     a decimal may lack its zero and that digits after a plain space count in both readings
-  - Check what is no number of the text: whole numbers from 0 to 10, a number inside a word or identifier, a sign and a
-    percent sign, and that the others come back in the order of the text, each once, with quotes that may be missing
+  - Check that a quote alone is also read with a blank after the mark closed and a colon or middle dot as decimal point
+  - Check what is no number of the text: whole numbers from 0 to 10, a number inside a word, identifier or hyphenated name,
+    a sign and a percent sign, and that the others come back in the order of the text, each once, with quotes that may be missing
 
 Design principles:
   - Invented sentences only; one representative case per rule of the module
@@ -36,6 +37,13 @@ from literature_evidence_map.evidence import evidence_numbers as numbers
         ("A ratio of 0.95.", ["a ratio of .95"], []),  # a decimal without its zero
         ("A ratio of .125.", ["a ratio of 125"], [".125"]),  # is no group of thousands
         ("Layers B12 and ResNet50 of v1.25 in 3D.", [], []),  # numbers inside a word or identifier are none
+        ("WideNet-50 on ROADS-360 with 18 layers, not 34.", ["WideNet-18 has"], ["34"]),  # nor in a name, whose number a quote holds
+        ("A total of 2,975 at 0.5 m and 12.3 K.", ["2, 975 images", "0. 5 m", "12:3 K"], []),  # marks as a PDF text prints them
+        # a middle dot is a decimal point, in a power of ten a product, and groups no thousands
+        ("An error of 32.3 after 2.1 s.", ["RMSE 32\N{MIDDLE DOT}3", "2\N{MIDDLE DOT}103 steps"], ["2.1"]),
+        ("A length of 1234.5 mm.", ["1, 234\N{MIDDLE DOT}5 mm"], []),  # beside a blank after the other mark
+        ("A total of 1234 steps.", ["1\N{MIDDLE DOT}234 mm"], ["1234"]),
+        ("A total of 2, 975 images.", ["2,975 images"], ["975"]),  # which the text itself does not
         ("A rate of 3.5 GHz, 450 mm and 20 V.", ["3.50GHz over 450mm of B20V"], ["20"]),  # a unit may follow at once, no word precede
         ("It has 5 of 10 parts, and 11 more.", [], ["11"]),  # whole numbers up to 10 are skipped
         ("It gained +3.5 % and lost -12 %.", ["gain 3.5", "loss of 12"], []),  # signs and percent signs do not matter

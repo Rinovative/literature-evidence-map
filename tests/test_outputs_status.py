@@ -157,6 +157,20 @@ def test_a_project_without_tiers_clusters_and_questions_prints_none_of_their_lin
     assert " per " not in capsys.readouterr().out
 
 
+def test_a_pdf_fetched_for_a_candidate_excluded_since_waits_for_no_import(tmp_path: Path) -> None:
+    folder = _write_project(tmp_path / "project")
+    _add_candidates_and_inbox(folder)
+    fetched = folder / "records" / "fetched" / "W2-0123456789ab.pdf"
+    fetched.parent.mkdir()
+    fetched.write_bytes(b"x")
+    assert status.project_status(folder).waiting["records/fetched"] == 1
+    (folder / "records" / "exclusions.yaml").write_text("- id: W2\n  reason: read and not taken\n", encoding="utf-8")
+    (folder / "inbox" / "W2-revised.pdf").write_bytes(b"y")  # a name of the user's own says nothing
+    before = status.project_status(folder).waiting["inbox"]
+    (folder / "inbox" / "W2-revised.pdf").unlink()
+    assert (status.project_status(folder).waiting["records/fetched"], before - status.project_status(folder).waiting["inbox"]) == (0, 1)
+
+
 def test_files_that_are_no_pdf_are_counted_per_import_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = _write_project(tmp_path / "project")
     inbox, fetched = folder / "inbox", folder / "records" / "fetched"
@@ -474,6 +488,13 @@ def test_a_claim_naming_a_number_none_of_its_quotes_holds_is_named_with_the_numb
         "use": {"text": "It serves 3 groups.", "locator": quote("It serves groups.")},
     }
     assert _hints(_project([_work("2020_A", claims=claims)]))["unquoted_numbers"] == (1, ("2020_A result: 12",))
+
+
+def test_the_crowded_arrows_of_an_architecture_are_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:
+    plain = _project([_work("2020_A", implementations=_assigned("A1"))], building_blocks=(_block(1),))
+    monkeypatch.setattr(status.architecture, "crowded_arrows", lambda extension: (f"{extension} 0-1: 10 < 16",))
+    assert "crowded_arrows" not in _hints(plain)  # a project without the extension
+    assert _hints(replace(plain, architecture="desktop"))["crowded_arrows"] == (1, ("desktop 0-1: 10 < 16",))
 
 
 def test_the_hints_cover_the_shown_works_only() -> None:

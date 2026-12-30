@@ -286,7 +286,7 @@ class _Filing:
         existing |= {key: work.metadata.pdf.name if work.metadata.pdf else None for key, work in self.works.items()}
         try:
             families = keys.display_families(values["authors"])
-            values["citation_label"] = keys.citation_label(families, values["year"])
+            values["citation_label"] = keys.citation_label(keys.label_families(values), values["year"])
             entry = (values["year"], keys.citation_authors(families), values["title"])
             (names,) = keys.assign_names([entry], existing, files=self._held_names(result.sha256), limit=self.limit)
         except ValueError as error:

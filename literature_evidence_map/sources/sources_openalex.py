@@ -77,6 +77,8 @@ class SourceWork:
         Crossref only; `publisher` none for an OpenAlex repository (module Design principles).
     families : tuple[str, ...]
         The family name of each of `authors`, "" for one the source does not split (an organisation); Crossref only.
+    printed : tuple[int | None, str | None]
+        The year and the date of the printed issue of a journal article; Crossref only.
 
     """
 
@@ -99,6 +101,7 @@ class SourceWork:
     article_number: str | None = None
     publisher: str | None = None
     families: tuple[str, ...] = ()
+    printed: tuple[int | None, str | None] = (None, None)
 
 
 def short_id(value: object) -> str | None:

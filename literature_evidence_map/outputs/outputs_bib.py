@@ -1,4 +1,4 @@
-"""BibTeX file of a build: one entry per shown work under its work key, with the publication data as the databases gave it.
+"""BibTeX file of a build: one entry per shown work under its work key, with the publication data as stored.
 
 Responsibilities:
   - Render the `.bib` of a project's shown works (`render`): after the format line `HEADER`, one block per work in key
@@ -11,9 +11,10 @@ Responsibilities:
     keys it does not hold
 
 Design principles:
-  - The entry type follows the stored `metadata.publication`: its `type` in the vocabulary of its first provider and,
-    for OpenAlex, its container kind (a proceedings container first); every other type gives `@misc`, and so does an
-    entry missing a required field (title, year and the type's own), which keeps every value it has
+  - The entry type follows the stored `metadata.publication`: its `type` in the vocabulary of its first provider (one
+    corrected by hand in Crossref's, `schema.CORRECTED_TYPES`) and, for OpenAlex, its container kind (a proceedings
+    container first); every other type gives `@misc`, and so does an entry missing a required field (title, year and the
+    type's own), which keeps every value it has; the publisher of a thesis is its `school`, its container is left out
   - The values are the record's as stored: its title, byline (the split author names as `Family, Given`
     where it has them, a name without given part braced, else the display names, braced when they hold the word «and»)
     and year, the publication's container, numbering and publisher, and its bare normalised DOI; nothing is checked
@@ -70,9 +71,11 @@ _CROSSREF: Mapping[str, str] = MappingProxyType(
         "book": "book",
         "monograph": "book",
         "book-chapter": "incollection",
+        "dissertation": "phdthesis",
+        "masters-thesis": "mastersthesis",  # only given by hand (`schema.CORRECTED_TYPES`)
     },
 )
-_OPENALEX: Mapping[str, str] = MappingProxyType({"book": "book", "book-chapter": "incollection"})
+_OPENALEX: Mapping[str, str] = MappingProxyType({"book": "book", "book-chapter": "incollection", "dissertation": "phdthesis"})
 _REQUIRED: Mapping[str, tuple[str, ...]] = MappingProxyType(  # beyond title and year
     {
         "article": ("author", "journal"),
@@ -80,9 +83,11 @@ _REQUIRED: Mapping[str, tuple[str, ...]] = MappingProxyType(  # beyond title and
         "proceedings": (),
         "book": ("author", "publisher"),
         "incollection": ("author", "booktitle", "publisher"),
+        "phdthesis": ("author", "school"),
+        "mastersthesis": ("author", "school"),
     },
 )
-_CONTAINER: Mapping[str, str] = MappingProxyType(  # the field of the container title by entry type
+_CONTAINER: Mapping[str, str] = MappingProxyType(  # the field of the container title by entry type; a thesis has none
     {
         "article": "journal",
         "inproceedings": "booktitle",
@@ -92,7 +97,10 @@ _CONTAINER: Mapping[str, str] = MappingProxyType(  # the field of the container 
         "misc": "howpublished",
     },
 )
-_ORDER = ("author", "title", "journal", "booktitle", "series", "howpublished", "year", "volume", "number", "pages", "eid", "publisher", "doi")
+_ORDER = (
+    *("author", "title", "journal", "booktitle", "series", "howpublished", "year", "volume", "number", "pages", "eid"),
+    *("publisher", "school", "doi"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +140,7 @@ def _intended(publication: schema.Publication | None) -> str | None:
     """Return the entry type the publication's type names, None for an unsupported or ambiguous type or no publication data."""
     if publication is None:
         return None
-    if publication.providers[0] == "crossref":
+    if "type" in publication.corrected or publication.providers[:1] == ["crossref"]:  # a type given by hand is one of Crossref's vocabulary
         return _CROSSREF.get(publication.type or "")
     if publication.container_kind == "proceedings":  # before the book types: OpenAlex may call a proceedings paper a book chapter
         return "inproceedings"
@@ -146,13 +154,13 @@ def _fields(work: schema.Work, kind: str) -> dict[str, str]:
     metadata, publication = work.metadata, work.metadata.publication
     values = {"author": _names(work), "title": _escape(metadata.title), "year": "" if metadata.year is None else str(metadata.year)}
     if publication is not None:
+        container = _CONTAINER.get(kind)
         stored = {
-            _CONTAINER[kind]: publication.container,
             "volume": publication.volume,
             "number": publication.issue,
             "eid": publication.article_number,
-            "publisher": publication.publisher,
-        }
+            "publisher" if container else "school": publication.publisher,
+        } | ({container: publication.container} if container else {})
         values |= {name: _escape(value) for name, value in stored.items() if value is not None}
         if publication.pages is not None:  # a range with the BibTeX range dash whatever dashes it was stored with, a lone page as it is
             values["pages"] = _DASHES.sub("--", _escape(publication.pages))

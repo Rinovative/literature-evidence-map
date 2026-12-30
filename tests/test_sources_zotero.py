@@ -932,4 +932,6 @@ def test_the_item_type_follows_the_publication_type() -> None:
     for (provider, name, container), kind in kinds.items():
         publication = schema.Publication.model_validate({"providers": [provider], "type": name, "container_kind": container})
         assert find._kind(publication) == kind
+    by_hand = {"providers": [], "type": "masters-thesis", "container_kind": "proceedings", "corrected": ["type", "container_kind"]}
+    assert find._kind(schema.Publication.model_validate(by_hand)) == "thesis"  # a type given by hand, without a provider
     assert find._kind(None) == "document"

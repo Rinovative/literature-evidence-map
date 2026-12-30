@@ -8,11 +8,12 @@ Responsibilities:
   - Check that the lists hold no retired entry and no cluster that has sub-themes, and columns and codes per matrix
   - Check that a page file names the values filed so far, no line without one, that the reading order protects them, and that
     the page file names the addresses of code in the text, one broken at a line end included
-  - Check that the page file of a work read again names its claims, matrix cells, implementations and relations, and no file
-    of the folder an excluded work
+  - Check that the page file of a work read again names its claims, matrix cells and scope, slide texts, implementations and
+    relations, and no file of the folder an excluded work
   - Check that a code YAML would read as no text (`NO`) stands in quotes in the reading order
   - Check that the example of the reading order is accepted by `store` in the sections whose format is unchanged, and the
     shape of the sections of the data format version 3 (`add_implementations`, `add_relations`), which leave stored items
+  - Check that `store` takes the shapes the reading order gives a check for the matrix scope, slide texts and stored relations
   - Check that the plugin's agents `reader` and `writer` have only the tools Read and Write, and the model and effort they were tested with
 
 Design principles:
@@ -20,9 +21,10 @@ Design principles:
   - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
 
 This module does NOT:
-  - Test the page file's characters (test_extraction_inputs) or the quote check
+  - Test the page file's other characters (test_extraction_inputs) or the quote check
 """
 
+import dataclasses
 import hashlib
 import re
 from pathlib import Path
@@ -40,6 +42,8 @@ from literature_evidence_map.project import project_store as store
 from literature_evidence_map.project import project_update as update
 
 ALPHA, BETA, SCAN, BARE = "2020_Kim_Alpha", "2021_Kim_Beta", "2019_Kim_Scan", "2018_Kim_Bare"
+PLUGIN = Path(__file__).resolve().parents[1] / "plugins/literature-evidence-map"
+SKILL = PLUGIN / "skills/literature-evidence-map/SKILL.md"
 TIERS = [{"key": "T1", "label": "Core", "description": "the base", "core": True}]
 MATRICES = [
     {"key": "m", "label": "Quantities", "columns": [{"key": "mass", "label": "Mass"}], "codes": [{"code": "E", "meaning": "estimated"}]},
@@ -188,7 +192,8 @@ def test_the_page_file_of_a_work_read_again_names_its_claims_cells_implementatio
         "key": ALPHA,
         "display": {"title": "ALN · Alpha network", "description": "d"},
         "claims": {"result": {"text": "t"}},
-        "matrix": {"cells": {"mass": "E"}},
+        "matrix": {"cells": {"mass": "E"}, "scope": {"text": "s"}},
+        "slide": {"core": {"text": "c"}, "figures": [[{"page": 1, "caption": "Figure 1: Alpha."}]]},
         "implementations": [
             approach | {"name": "Fast step", "assignments": [{"block": "B1", "question": "Q1"}]},
             approach | {"name": "Slow step"},
@@ -199,7 +204,7 @@ def test_the_page_file_of_a_work_read_again_names_its_claims_cells_implementatio
     folder = reading.write_texts(project, project.parent / "cache", [ALPHA]).path
     head = (folder / f"{ALPHA}.txt").read_text(encoding="utf-8").partition("\n\n=== page 1 ===\n")[0]
     assert head.splitlines()[2:] == [
-        "Filed: display.title, display.description, claims.result, matrix.mass",
+        "Filed: display.title, display.description, claims.result, matrix.mass, matrix.scope, slide.core",
         "Filed: implementation Fast step (blocks B1)",
         "Filed: implementation Slow step (no block)",
         f"Filed: relations cites {BARE}, uses {SCAN}",
@@ -223,6 +228,8 @@ def test_the_example_of_the_reading_order_has_the_shape_store_takes(project: Pat
     reading.write_texts(project, project.parent / "cache")
     block = re.search(r"```yaml\n(.*?)```", _brief(project), re.DOTALL)
     assert block is not None
+    assert yaml.safe_load(block[1]) == yaml.safe_load(yaml.safe_dump(reading.example(store.load_project(project))))
+    assert {line.split("quote:", 1)[1] for line in block[1].splitlines() if "quote:" in line} == {" >-"}  # each quote as a block
     (entry,) = yaml.safe_load(block[1])["works"]
     entry["key"] = ALPHA  # the example names no real key
     _store(project, {"works": [entry]})
@@ -235,12 +242,28 @@ def test_the_example_of_the_reading_order_has_the_shape_store_takes(project: Pat
     assert [(item.name, len(item.assignments)) for item in work.implementations] == [("Filed before", 0), ("Short name of the approach", 1)]
     assert [(item.block, item.question) for item in work.implementations[-1].assignments] == [("B1", "Q1")]
     assert [(relation.role, relation.target, len(relation.supporting)) for relation in work.relations] == [("extends", BARE, 1)]
+    checked = re.findall(r"```yaml\n(.*?)```", _brief(project), re.DOTALL)[1]  # what a check writes for the stored work
+    _store(project, yaml.safe_load(checked.replace("<key>", ALPHA)))
+    work = store.load_project(project).works[ALPHA]
+    assert work.matrix.scope is not None
+    assert work.slide is not None
+    assert work.slide.core is not None
+    assert [(relation.role, len(relation.supporting)) for relation in work.relations] == [("compares", 1)]
 
 
 def test_a_code_that_yaml_reads_as_no_text_stands_in_quotes(project: Path) -> None:
     _taxonomy(project, "method_families", [{"code": "NO", "label": "Neural operator"}, {"code": "F1", "label": "Learned"}])
     lines = reading.render_brief(store.load_project(project)).splitlines()
     assert {"- `'NO'`: Neural operator", "- `F1`: Learned"} <= set(lines)
+
+
+def test_the_example_rates_with_a_code_that_takes_a_quote(project: Path) -> None:
+    loaded = store.load_project(project)
+    matrix = loaded.settings.matrices[0]
+    codes = [matrix.codes[0].model_copy(update={"code": code}) for code in ("?", "S")]
+    settings = loaded.settings.model_copy(update={"matrices": [matrix.model_copy(update={"codes": codes})]})
+    (entry,) = reading.example(dataclasses.replace(loaded, settings=settings))["works"]
+    assert list(entry["matrix"]["cells"].values()) == ["S"]
 
 
 def test_a_project_without_lists_gets_an_example_without_their_sections(project: Path) -> None:
@@ -252,18 +275,16 @@ def test_a_project_without_lists_gets_an_example_without_their_sections(project:
     assert entry["classification"] == {"contribution": "procedure", "core": True, "method_short": "FNO"}
 
 
-def test_the_reader_agent_of_the_plugin_only_reads_and_writes_on_the_tested_model() -> None:
-    agent = Path(__file__).resolve().parents[1] / "plugins/literature-evidence-map/agents/reader.md"
-    _, front, body = agent.read_text(encoding="utf-8").split("---\n", 2)
+def test_the_reader_agent_of_the_plugin_only_reads_and_writes_on_the_recommended_model() -> None:
+    _, front, body = (PLUGIN / "agents/reader.md").read_text(encoding="utf-8").split("---\n", 2)
     matter = yaml.safe_load(front)
     assert (matter["name"], matter["tools"]) == ("reader", "Read, Write")
-    assert (matter["model"], matter["effort"]) == ("sonnet", "high")
+    assert f"| Read works (`reader`) | `{matter['model']}` | `{matter['effort']}` |" in SKILL.read_text(encoding="utf-8")
     assert matter["description"]
     assert "brief.md" in body
 
 
-def test_the_writer_agent_of_the_plugin_only_reads_and_writes_on_the_tested_model() -> None:
-    agent = Path(__file__).resolve().parents[1] / "plugins/literature-evidence-map/agents/writer.md"
-    matter = yaml.safe_load(agent.read_text(encoding="utf-8").split("---\n", 2)[1])
+def test_the_writer_agent_of_the_plugin_only_reads_and_writes_on_the_recommended_model() -> None:
+    matter = yaml.safe_load((PLUGIN / "agents/writer.md").read_text(encoding="utf-8").split("---\n", 2)[1])
     assert (matter["name"], matter["tools"]) == ("writer", "Read, Write")
-    assert (matter["model"], matter["effort"]) == ("sonnet", "medium")
+    assert f"| Translate (`writer`) | `{matter['model']}` | `{matter['effort']}` |" in SKILL.read_text(encoding="utf-8")

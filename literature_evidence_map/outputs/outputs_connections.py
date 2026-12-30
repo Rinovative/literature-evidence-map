@@ -53,12 +53,13 @@ A diagram draws how works connect: a box per work and an arrow to its foundation
 Below, a line with `#` names a foundation. Under it stand the works that build on it or compare with it: a mark, a tab, `+` (extends it),
 `-` (takes something over) or `=` (compares with it) with the work's name, a tab, and a sentence on what exactly.
 
-Words: two to five, at most 40 characters, in the language and spelling of the sentence. Say what is added or taken over, as concretely
-as the sentence does («irregular grids», «CylinderFlow dataset», «encoder and decoder», «as baseline»), for `=` on what or in what the
-two are compared («2D Darcy flow», «runtime and memory»): a noun phrase in its basic form, without a full stop and without a verb such as
-«extends», «uses» or «compares», which the diagram shows. Only from the sentence, nothing of your own knowledge and no number it does not
-hold. Name neither the work nor its foundation unless nothing else is left. A sentence with `=` that says no more than that the one is
-compared with the other, or in which table, gets a single `-` as its words.
+Words: two to five, at most 40 characters, in the language and spelling of the sentence. Say what of the foundation is added to or taken
+over, not what the work then does with it, as concretely as the sentence does («irregular grids», «CylinderFlow dataset», «encoder and
+decoder», «as baseline», «one of three methods»), for `=` on what or in what the two are compared («2D Darcy flow», «runtime and memory»):
+a noun phrase in its basic form, without a full stop and without a verb such as «extends», «uses» or «compares», which the diagram shows.
+Only from the sentence, nothing of your own knowledge and no number it does not hold. Name neither the work nor its foundation unless
+nothing else is left. A sentence with `=` that says no more than that the one is compared with the other, or in which table, gets a single
+`-` as its words.
 Groups, only where the foundation's line ends with `[groups]` and never for `=`: sort its other works into three to six groups that do
 something similar with it, at best four to ten works each and none with one work, each group named in at most 30 characters in the same
 language («Other geometries», «Benchmarks»). Where the line names groups, `[groups: …]`, use these and add one only for a work that fits

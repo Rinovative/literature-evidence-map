@@ -1,7 +1,8 @@
 """Verification of a quote against the page texts of a PDF (REFERENCE.md section 5).
 
 Responsibilities:
-  - Normalize text for comparison (Unicode NFC, ligatures, typographic quotes, dashes, soft hyphens, whitespace)
+  - Normalize text for comparison (Unicode NFC, ligatures, typographic quotes, dashes, soft hyphens, control characters,
+    whitespace)
   - Decide the locator status of a quote in three stages: exact match, exact match with line-break hyphenation undone
     (a line-break hyphen at the hyphen of a quoted compound the document writes whole read as that hyphen), fuzzy match
   - Undo the line-break hyphenation of a raw text with every other whitespace kept (`join_wraps`), the step stage 2
@@ -12,10 +13,12 @@ Responsibilities:
 
 Design principles:
   - A false verification is the worst defect: the exact stages count a match only where it neither starts nor ends
-    inside a word or number, and the fuzzy stage gives at most `needs_review`, only for a passage whose numbers and
-    negation words equal those of the quote
+    inside a word or number (module Notes: edges), and the fuzzy stage gives at most `needs_review`, only for a passage
+    whose numbers and negation words equal those of the quote
   - Notation stays distinct: no compatibility normalization (a superscript two is not the digit 2), and only line-break
     hyphens are undone, found in the raw text before whitespace is normalized, so a hyphen before a space stays
+  - A glyph the PDF maps to a control character stays an unknown sign: it reads as U+FFFD in quote and page alike, so
+    only a quote that shows it so (or as it is) matches exactly, never one that names a sign there or leaves it out
   - A quote may run over a page break: the search range of a page is its text joined with the next page, and a match
     or similar passage counts for the page where it starts; one that starts on another page than the stated one gives
     at most `needs_review` with that page
@@ -25,6 +28,13 @@ This module does NOT:
   - Read PDFs (evidence_text owns that), store locators or decide what happens to a status
 
 Notes:
+  Edges of a match (`_bounded`):
+    A letter or digit beside the match cuts a word or number, and so do a sign or the digits of one number across its
+    decimal mark. Free are only the end after the quote's own closing punctuation before a digit, a footnote or reference
+    number printed without a space (`frame.3 The`), unless a digit or a space stands before a point, comma or colon
+    there (`0.` of `0.95`, `12:` of `12:30`, the point of a bare `.95`), and an edge with a Han, Hiragana or
+    Katakana character on either side, scripts that write no space between words. A hyphenated word of a quote (below)
+    ends with a letter, so the first never makes it occur; the second only lets a document write it inside such a text.
   Line-break hyphenation (stage 2):
     In quote and page texts alike, a letter, a hyphen (hyphen-minus, U+2010 or U+2011; dashes and the minus sign never
     split a word), optional spaces or tabs, one line break (CRLF, LF or CR), optional spaces or tabs and a lowercase
@@ -81,7 +91,15 @@ _TRANSLATION = str.maketrans(
         **dict.fromkeys([0x201C, 0x201D, 0x201E, 0x201F], '"'),
         **dict.fromkeys([*range(0x2010, 0x2016), 0x2212], "-"),
         0x00AD: None,
+        # a control character that is no whitespace stands for a glyph the PDF names no character for
+        **{code: "\N{REPLACEMENT CHARACTER}" for code in (*range(0x20), *range(0x7F, 0xA0)) if not chr(code).isspace()},
     },
+)
+_CLOSING = '.,;:!?)]"'  # the punctuation after which a digit is a footnote or reference number (module notes)
+# Han with its iteration marks, Hiragana and Katakana with the prolonged sound mark, also halfwidth (module notes)
+_UNSPACED = re.compile(
+    "[\u3005\u3007\u3021-\u3029\u3038-\u303b\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff"
+    "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]",
 )
 # A line-break hyphen in raw text (module notes): a hyphen before one line break, or U+FFFE before at most one, each
 # with only spaces or tabs around; joined only between a letter and a lowercase letter, see join_wraps
@@ -122,7 +140,7 @@ class QuoteCheck:
 
 
 def normalize(text: str) -> str:
-    """Normalize text for comparison; case, superscripts, subscripts, Greek letters and other symbols are kept."""
+    """Normalize text for comparison; case, superscripts, subscripts and symbols are kept, a control character reads as U+FFFD."""
     return " ".join(unicodedata.normalize("NFC", text).translate(_TRANSLATION).split())
 
 
@@ -201,11 +219,18 @@ def _dehyphenated_ranges(pages: Sequence[str], compounds: frozenset[str] = froze
     return ranges
 
 
+def _cuts(inner: str, outer: str) -> bool:
+    """Whether a letter or digit outside the match cuts a word or number at its edge: not where either is of an unspaced script (module notes)."""
+    return outer.isalnum() and not (_UNSPACED.match(inner) or _UNSPACED.match(outer))
+
+
 def _bounded(text: str, start: int, end: int, quote: str) -> bool:
-    """Whether the occurrence text[start:end] of the quote neither starts nor ends inside a word or a number."""
+    """Whether the occurrence text[start:end] of the quote neither starts nor ends inside a word or a number (module notes)."""
     before = text[start - 1] if start > 0 else " "
     after = text[end] if end < len(text) else " "
-    if before.isalnum() or after.isalnum():
+    number_cut = quote[-1] in ".,:" and (quote[-2:-1].isnumeric() or quote[-2:-1] == " ")  # `0.` of `0.95`, ` .` of ` .95`
+    noted = after.isdigit() and quote[-1] in _CLOSING and not number_cut
+    if _cuts(quote[0], before) or (_cuts(quote[-1], after) and not noted):
         return False
     if quote[0].isdigit() and (before in "+-" or (before in ".," and start > 1 and text[start - 2].isdigit())):
         return False

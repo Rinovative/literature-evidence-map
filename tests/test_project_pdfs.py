@@ -5,7 +5,8 @@ Responsibilities:
     no `pdfs/` giving none, and two files of one name refused with both paths
   - Check the filing: the PDFs of a cluster, a sub-theme with a tier that is not core and a work without cluster moved
     where the sorting puts them, an emptied folder removed, a file of no work and a record without file left alone, a
-    second run moving nothing, a taxonomy change moving again; and an occupied target refusing before anything moves
+    second run moving nothing, a taxonomy change moving again; the PDF of an excluded work kept out of the folder that is
+    passed on, found there and brought back with its work; and an occupied target refusing before anything moves
   - Check the check before a writer's first write (`filing_problem`): a PDF still to write blocked at its own place
     or at the place it then moves to, none without such an entry
 
@@ -17,6 +18,7 @@ This module does NOT:
   - Test the folder names of the sorting (test_project_sorting) or the writers that call the filing (their own tests)
 """
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -96,6 +98,16 @@ def test_the_filing_moves_each_pdf_into_its_folder_removes_emptied_folders_and_m
     assert pdfs.file_pdfs(tmp_path, _project((CLUSTERS[1], CLUSTERS[2], CLUSTERS[0]))) == 2  # the clusters reordered
     assert set(_files(tmp_path)) == {f"02_Rauschen/{ALPHA}.pdf", f"01_Stroemung/01.01_Wirbel/V/{BETA}.pdf", f"{GAMMA}.pdf", "old/notes.pdf"}
     assert sorted(path.name for path in paths.pdfs(tmp_path).iterdir()) == ["01_Stroemung", "02_Rauschen", f"{GAMMA}.pdf", "old"]
+
+
+def test_the_pdf_of_an_excluded_work_leaves_the_folder_that_is_passed_on_and_comes_back_with_it(tmp_path: Path) -> None:
+    _write(tmp_path, f"01_Rauschen/{ALPHA}.pdf", "alpha")
+    out = dataclasses.replace(_project(), exclusions=(schema.Exclusion(id=ALPHA, reason="by the maker"),))
+    assert pdfs.file_pdfs(tmp_path, out) == 1
+    kept = tmp_path / paths.LEFT_OUT / f"{ALPHA}.pdf"
+    assert (_files(tmp_path), pdfs.pdf_files(tmp_path)) == ({}, {f"{ALPHA}.pdf": kept})
+    assert (pdfs.file_pdfs(tmp_path, out), pdfs.file_pdfs(tmp_path, _project())) == (0, 1)
+    assert (_files(tmp_path), kept.parent.exists()) == ({f"01_Rauschen/{ALPHA}.pdf": "alpha"}, False)
 
 
 def test_an_occupied_target_refuses_the_filing_before_anything_moves(tmp_path: Path) -> None:

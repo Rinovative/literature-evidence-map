@@ -4,10 +4,12 @@ Responsibilities:
   - Return the numbers of a text that no quote holds (`missing_numbers`), in the order of the text, each once
   - Read a number as a quote prints it: decimal comma and point and thousands separators are equal (a group of three
     digits after a no-break or thin space or an apostrophe too), a decimal may lack its zero (`.95`), a sign and a percent
-    sign are no part of it, a number inside a word or identifier (`B12`, `ResNet50`) and, unless `small` asks for it, a
-    whole number from 0 to 10 are no number of the text; a plain space may group thousands, so such digits count in both readings
-  - Count a number as held when a quote holds it, also right before its unit (`450mm`), or a quoted number rounds to it
-    at the decimals the text states (59 for 58.97, 0.996 for 0.9960)
+    sign are no part of it, a number inside a word, an identifier or a name (`B12`, `ResNet50`, `ResNet-50`) and, unless
+    `small` asks for it, a whole number from 0 to 10 are no number of the text; a plain space may group thousands, so such
+    digits count in both readings
+  - Count a number as held when a quote holds it, also right before its unit (`450mm`), in a hyphenated name, or where the
+    PDF text prints a blank after the mark, a colon or a middle dot for it (`2, 975`, `12:3`, `32·3`, but no product with
+    a power of ten, `3·10`), or a quoted number rounds to it at the decimals the text states (59 for 58.97, 0.996 for 0.9960)
 
 Design principles:
   - A hint for the operating agent, never a refusal: the result decides nothing about a statement; words an agent draws from
@@ -33,6 +35,10 @@ _PLAIN_GROUPS = re.compile(r"(?<![\w.,])[0-9]{1,3}(?: [0-9]{3})+(?![0-9])")
 # digits with thousands groups and a decimal part, never next to a letter, digit or underscore (a word, an identifier, a longer figure)
 _NUMBER = re.compile(r"(?<!\w)(?<!\w[.,])([0-9]{1,20}(?:[.,][0-9]{3}){0,10}(?:[.,][0-9]{1,20})?|[.,][0-9]{1,20})(?!\w)(?![.,][0-9])")
 _BEFORE_UNIT = re.compile(r"(?<![\w.,])[0-9][0-9.,]*(?=[^\W\d_])")  # a number a quote prints without a space before its unit
+_IN_NAME = re.compile(r"(?<=[^\W\d_])[-\N{HYPHEN}\N{NON-BREAKING HYPHEN}][0-9]+(?!\w)(?![.,][0-9])")  # the digits a hyphen joins to a name
+_BLANK_AFTER_MARK = re.compile(r"(?<=[0-9][.,])\s(?=[0-9])")  # in a number a PDF text prints with a gap
+# in a number whose decimal point the PDF text prints as a colon or the paper as a middle dot, which before a 10 multiplies
+_OTHER_MARK = re.compile(r"(?<=[0-9])(?::|[\N{MIDDLE DOT}\N{DOT OPERATOR}\N{BULLET OPERATOR}](?!10))(?=[0-9])")
 _CONTEXT = Context(prec=80, rounding=ROUND_HALF_UP)  # wide enough for every token the pattern admits
 
 
@@ -79,8 +85,11 @@ def missing_numbers(text: str, quotes: Iterable[str | None], *, small: bool = Fa
 
     """
     spaced = [_BEFORE_UNIT.sub(r"\g<0> ", quote) for quote in quotes if quote]
-    tokens = [token for quote in spaced for reading in {quote, _joined(quote)} for token in _tokens(reading)]
+    tokens = [token for quote in spaced for reading in {quote, _joined(quote), _BLANK_AFTER_MARK.sub("", quote)} for token in _tokens(reading)]
     quoted = [value for token in tokens for value, _ in _readings(token)]
+    # another mark is a decimal point only and groups no thousands
+    quoted += [_readings(token)[0][0] for quote in spaced for token in _tokens(_OTHER_MARK.sub(".", _BLANK_AFTER_MARK.sub("", quote)))]
+    text = _IN_NAME.sub("", text)  # of the statement alone: a quote's `ResNet-18` holds the 18 of «18 layers»
 
     def missing(reading: str) -> list[str]:
         named = (token for token in dict.fromkeys(_tokens(reading)) if small or not (token.isdigit() and int(token) <= _SMALL))

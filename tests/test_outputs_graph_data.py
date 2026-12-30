@@ -173,7 +173,7 @@ def _repeated(rows: list[schema.HierarchyChild], steps: list[schema.Assignment])
 
 def test_repeated_rows_keep_their_own_ids_on_the_shared_edge_in_any_order() -> None:
     rows = [schema.HierarchyChild(child="K2", detail=f"via {name}", evidence=[name]) for name in ("B1", "B2")]
-    steps = [schema.Assignment(block="K1", question=question) for question in ("Q1", "A2")]  # numbered by task text, not by id
+    steps = [schema.Assignment(block="K1", question=question) for question in ("Q1", "A2")]
     graph = graph_data.project_graph(_repeated(rows, steps))
     assert graph_data.to_json(graph_data.project_graph(_repeated(rows[::-1], steps[::-1]))) == graph_data.to_json(graph)
     edges = {(edge.source, edge.target): edge.relations for edge in graph.edges}
@@ -182,7 +182,7 @@ def test_repeated_rows_keep_their_own_ids_on_the_shared_edge_in_any_order() -> N
     assert edges[ALPHA, "block:K1"] == (f"{assigned}#1", f"{assigned}#2", f"{ALPHA}/implementations[B2].assignments[K1]")
     details = {relation.id: (relation.text, relation.evidence) for relation in graph.relations}
     assert details["block:K1/hierarchy[K2]#2"] == ("via B2", (f"{ALPHA}/implementations[B2]",))
-    assert details[f"{assigned}#2"] == ("u", (f"{ALPHA}/implementations[B1]",))  # the task text of the question it names
+    assert details[f"{assigned}#2"] == ("question:Q1", (f"{ALPHA}/implementations[B1]",))  # the question it names
 
 
 def test_the_family_of_a_works_method_joins_its_own_method_tags_once() -> None:
@@ -369,6 +369,26 @@ def test_a_node_takes_the_sub_theme_with_the_largest_support_and_lists_the_place
     assert placed["block:Kd"] == ("c2", None, None)  # the works of the other cluster do not count
     assert placed["group:G1"] == ("c1", "c1b", "Sub B")  # through its members: 2 for c1b against 1 for c1a
     assert placed["block:Kf"] == ("c1", "c1a", "Sub A")
+
+
+def test_a_question_stands_with_the_works_that_answer_it_and_its_group_with_all_works_of_its_blocks() -> None:
+    project = _project()
+    questions = [schema.GuidingQuestion(id=key, name=key, task="the same", description="d") for key in ("Q1", "Q2", "Q3")]
+    groups = (schema.MethodGroup(id="G1", name="G", description="d", guides=["Q1", "Q2", "Q3"], members=["K1"]),)
+    how = {"text": "h", "locator": _locator("a.pdf")}
+
+    def work(key: str, cluster: str, question: str) -> schema.Work:
+        steps = [{"block": "K1", "question": question}]
+        return _work(
+            key, 2020, cluster, implementations=[{"legacy_id": key, "name": "n", "question": "q", "task": "t", "how": how, "assignments": steps}]
+        )
+
+    works = [work("2020_A_Work", "c1", "Q1"), *(work(f"2020_{name}_Work", "c2", "Q2") for name in "BC")]
+    taxonomy = dataclasses.replace(project.taxonomy, guiding_questions=tuple(questions), method_groups=groups)
+    graph = graph_data.project_graph(store.Project(project.settings, taxonomy, {item.key: item for item in works}, {}))
+    placed = {node.id: (node.cluster, node.elsewhere) for node in graph.nodes if node.hierarchy}
+    assert (placed["question:Q1"], placed["question:Q2"]) == (("c1", ()), ("c2", ()))
+    assert placed["group:G1"] == placed["question:Q3"] == ("c2", (graph_data.Membership("c1", None, "C1", 1),))  # nothing answers Q3 yet
 
 
 def test_an_excluded_work_leaves_the_projection_with_every_relation_that_touches_it() -> None:

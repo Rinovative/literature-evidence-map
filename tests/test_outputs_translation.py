@@ -214,6 +214,11 @@ def test_a_filed_text_that_translates_a_term_otherwise_is_a_hint(project: Path) 
     left = translation.translate(project)
     assert left.hints == [("Aspekte", "Aspect", "Alle Aspekten zugleich.")]  # inflected in both languages
     assert left.open == 0
+    later = "Keine Aspekte offen."
+    _edit_work(project, ALPHA, lambda work: work["claims"].update(takeaway={"text": later, "locator": VERIFIED}))
+    translation.translate(project)
+    answer(project, lambda _: "Nothing is open.")
+    assert [text for *_, text in translation.translate(project).hints] == [later, "Alle Aspekten zugleich."]  # the one filed now first
 
 
 def test_the_second_set_puts_stored_strings_and_drawings_together_again(project: Path) -> None:

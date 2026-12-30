@@ -4,7 +4,7 @@ Evidence of a literature project: the page texts of its PDFs and the verificatio
 Provides:
 - text: page texts of a PDF, cached by the sha256 of the PDF bytes, and their recovery by OCR without a text layer
 - figures: crops of a PDF's figures found from a caption chosen by physical page and quote, rendered deterministically
-- layout: lines, fonts and word boxes of the text-layer pages of a PDF, mapped onto its exact page texts
+- layout: lines, fonts, word boxes and raised characters of the text-layer pages of a PDF, mapped onto its exact page texts
 - numbers: the numbers of a statement that none of its quotes holds
 - ocr: page texts recognised by OCR (RapidOCR) on the rendered pages of a PDF without a text layer
 - quotes: normalization and verification of a quote with its locator status (REFERENCE.md section 5)

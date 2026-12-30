@@ -3,6 +3,10 @@
 Responsibilities:
   - Read the given sources, or without any those of the setting `literature`, each by its kind (module Notes: sources)
   - Join the works over all sources and leave out those the project holds or excluded (module Notes: joining)
+  - Compare each DOI and arXiv id a source gives with the work it names, before anything is joined by it: an id whose
+    work has neither the entry's title nor its first author is left out, one that lacks one of them or whose title is
+    only similar is kept, and a note of the source names both; the first request that fails ends the comparison with a
+    note, and every id not compared is kept
   - Look a work without any id up by its title in OpenAlex; the answer counts only when its title has the same letters
     and digits, its year, where both are known, differs by at most one and the surname of the work's first author, where
     an author is given, is a whole word of one of its authors' names, accents and case folded
@@ -21,8 +25,8 @@ Design principles:
     became of its work (`held`, `excluded`, `resolved` with an id, `open`)
 
 This module does NOT:
-  - Read a text, Word or PDF bibliography (the agent writes it as the simple list), search beyond the works named, check
-    the ids a source gives (`store` resolves them) or write a record
+  - Read a text, Word or PDF bibliography (the agent writes it as the simple list), search beyond the works named
+    or write a record
 
 Notes:
   Sources:
@@ -68,7 +72,6 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from literature_evidence_map import common
 from literature_evidence_map.project import project_candidates as candidates
-from literature_evidence_map.project import project_keys as keys
 from literature_evidence_map.project import project_pdfs
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -217,12 +220,6 @@ def _display(name: str) -> str:
     """Return an author as a display name: `Family, Given` and `Family, Jr, Given` as `Given Family`."""
     family, *given = (_plain(part) for part in _parts(name, ",")[0])
     return typography.clean_name(f"{given[-1]} {family}" if given else family)
-
-
-def _title_key(title: str) -> str:
-    """Return the letters of any script and the digits of a title, or of a word of a name, without case and accents, which equal ones share."""
-    plain = unicodedata.normalize("NFKD", typography.clean_title(title)).casefold()
-    return "".join(char for char in plain if char.isalnum())  # with the digits, so two numbered parts stay two works
 
 
 def _entry(source: int, title: str, authors: Iterable[str], year: object, **given: Any) -> Entry:  # noqa: ANN401 - the fields of `Entry` and the texts named below
@@ -462,7 +459,7 @@ def _joined(entries: Sequence[Entry]) -> list[Entry]:
         return {kind for same in works[entry] for kind, _ in same.ids} | {"key" for same in works[entry] if same.key}
 
     def same_author(one: Entry, other: Entry) -> bool:  # also when a work names none: an «Introduction» has many authors
-        first, second = ({_surname(same) for same in works[entry]} - {""} for entry in (one, other))
+        first, second = ({identify.surname(same.authors) for same in works[entry]} - {""} for entry in (one, other))
         return not first or not second or bool(first & second)
 
     named: dict[tuple[str, str], Entry] = {}
@@ -471,7 +468,7 @@ def _joined(entries: Sequence[Entry]) -> list[Entry]:
             join(named.setdefault(ident, entry), entry)
     titled: dict[str, list[Entry]] = {}
     for entry in entries:  # works still apart share no id, so two that both hold an id of a kind hold different ones
-        others = titled.setdefault(key, []) if (key := _title_key(entry.title)) else []
+        others = titled.setdefault(key, []) if (key := identify.title_letters(entry.title)) else []
         if (same := next((other for other in others if not kinds(other) & kinds(entry) and same_author(other, entry)), None)) is not None:
             join(same, entry)
         else:
@@ -491,25 +488,43 @@ def absent(works: Iterable[schema.Work], items: Iterable[zotero.Item]) -> set[st
 
 def matches(works: Mapping[str, schema.Work], items: Iterable[zotero.Item]) -> list[tuple[zotero.Item, set[str]]]:
     """Return each Zotero item with the keys of the works it names: those that share an id with it, else each it matches alone (`absent`)."""
-    own = {entry.key: (set(entry.ids), _title_key(entry.title)) for entry in _works(works.values(), _OWN, {})}
+    own = {entry.key: (set(entry.ids), identify.title_letters(entry.title)) for entry in _works(works.values(), _OWN, {})}
     found: list[tuple[zotero.Item, set[str]]] = []
     for item in items:
         entry = _zotero_entry(item, 0)
-        ids, title = set(entry.ids), _title_key(entry.title)
+        ids, title = set(entry.ids), identify.title_letters(entry.title)
         shared = {key: ids & others for key, (others, name) in own.items() if ids & others or title == name}  # any other pair is never joined
         names = {key for key in shared if not absent([works[key]], [item])}
         found.append((item, {key for key in names if shared[key]} or names))  # so a preprint and its journal version of one title stay apart
     return found
 
 
-def _surname(entry: Entry) -> str:
-    """Return the letters of the first author's surname, empty without an author."""
-    return _title_key("".join(keys.display_families(entry.authors[:1])))
+def _check_ids(client: http.JsonClient, named: Iterable[Entry], read: Sequence[Source]) -> None:
+    """Compare each DOI and arXiv id of the entries with the work it names, and note each doubt with the entry's source (module Responsibilities)."""
+    for entry in named:
+        notes = read[entry.sources[0]].notes
+        for kind, value in [ident for ident in entry.ids if ident[0] != "openalex" and entry.title]:
+            try:
+                found = identify.work_by_doi(client, value if kind == "doi" else schema.ARXIV_DOI.format(value))
+            except http.SourceError as error:
+                notes.append(f"the ids from «{entry.title}» on are not compared with the works they name, so run `collect` again later: {error}")
+                return
+            if found is None:
+                continue
+            if (fit := identify.compared(found, entry.title, entry.authors)) == "same":
+                continue
+            by = f" by {found.authors[0]}" if found.authors else ""
+            doubt = f"the {kind} {value} of «{entry.title}» names «{typography.clean_title(found.title or '')}»{by}"
+            if fit == "doubt":
+                notes.append(f"{doubt}; look whether that is the same work")
+            else:
+                entry.ids.remove((kind, value))
+                notes.append(f"{doubt}, another work, and is left out")
 
 
 def _look_up(client: http.JsonClient, entry: Entry) -> None:
     """Set the ids of the OpenAlex work with the entry's title, or the reason why none counts (module Responsibilities)."""
-    key = _title_key(entry.title)
+    key = identify.title_letters(entry.title)
     if not key:
         entry.reason = "it has no title to look up"
         return
@@ -521,9 +536,8 @@ def _look_up(client: http.JsonClient, entry: Entry) -> None:
         msg = f"{http.request_url(openalex.HOST, '/works', params)}: OpenAlex answered without a results list"
         raise http.SourceError(msg)
     hits = [hit for data in results if isinstance(data, dict) and (hit := search.openalex_candidate(data, _LOOKUP)) is not None]
-    titled = [hit for hit in hits if _title_key(hit.title) == key]
-    surname = _surname(entry)
-    own = [hit for hit in titled if not entry.authors or surname in {_title_key(word) for name in hit.authors for word in name.split()}]
+    titled = [hit for hit in hits if identify.title_letters(hit.title) == key]
+    own = [hit for hit in titled if not entry.authors or identify.written_by(entry.authors, hit.authors)]
     near = [(abs(hit.year - entry.year) if hit.year and entry.year else 0, place, hit) for place, hit in enumerate(own)]
     distance, _, found = min(near, default=(0, 0, None), key=lambda item: item[:2])
     if found is not None and distance <= 1:
@@ -580,7 +594,7 @@ def _digest(pdf: Path) -> str:
 
 def _is_supplement(name: str, title: str) -> bool:
     """Return whether a PDF is named as a supplement by a word that is not the work's title, whose start file names keep."""
-    own = _SUPPLEMENT.search(title) and _title_key(title)[:_NAMED] in _title_key(name)
+    own = _SUPPLEMENT.search(title) and identify.title_letters(title)[:_NAMED] in identify.title_letters(name)
     return bool(_SUPPLEMENT.search(name)) and not own
 
 
@@ -673,6 +687,7 @@ def collect(  # noqa: PLR0913 - the project, the sources, the cache, the keys' e
         read, loose = _expanded(given)
         library = zotero.open_library(env, transport=zotero_transport) if any(map(_collection, given)) else None
         named = [entry for number, source in enumerate(read) for entry in _read(source.path, number, source.notes, library)]
+        _check_ids(client, named, read)
         excluded = [ledger.candidates[name] for name in _excluded(project) if name in ledger.candidates]
         own = project_pdfs.pdf_files(folder)
         known = _works(project.works.values(), _OWN, own)

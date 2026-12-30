@@ -2,7 +2,31 @@
 
 This file lists every possibility and option; the README has the basics, the agent explains the rest in the chat. Say things in your own words.
 
-Sections: [Ways to start](#ways-to-start) · [Settings](#settings-of-a-project) · [Finding literature](#finding-literature) · [PDFs that are not free](#pdfs-that-are-not-free) · [Reading and checking](#reading-and-checking) · [Ordering](#ordering-the-literature) · [Knowledge graph](#the-knowledge-graph) · [Workbook](#the-workbook) · [Deck](#the-deck) · [Bib file](#the-bib-file-and-your-paper) · [Second language](#a-second-language) · [Up to date](#keeping-a-project-up-to-date) · [Several projects](#several-projects) · [Sharing](#sharing) · [Keys, updates, plan](#keys-updates-removal-and-your-claude-plan) · [Limits](#limits)
+## Contents
+
+**Set up**
+- [Ways to start](#ways-to-start): the first session, your starting point and what you can bring
+- [Settings of a project](#settings-of-a-project): title, language, size, who sorts, which outputs
+
+**Collect, read and order**
+- [Finding literature](#finding-literature): keywords, citations, gaps, datasets, single papers
+- [PDFs that are not free](#pdfs-that-are-not-free): through Zotero, by hand, or left out
+- [Reading and checking](#reading-and-checking): how much is read, second readings, corrections
+- [Ordering the literature](#ordering-the-literature): questions, topics, building blocks, ratings, relations
+
+**Use the results**
+- [The knowledge graph](#the-knowledge-graph): search, views, filters, check status
+- [The workbook](#the-workbook): comparison, ratings, methods, implementations
+- [The deck](#the-deck): tables, diagrams, figures, your own design
+- [The bib file and your paper](#the-bib-file-and-your-paper): current data, only the cited entries
+- [A second language](#a-second-language): English and German side by side
+
+**Keep and share**
+- [Keeping a project up to date](#keeping-a-project-up-to-date): its state, new literature, fresh outputs
+- [Several projects](#several-projects): many at once, without interruptions
+- [Sharing](#sharing): with a group or with others
+- [Keys, updates, removal and your Claude plan](#keys-updates-removal-and-your-claude-plan)
+- [Limits](#limits): what the tool does not do
 
 ## Ways to start
 
@@ -72,7 +96,7 @@ After one confirmation the agent works on its own; only a sorting you want to co
 | Datasets and software | "List the benchmarks too" | On the map, linked to papers. |
 | Someone's publications | "List the work of <name>" | A person's or institute's list. |
 | One paper | "Add <DOI, arXiv number or title>" | A DOI is a paper's permanent identifier; arXiv a free preprint server. |
-| Remove or restore | "Leave out <paper>" | It leaves all outputs and can come back. |
+| Remove or restore | "Leave out <paper>" | It leaves all outputs, its PDF the shared folder; both can come back. |
 
 A preprint (not yet peer-reviewed) and its published version count as one paper.
 
@@ -103,7 +127,7 @@ The code checks that each quote stands word for word in the PDF, not that the st
 | You want | Say for example | What you get or can choose |
 | --- | --- | --- |
 | Read more | "Read <paper> in full" | Statements with quotes. |
-| A stronger reader | "Read the core papers with Opus" | Sonnet reads by default. In a test Opus was slightly more complete, at nearly twice the cost. |
+| A stronger reader | "Read the core papers with Opus" | Sonnet reads by default. In a test (December 2026) Opus was slightly more complete, at nearly twice the cost. |
 | A second reading | "Read it again for <aspect>" | Additions only. |
 | Other points per paper | "Also note the hardware" | Result and limit (default); also use, setup, hardware, release, role, takeaway, use in your slides. |
 | A wider check | "Check the core papers" | A sample is always checked first. Then the most important papers, step by step; each step costs somewhat more than reading them did. Recommended after two or more errors. |
@@ -127,8 +151,8 @@ The agent proposes a frame from titles and abstracts. You can rename, add, split
 | Labels on implementations | "Tag how mature each is" | An extra workbook column; an implementation is how one paper realises a block. |
 | Relations | "What builds on this?" | Citations are found automatically; "extends", "uses", "compares with" are judged, with a quote. |
 | Short answers | "Answer the questions" | Per question and project, with supporting papers. |
-| Architecture view | "Show my system" | An extra tab for a system you build, stage by stage; only on request. |
-| Short names | "Call it <model name>" | A term and what the work is: the authors' own abbreviation and its words ("FNO · Fourier Neural Operator"), else the method and a short form of the title ("FEM · Crack growth in welded joints"); never translated. Used on map and slides; the full title stays. |
+| Architecture view | "Show my system" | An extra tab for a system you build, stage by stage, as in the [demo](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html); only on request. |
+| Short names | "Call it <model name>" | A term and what the work is: the authors' own abbreviation and its words ("FNO · Fourier Neural Operator"), else its one method and a short form of the title ("FEM · Crack growth in welded joints"), else the kind of paper ("Comparison · NeRF and photogrammetry on a church portal"); never translated. Used on map and slides; the full title stays. |
 
 ## The knowledge graph
 
@@ -140,7 +164,7 @@ One file that opens offline in a browser. German projects show German labels; me
 | Details | Click an item or line | Statements, quotes, pages, neighbours, PDF. Escape closes. |
 | Overview | Select nothing | Below the map: "In short"; "Guiding questions, methods and blocks", which unfolds from a question to its papers; "Most used works", where each paper unfolds to the ones that build on, compare with or cite it, with their quotes. |
 | Views | "Topic clusters" (start), "Radial hierarchy", "Architecture" | Different layouts. |
-| One question | Question chooser | Picks it in the network. |
+| One question | Question chooser | Lights up the papers that answer it; a click on a method group or a block does the same for its papers. |
 | One topic | Topic strip; click a name | Isolate it, or highlight all its papers. |
 | Filter | "Methods", "Availability", "Keywords", own menus | Availability: public code, weights, no PDF. "one suffices" or "all required" (rating menus start with all); "Reset". |
 | Hide types | Legend | Click; Shift-click shows only one; "All", "None". |
@@ -241,6 +265,7 @@ Keep the agent's records to yourself: they hold your conversations. From a remot
 | You want | Say for example | What you get or can choose |
 | --- | --- | --- |
 | Add or replace a key | "New Zotero key" | Never via the chat: paste it into a terminal or a file the agent opens for you. |
+| Another model for a step | "Use Haiku for reading" | The agent follows a [recommendation](SKILL.md#models-for-agents) for each step; what you name goes first. |
 | Update | "Update the literature tool" | Takes effect in a new session. |
 | Remove | "Remove the tool" | Asks once; deleting your projects too needs a second yes. |
 
@@ -252,6 +277,6 @@ Reading in full uses most of your plan. About ten papers fit in one session; a h
 - Projects and outputs in English or German only.
 - No logins or interface keys at publishers.
 - A search can miss work. OpenAlex sees the search phrases and looked-up titles.
-- A paper found by the agent enters only if a public catalogue (OpenAlex or Crossref) knows it; your own papers are always filed.
+- A paper found by the agent enters only if a public catalogue (OpenAlex or Crossref) knows it or its PDF is there; your own papers are always filed.
 - A filed PDF is not replaced.
 - A verified quote does not prove the statement. Outputs are a first overview, not a basis for citing: read the source.

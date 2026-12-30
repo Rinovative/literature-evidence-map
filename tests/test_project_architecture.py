@@ -9,6 +9,7 @@ Responsibilities:
     works but no template and a template its variant does not link are each reported with their field and yield no
     extension, and that a figure path naming an existing file outside `records/architecture/` (absolute or through `..`)
     is refused with its field
+  - Check that `crowded_arrows` names each kind of crowded arrow of a drawing and none of a route its view hides
 
 Design principles:
   - The document is built as data and written as JSON, so a test changes one field of it without a fixture file
@@ -17,6 +18,7 @@ This module does NOT:
   - Test the store's diagnostic, the payload or the page (test_outputs_build, test_outputs_graph_page)
 """
 
+import dataclasses
 import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -241,3 +243,47 @@ def test_a_figure_outside_the_architecture_folder_is_reported_like_a_missing_one
     errors: list[str] = []
     assert architecture.load(folder, {"w1", "w2"}, errors) is None
     assert errors == [f"records/architecture.json: {where}: {named!r} lies outside records/architecture/"]
+
+
+@pytest.mark.parametrize(
+    ("back", "when", "lanes", "found"),
+    [
+        ([[360, 80], [310, 80]], None, LANES, []),  # the way back in a line of its own
+        ([[360, 80], [320, 80], [320, 90], [310, 90]], None, LANES, ["1-0: 10 < 16"]),  # a bend right before the tip
+        ([[360, 62], [310, 62]], None, LANES, ["0-1 + 1-0: 8 < 12"]),  # two arrows at one place of a section
+        ([[360, 80], [340, 80], [340, 50], [330, 50], [330, 100], [310, 100]], None, LANES, ["0-1 + 1-0: 4 < 6"]),  # side by side for a stretch
+        ([[360, 62], [310, 62]], {"lacks": ["M1"]}, LANES, []),  # no view shows it
+        ([[360, 80], [320, 80], [320, 90], [310, 90]], {"no_choices": ["M2-1"]}, LANES, ["1-0: 10 < 16"]),  # the stage without the variant's module
+        ([[360, 80], [330, 80], [310, 80]], None, LANES.replace("M70 16H140", "H70 V16"), []),  # straight on; a path without a start
+        ([[360, 80]], None, LANES, []),  # a point
+        ([[360, 80], [310, 80]], None, LANES.replace("M70 16H140", "M70 16H130V24H140"), ["lanes M1 M3: 10 < 16"]),
+    ],
+)
+def test_crowded_arrows_names_the_arrows_a_view_shows_too_close(
+    tmp_path: Path, back: list[list[int]], when: dict[str, Any] | None, lanes: str, found: list[str]
+) -> None:
+    def add(data: dict[str, Any]) -> None:
+        data["stages"][1]["ids"] = ["M1", "M3"]
+        data["routes"].append({"from": 1, "to": 0, "source": "M3", "target": "M1", "title": "Zurück", "when": when})
+        for master in data["masters"].values():
+            master["paths"]["1-0"] = back
+
+    write(tmp_path, ["w1", "w2"], add)
+    errors: list[str] = []
+    extension = architecture.load(tmp_path, {"w1", "w2"}, errors)
+    assert errors == []
+    assert extension is not None
+    expected = [name if name.startswith("lanes") else f"{drawing} {name}" for name in found for drawing in ("desktop", "portrait")]
+    assert architecture.crowded_arrows(dataclasses.replace(extension, lanes=lanes)) == tuple(dict.fromkeys(expected))
+
+
+def test_a_line_two_routes_share_needs_room_for_both_beside_it(tmp_path: Path) -> None:
+    def add(data: dict[str, Any]) -> None:
+        data["routes"].append({"from": 0, "to": 1, "source": "M1", "target": "M3", "title": "Kern zu Zusatz"})
+        for master in data["masters"].values():
+            master["paths"]["0-1"] = [[310, 54], [330, 54]]  # enough for one arrow
+
+    write(tmp_path, ["w1", "w2"], add)
+    extension = architecture.load(tmp_path, {"w1", "w2"}, [])
+    assert extension is not None
+    assert architecture.crowded_arrows(extension) == ("desktop 0-1: 20 < 22", "portrait 0-1: 20 < 22")

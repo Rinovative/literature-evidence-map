@@ -248,7 +248,8 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
     with common.locks.hold_project(folder, HELD):
         loaded = store.load_project(folder)
         pdfs.file_pdfs(folder, loaded)
-        pdf_paths = {name: path.relative_to(common.paths.pdfs(folder)).as_posix() for name, path in pdfs.pdf_files(folder).items()}
+        root = common.paths.pdfs(folder)
+        pdf_paths = {name: path.relative_to(root).as_posix() for name, path in pdfs.pdf_files(folder).items() if path.is_relative_to(root)}
         settings = loaded.settings
         listed = [kind for kind in _ORDER if kind in settings.outputs or kind == "bib"]
         paths = {kind: own_target(folder, common.paths.outputs(folder), f"{folder.name}.{kind}") for kind in listed}

@@ -68,6 +68,10 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     # Template
     (">Wissensgraph", ">Knowledge graph"),
     (" · Wissensgraph", " · Knowledge graph"),
+    (
+        "Auswahl, gelesen von einem KI-Agenten · Zitate im PDF geprüft, ihre Deutung nicht",
+        "A selection, read by an AI agent · quotes checked in the PDF, their interpretation not",
+    ),
     ("Hellmodus aktivieren", "Switch to light mode"),
     ("Dunkelmodus aktivieren", "Switch to dark mode"),
     (
@@ -141,89 +145,39 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ),
     ("Netz bedienen", "Using the network"),
     (
-        "Bei Arbeiten stehen Kurztitel, Autorinnen und Autoren, Jahr und bis zu drei Schlagwörter am Knoten.",
-        "A paper shows its short title, authors, year and up to three keywords at its node.",
-    ),
-    ("Ein Plus mit Zahl verweist auf weitere Schlagwörter im Eintrag.", "A plus with a number points to further keywords of the entry."),
-    ("Der Filter «Schlagwörter» gruppiert die Begriffe nach Sachgebiet.", "The filter «Keywords» groups the terms by subject."),
-    ("Jede Arbeit steht im Themencluster ihres Eintrags.", "Every paper stands in the topic cluster of its entry."),
-    (
-        "Leitfragen, Methodengruppen, Bausteine und Ressourcen stehen in dem Thema, dem ihre verknüpften Arbeiten nach Verbindungsgewicht",
-        "Guiding questions, method groups, blocks and resources stand in the topic to which their linked papers, by connection weight,",
-    ),
-    ("am stärksten angehören; bei Gleichstand entscheidet die Reihenfolge der Themen.", "belong most; on a tie, the order of the topics decides."),
-    (
-        "Ein Baustein ohne eigene Arbeit steht bei seiner übergeordneten Gruppe. "
-        "Was keine Arbeit erreicht, etwa eine Ressource ohne Verbindung, fehlt auf der Karte. "
-        "Arbeiten, deren Eintrag noch kein Thema nennt, stehen im Bereich «Nicht zugeordnet».",
-        "A block without a work of its own stands with the group above it. "
-        "What no paper reaches, such as a resource without a connection, is not on the map. "
-        "Papers whose entry names no theme yet stand in the area «Unassigned».",
-    ),
-    ("Jeder Knoten steht an genau einem Ort.", "Every node stands in exactly one place."),
-    ("Gehört der ausgewählte Knoten auch zu anderen Themen oder Unterthemen,", "If the selected node also belongs to other topics or sub-topics,"),
-    ("stehen sie unter der Karte, und ihre Flächen sind auf der Karte hervorgehoben.", "they are listed below the map and highlighted on it."),
-    (
-        "Ein Klick auf den Namen eines Themas oder Unterthemas hebt alle seine Arbeiten hervor, auch jene, die an einem anderen Ort stehen.",
-        "A click on the name of a topic or sub-topic highlights all of its papers, also those that stand in another place.",
+        "<b>Bewegen</b> · Ziehen verschiebt die Karte, + und \N{MINUS SIGN} oder Strg + Mausrad (auf dem Mac ⌘ + Mausrad) zoomen. "
+        "Den ausgewählten Knoten verschiebt das Ziehen selbst.",
+        "<b>Moving</b> · Drag to move the map; + and \N{MINUS SIGN} or Ctrl + mouse wheel (on a Mac ⌘ + mouse wheel) zoom. "
+        "Dragging the selected node moves the node itself.",
     ),
     (
-        "Die Karte ziehen bewegt die Ansicht. Den ausgewählten Knoten verschiebt das Ziehen.",
-        "Drag the map to move the view. Dragging the selected node moves the node.",
-    ),
-    ("Das Mausrad scrollt die Seite.", "The mouse wheel scrolls the page."),
-    (
-        "Strg + Mausrad (auf dem Mac auch ⌘ + Mausrad) sowie + und \N{MINUS SIGN} ändern den Kartenmassstab.",
-        "Ctrl + mouse wheel (on a Mac also ⌘ + mouse wheel) and + and \N{MINUS SIGN} change the scale.",
+        "<b>Auswählen</b> · Ein Klick auf einen Knoten zeigt seine Angaben unter der Karte. Ein Klick auf eine freie Stelle hebt die Auswahl auf.",
+        "<b>Selecting</b> · A click on a node shows its details below the map. A click on a free spot ends the selection.",
     ),
     (
-        "Die Schaltflächen der Themenleiste isolieren jeweils einen Cluster mit seinen internen Verbindungen.",
-        "Each button of the topic bar isolates one cluster with its internal connections.",
-    ),
-    ("«Alle» öffnet wieder das gesamte gefilterte Netz.", "«All» opens the whole filtered network again."),
-    ("«Nur Nachbarn» folgt sichtbaren Verbindungen in beiden Richtungen.", "«Neighbours only» follows visible connections in both directions."),
-    ("Mit der Zahl und den Tasten \N{MINUS SIGN} und + wählst du die Reichweite.", "The number and the keys \N{MINUS SIGN} and + choose the reach."),
-    ("Ein Schritt erreicht die direkten Nachbarn.", "One step reaches the direct neighbours."),
-    (
-        "Ein typischer Weg von der Leitfrage über die Methodengruppe und den Baustein zur Arbeit umfasst drei Schritte.",
-        "A typical path from the guiding question through the method group and the block to the paper takes three steps.",
+        "<b>Themen</b> · Die Themenleiste zeigt ein Thema allein, «Alle» wieder das ganze Netz. "
+        "Ein Klick auf den Namen eines Themas auf der Karte hebt alle seine Arbeiten hervor.",
+        "<b>Topics</b> · The topic bar shows one topic alone, «All» the whole network again. "
+        "A click on the name of a topic on the map highlights all of its papers.",
     ),
     (
-        "Im Detail sind die Nachbarn nach ihrem kürzesten Weg ab der Auswahl gruppiert.",
-        "The details group the neighbours by their shortest path from the selection.",
+        "<b>Nachbarn</b> · «Nur Nachbarn» zeigt, was mit der Auswahl verbunden ist. Die Zahl gibt an, über wie viele Schritte: "
+        "Von der Leitfrage über Methodengruppe und Baustein zur Arbeit sind es drei.",
+        "<b>Neighbours</b> · «Neighbours only» shows what is connected to the selection. The number says over how many steps: "
+        "from the guiding question through method group and block to the paper it takes three.",
     ),
-    ("«Nur Nachbarn» öffnet die kompakte Ansicht.", "«Neighbours only» opens the compact view."),
     (
-        "Links oder rechts, oberhalb oder unterhalb der Auswahl liegen die Themengruppen.",
-        "The topic groups lie to the left or right of, above or below the selection.",
+        "<b>Legende</b> · Ein Klick blendet einen Typ aus oder ein, Umschalt-Klick zeigt nur ihn, Zeigen hebt ihn hervor. "
+        "«Prüfstatus» blendet ab, was nicht den gewählten Prüfstatus hat.",
+        "<b>Legend</b> · A click hides or shows a type, Shift-click shows it alone, pointing at it highlights it. "
+        "«Check status» dims what does not have the chosen status.",
     ),
-    ("Jedes Thema hat einen eigenen Sektor auf den beiden Ringen.", "Every topic has a sector of its own on the two rings."),
     (
-        "Über «Kompakt» lässt sich zur räumlichen Anordnung der Hauptansicht wechseln.",
-        "«Compact» switches to the spatial arrangement of the main view.",
-    ),
-    ("Bei mehreren gleich kurzen Wegen wird ein Knoten einmal gezählt.", "With several equally short paths, a node counts once."),
-    (
-        "Ein Klick auf die freie Kartenfläche oder erneut auf den gewählten Knoten zeigt das Netz mit den aktuellen Filtern wieder.",
-        "A click on the free map area or again on the selected node shows the network with the current filters again.",
-    ),
-    ("Position und Zoom bleiben dabei erhalten.", "Position and zoom stay as they are."),
-    (
-        "Zeige auf einen Typ in der Legende oder wähle ihn mit der Tabulatortaste, um seine Treffer vorübergehend hervorzuheben.",
-        "Point at a type in the legend or select it with the Tab key to highlight its matches for a moment.",
-    ),
-    ("Die Fachfilter gelten weiter.", "The subject filters stay in force."),
-    ("Die kompakte Vorschau behält den Anker und die gewählte Reichweite bei.", "The compact preview keeps the anchor and the chosen reach."),
-    ("Beim Verlassen kehrt die vorherige Anordnung zurück.", "On leaving, the previous arrangement returns."),
-    (
-        "Die Erläuterungen «Knoten und Farben lesen» und «Verbindungen lesen» stehen direkt unter der Legende.",
-        "The explanations «Reading nodes and colours» and «Reading connections» stand right below the legend.",
-    ),
-    ("«Alle» und «Keine» schalten die Typen einer Legende gemeinsam.", "«All» and «None» switch the types of a legend together."),
-    ("Mit Umschalt-Klick wählst du einen einzelnen Typ.", "Shift-click selects a single type."),
-    (
-        "«Prüfstand» blendet Knoten und Verbindungen ab, deren Belege nicht den gewählten Prüfstand haben.",
-        "«Check status» dims the nodes and connections whose evidence does not have the chosen status.",
+        "<b>Platz auf der Karte</b> · Jeder Knoten steht einmal: "
+        "eine Arbeit in ihrem Thema, alles andere dort, wo die meisten seiner Arbeiten stehen. "
+        "Weitere Themen des ausgewählten Knotens stehen unter der Karte.",
+        "<b>Place on the map</b> · Every node stands once: a paper in its topic, everything else where most of its papers stand. "
+        "Further topics of the selected node are listed below the map.",
     ),
     # Style sheet
     ("Details der Arbeit · ", "Paper details · "),
@@ -338,7 +292,7 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("'Literaturliste'", "'Paper list'"),
     ("Zugänge zur Arbeit", "Access to the paper"),
     ("<b>Ergebnis</b>", "<b>Result</b>"),
-    ("<b>Geltungsbereich</b>", "<b>Scope</b>"),
+    ("<b>Geltungsbereich</b>", "<b>Limit</b>"),
     ("Publikationsdatum <time", "Publication date <time"),
     ("Methodisch verwendet", "Used as a method"),
     ("Arbeiten und Fundstellen", "Papers and passages"),
@@ -455,6 +409,10 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ),
     ("<b>Arbeiten</b> erscheinen als Kreise. «Jahr» verwendet Grüntöne.", "<b>Papers</b> appear as circles. «Year» uses shades of green."),
     ("Je dunkler die grüne Füllung, desto neuer die Publikation.", "The darker the green fill, the newer the publication."),
+    (
+        "Kurze Namen stehen neben den Kreisen, sobald mindestens neun von zehn Arbeiten im Bild Platz dafür haben.",
+        "Short names stand beside the circles as soon as at least nine of ten papers in view have room for them.",
+    ),
     ("' hat einen durchgezogenen violetten Rand'", "' has a solid violet ring'"),
     ("' einen gestrichelten korallfarbenen Rand'", "' a dashed coral ring'"),
     (

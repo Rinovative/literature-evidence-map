@@ -125,6 +125,8 @@ html:has(#panel.immersive){overflow:hidden;scrollbar-gutter:auto} /* the page's 
 .variant .muted{font-size:12px}
 @media(max-width:730px){.variant{grid-template-columns:1fr;gap:4px}}
 header{height:38px;font-weight:600;font-size:15px;letter-spacing:.012em;padding:0 clamp(11px,1.5vw,30px)}
+header small{margin-right:auto;font-size:12px;font-weight:400;line-height:1.25;letter-spacing:0;opacity:.85}
+@media(max-width:730px){header{height:auto;min-height:38px;gap:12px;padding-top:4px;padding-bottom:4px}header small{font-size:10.5px}}
 .stage{max-width:none;padding:11px clamp(7px,1.2vw,24px) 26px}
 .intro{align-items:center;margin-bottom:8px;gap:14px}
 /* a line of its own: the count beside it comes later and must not wrap it, which would move the fitted map */
@@ -308,6 +310,7 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 .legendbar .legendToggle[aria-pressed="false"]{color:#66756d;border-style:dashed;background:white}
 .legendbar .legendToggle[aria-pressed="false"] .sample,.legendbar .legendToggle[aria-pressed="false"] .symbol{opacity:.34}
 .legendbar .legendToggle[aria-pressed="false"] span{text-decoration:line-through;text-decoration-color:#89948a}
+.legendbar .legendFamilyToggle[aria-pressed="false"]+.legendOptions .legendToggle span{text-decoration:none}
 .legendbar .legendToggle:hover,.legendbar .legendToggle:focus{border-color:#317d62;background:#ecf4ed}
 .legendbar .legendToggle:focus-visible{outline:2px solid #976724;outline-offset:1px}
 @media(max-width:700px){
@@ -476,10 +479,11 @@ h1{font-size:clamp(22px,2vw,30px);margin:0 0 3px;overflow:hidden;display:-webkit
 @media(max-width:900px){.layoutRibbon #clusterBar{overflow:visible}
 #clusterBar .clusterTitle,.allClusters{justify-self:stretch;text-align:center}
 .clusterJump{min-height:28px}}
+@media(pointer:coarse){.intro>p{display:none}.intro>.count{max-width:none;text-align:left}} /* the hint speaks of mouse and Ctrl */
 @media(max-width:560px){.layoutRibbon #clusterBar{grid-template-columns:repeat(2,minmax(0,1fr))}
-.layoutRibbon #clusterBar>.clusterTitle,.layoutRibbon #clusterBar>.allClusters{grid-row:auto}
+.layoutRibbon #clusterBar>.clusterTitle{display:none}
+.layoutRibbon #clusterBar>.allClusters{grid-area:auto/1/auto/-1}
 #clusterBar .clusterJump{min-height:27px;padding:3px 4px;font-size:11px}
-#clusterBar .clusterTitle{font-size:11.5px}
 .toolbar .buttons,.toolbar .tools{max-width:100%;flex-wrap:wrap}}
 .otherRoleProof{margin-top:.6rem;font-size:.95em}
 .otherRoleProof summary{cursor:pointer;color:#344c48;font-weight:600}
@@ -1258,7 +1262,7 @@ html[data-theme="dark"] #panel .tools #guideTrigger{background:var(--ui-input); 
 html[data-theme="dark"] #guideChoices{background:var(--ui-raised); border-color:var(--ui-control-line); color:var(--ink); box-shadow:var(--ui-shadow);}
 html[data-theme="dark"] #guideChoices [data-active]{background:var(--ui-active); color:var(--ui-active-text); outline-color:#8cae9e;}
 @media (forced-colors:active){#guideChoices [data-active]{outline:2px solid Highlight;}}
-/* Evidence status: the Prüfstand legend filter and the status panel of the details */
+/* Evidence status: the Prüfstatus legend filter and the status panel of the details */
 :root{--graph-check-verified:#2f7a4f; --graph-check-unverified:#9a6a12; --graph-check-missing:#b0413e; --graph-check-bg:#f8fbf8; --graph-check-line:#d3dfd6;}
 :root[data-theme="dark"]{--graph-check-verified:#8fd6a8; --graph-check-unverified:#f0c56e; --graph-check-missing:#ff9f9a; --graph-check-bg:#1b262a; --graph-check-line:#3a4d50;}
 #nodeLegend .checkFilter{display:grid; grid-template-columns:var(--legend-names) minmax(0,1fr); align-items:center; gap:4px; margin-top:4px; font-size:11px;}

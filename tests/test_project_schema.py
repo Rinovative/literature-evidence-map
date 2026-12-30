@@ -486,9 +486,12 @@ def test_publication_data_is_optional_and_names_its_providers_crossref_first(tmp
     work = schema.Work.model_validate(with_value(work_data, ("metadata", "publication"), publication))
     store.write_record(tmp_path / "work.yaml", work)
     assert schema.Work.model_validate(store.read_yaml(tmp_path / "work.yaml")) == work
+    assert "corrected" not in (tmp_path / "work.yaml").read_text(encoding="utf-8")  # a record without corrections keeps its bytes
     for providers in (["openalex", "crossref"], [], ["crossref", "crossref"]):
         with pytest.raises(ValidationError, match="providers"):
             schema.Publication.model_validate(publication | {"providers": providers})
+    with pytest.raises(ValidationError, match="names a field twice"):
+        schema.Publication.model_validate(publication | {"corrected": ["pages", "pages"]})
     with pytest.raises(ValidationError):  # numbering is a string, as the providers give it
         schema.Publication.model_validate(publication | {"volume": 12})
 

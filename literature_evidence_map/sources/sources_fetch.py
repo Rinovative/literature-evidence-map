@@ -15,6 +15,8 @@ Responsibilities:
     https and at most `MAX_REDIRECTS` times, the body refused beyond `MAX_BYTES` while it streams, a network error, a
     body short of its `Content-Length` (without `Transfer-Encoding`), 429 or 5xx retried with backoff and `Retry-After`;
     the real transport (`fetch`, urllib) is injectable
+  - Take an article of PubMed Central, whose pages give a program no PDF, from its open data store (`PMC_STORE`, public and
+    without a key): ask which versions the store holds, then for the PDF of the latest
   - Check the bytes before publication: the `%PDF-` header, PDFium opens them without a password, usable text
     (`evidence.text.usable_pages`) and the candidate's title, which must not clean to nothing, on the first pages
     (`sources_identify.pdf_title_score`)
@@ -35,9 +37,10 @@ Design principles:
     folder on a local file system, as the search does; every PDF, receipt and the report is staged at the project's
     slot (`common.paths.SLOT`)
   - Open access only, from no other source: a location is tried only when `is_oa` is true and its `pdf_url` starts with
-    `https://`; no landing page, URL rewriting, cookie, credential or API key in a download, so nothing personal enters
-    it; a lookup sends only the work's OpenAlex id or DOI, the search's field list and the OpenAlex API key when the
-    environment given holds one (`OPENALEX_API_KEY`, as for the import), and its answers are kept for the run alone
+    `https://`, or its address (without one its landing page's) names an article of PubMed Central; no landing page, other
+    URL rewriting, cookie, credential or API key in a download, so nothing personal enters it; a lookup sends only the
+    work's OpenAlex id or DOI, the search's field list and the OpenAlex API key when the environment given holds one
+    (`OPENALEX_API_KEY`, as for the import), and its answers are kept for the run alone
   - Fail closed: `records/fetched/` and `records/reports/` must be real folders (the load refuses a symbolic link,
     `project_store.linked_folders`) before the first request and every receipt of a chosen candidate valid before the
     first download, else the run is refused; an existing file under the PDF's name with other content (or a symbolic
@@ -82,6 +85,7 @@ import email.utils
 import functools
 import hashlib
 import http.client
+import re
 import shlex
 import tempfile
 import time
@@ -118,6 +122,9 @@ ATTEMPTS = 3  # in all, per location
 BACKOFF = 2.0  # seconds before the second attempt, doubled for every further one
 MAX_RETRY_AFTER = 60.0  # seconds of a `Retry-After` honoured at most
 PDF_HEADER = b"%PDF-"
+PMC_STORE = "https://pmc-oa-opendata.s3.amazonaws.com/"  # one folder per version of an article: `PMC123.2/PMC123.2.pdf`
+_PMC_ARTICLE = re.compile(r"https?://(?:pmc\.ncbi\.nlm\.nih\.gov|(?:www\.)?ncbi\.nlm\.nih\.gov/pmc)/articles/(?:PMC)?(\d+)\b", re.IGNORECASE)
+_PMC_VERSION = re.compile(rb"<Prefix>PMC\d+\.(\d+)/</Prefix>")  # a folder in the store's answer
 _CHUNK = 2**16
 _OK = 200
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
@@ -476,6 +483,30 @@ def receipt(folder: Path, candidate_id: str) -> schema.FetchReceipt | None:
     return receipt
 
 
+def _get(location: schema.OaLocation, skipped: set[str], downloader: Downloader) -> tuple[str, Download] | None:
+    """Return the address a location's PDF was asked for and the outcome, None without one to ask; adds each address to `skipped`.
+
+    An article of PubMed Central is asked for in its open data store: a store without it is a rejection of the request for its versions.
+    """
+    article = _PMC_ARTICLE.match(location.pdf_url or location.landing_url or "")
+    url = f"{PMC_STORE}?list-type=2&delimiter=/&prefix=PMC{article[1]}." if article else location.pdf_url
+    if not location.is_oa or url is None or not url.startswith("https://") or url in skipped:
+        return None
+    skipped.add(url)  # a URL two locations share is tried once
+    download = downloader.get(url)
+    if article is None or download.data is None:
+        return url, download
+    versions = [int(version) for version in _PMC_VERSION.findall(download.data)]
+    if not versions:
+        return url, Download("rejected", "not in the open data of PubMed Central", download.status)
+    name = f"PMC{article[1]}.{max(versions)}"
+    url = f"{PMC_STORE}{name}/{name}.pdf"
+    if url in skipped:
+        return None
+    skipped.add(url)
+    return url, downloader.get(url)
+
+
 def _fetch(folder: Path, candidate: schema.Candidate, receipt: schema.FetchReceipt | None, downloader: Downloader, filed: Mapping[str, str]) -> Entry:
     """Fetch a candidate's PDF from its usable locations in order unless its receipt's PDF is filed or verifies; record each attempt as it ends.
 
@@ -489,11 +520,9 @@ def _fetch(folder: Path, candidate: schema.Candidate, receipt: schema.FetchRecei
     skipped = {attempt.url for attempt in attempts if attempt.outcome == "rejected"}
     pdf = receipt.pdf if receipt else None
     for location in candidate.locations:
-        url = location.pdf_url
-        if not location.is_oa or url is None or not url.startswith("https://") or url in skipped:
+        if (got := _get(location, skipped, downloader)) is None:
             continue
-        skipped.add(url)  # a URL two locations share is tried once
-        download = downloader.get(url)
+        url, download = got
         reason = download.reason if download.data is None else _check(download.data, candidate.title)
         found = {"url": url, "status": download.status, "version": location.version, "license": location.license}
         if download.data is not None and reason is None:
@@ -521,7 +550,7 @@ def _manual_line(project: Path, entry: Entry, env_file: Path | None) -> str:
     """Return the report line of a candidate without a fetched PDF: what to download where, and why it was not fetched."""
     candidate = entry.candidate
     landing = next((location.landing_url for location in candidate.locations if location.landing_url), None)
-    link = f"https://doi.org/{candidate.doi}" if candidate.doi else landing or "no address"
+    link = schema.doi_url(candidate.doi) if candidate.doi else landing or "no address"
     latest = entry.latest()
     reasons = "; ".join(f"{attempt.url}: {attempt.reason}" for attempt in latest) or "no open-access PDF address"
     failed = any(attempt.outcome == "failed" for attempt in latest)

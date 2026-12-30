@@ -47,7 +47,6 @@ Notes:
 
 import os
 import re
-import urllib.parse
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -304,5 +303,5 @@ def hit_pages(folder: Path, project: store.Project) -> dict[str, str]:
 def address(work: schema.Work, pages: Mapping[str, str]) -> str | None:
     """Return the page of a work: its DOI, else the one of its search hit in `pages` (`hit_pages`)."""
     if work.metadata.doi:
-        return f"https://doi.org/{urllib.parse.quote(schema.normalize_doi(work.metadata.doi), safe='/')}"
+        return schema.doi_url(work.metadata.doi)
     return pages.get(work.key)

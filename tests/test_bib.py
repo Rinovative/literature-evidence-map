@@ -2,9 +2,9 @@
 
 Responsibilities:
   - Check that each publication type gives its entry type with the container in its field (an OpenAlex proceedings
-    container before the book types), that an unsupported or ambiguous type gives `@misc` and is listed with its
-    provider type, and that an entry missing a required field falls back to `@misc` with every value and is listed
-    with its intended type and missing fields
+    container before the book types, a type corrected by hand before it, a thesis with its school), that an
+    unsupported or ambiguous type gives `@misc` and is listed with its provider type, and that an entry missing a
+    required field falls back to `@misc` with every value and is listed with its intended type and missing fields
   - Check the author field (the split names as `Family, Given`, one without given part braced; display names, braced
     when they hold «and»), the one-pass escaping with UTF-8 kept, the bare DOI and the page range with any
     dash written `--`, and that the same works give the same bytes in key order
@@ -66,7 +66,16 @@ def _text(*works: schema.Work) -> str:
         ({"providers": ["openalex"], "type": "book", "publisher": "Pub"}, "book", "publisher = {Pub}"),
         ({"providers": ["crossref", "openalex"], "type": "monograph", "publisher": "Pub"}, "book", "publisher = {Pub}"),
         ({"providers": ["openalex"], "type": "book-chapter", "container": "B", "publisher": "Pub"}, "incollection", "booktitle = {B}"),
-        ({"providers": ["crossref"], "type": "dissertation", "container": "U"}, "misc", "howpublished = {U}"),
+        ({"providers": ["crossref"], "type": "dissertation", "publisher": "U"}, "phdthesis", "school = {U}"),
+        ({"providers": ["openalex"], "type": "dissertation", "publisher": "U", "container": "R"}, "phdthesis", "school = {U}"),
+        ({"providers": [], "type": "masters-thesis", "publisher": "U", "corrected": ["type", "publisher"]}, "mastersthesis", "school = {U}"),
+        # a type corrected by hand is read before the kind OpenAlex gives the container
+        (
+            {"providers": ["openalex"], "type": "journal-article", "container": "J", "container_kind": "proceedings", "corrected": ["type"]},
+            "article",
+            "journal = {J}",
+        ),
+        ({"providers": ["crossref"], "type": "report", "container": "U"}, "misc", "howpublished = {U}"),
         ({"providers": ["openalex"], "type": "article", "container": "arXiv", "container_kind": "repository"}, "misc", "howpublished = {arXiv}"),
     ],
 )
@@ -75,6 +84,7 @@ def test_each_publication_type_gives_its_entry_type(publication: dict[str, Any],
     text = data.decode("utf-8")
     assert f"\n@{entry}{{{KEY},\n" in text
     assert f"\n  {field}" in text
+    assert "{R}" not in text  # the container of a thesis is not written
     assert diagnostics.fallbacks == (((KEY, publication["type"], ()),) if entry == "misc" else ())  # an unsupported type with no fields
 
 

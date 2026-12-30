@@ -4,9 +4,10 @@ Responsibilities:
   - Check each branch of the item status: `verified` with every primary quote confirmed (either verified status),
     `missing` without a primary quote, `unverified` with a primary locator of any other status, and none for an item
     that needs no quote (a rating of `?` or an en dash alone, a catalogue setup)
-  - Check the shown answers: the project's own first, a question without one left out, every primary quote of an item
-    shown, `unverified` with one source whose whole item is not verified, and an answer gone with one source that is an
-    excluded work or a relation to it
+  - Check the shown answers: the project's own first, a question without one left out, the primary quotes of an item, of an
+    implementation only the one of what it does, in place of a single one a confirmed further passage with more of the
+    answer's numbers, `unverified` with one source whose item is not verified, and an answer
+    gone with one source that is an excluded work or a relation to it
   - Check the bibliography rule: found when the identification names OpenAlex or Crossref, not found when it names
     another source or none
 
@@ -86,7 +87,7 @@ def test_an_answer_shows_every_quote_it_rests_on_and_none_is_shown_that_lost_a_s
     def answer(*items: tuple[str, str]) -> dict[str, Any]:
         return {"text": "Yes.", "sources": [{"work": work, "item": item} for work, item in items]}
 
-    given = {"Q1": answer((open_, approach)), "Q2": answer((good, result), (open_, result)), "Q3": None}
+    given = {"Q1": answer((open_, f"{approach}.transfer")), "Q2": answer((good, result), (open_, result)), "Q3": None}
     given |= {"Q4": answer((good, result), (out, result)), "Q5": answer((good, result), (open_, relation))}  # an excluded work, a relation to it
     entries = ({"id": q, "name": q, "task": "t", "description": "d", "answer": a} for q, a in given.items())
     questions = tuple(schema.GuidingQuestion.model_validate(entry) for entry in entries)
@@ -96,10 +97,30 @@ def test_an_answer_shows_every_quote_it_rests_on_and_none_is_shown_that_lost_a_s
     shown = rule.shown_answers(rule.shown_project(held))
     quotes = [[(work.key, locator.quote) for work, _, locator in item.sources] for item in shown]
     assert [(item.question.id if item.question else None, quoted, item.status) for item, quoted in zip(shown, quotes, strict=True)] == [
-        (None, [(good, "how"), (good, "transfer")], "verified"),
-        ("Q1", [(open_, "transfer")], "unverified"),  # the status of the whole item, whose first statement has no quote
+        (None, [(good, "how")], "verified"),  # not what could be transferred
+        ("Q1", [(open_, "transfer")], "verified"),  # named by itself
         ("Q2", [(good, "q"), (open_, "q")], "unverified"),
     ]
+
+
+def test_an_answer_shows_its_quote_and_the_confirmed_passage_that_adds_a_number(tmp_path: Path) -> None:
+    project_init.init_project(tmp_path / "p", "T", "en")
+    project = store.load_project(tmp_path / "p")
+    further = [
+        _locator("needs_review", "78 % of 36 falls"),
+        _locator(quote="78 % of the falls"),
+        _locator(quote="78 % again"),
+        _locator(quote="1 of 4"),
+    ]
+    work = _work(claims={"result": {"text": "r", "locator": _locator(quote="most falls"), "supporting": further}})
+    for text, quotes in (
+        ("In 78 % of 36 falls.", ["most falls", "78 % of the falls"]),
+        ("In 1 of 4 falls.", ["most falls", "1 of 4"]),
+        ("In most falls.", ["most falls"]),
+    ):
+        answer = schema.Answer.model_validate({"text": text, "sources": [{"work": work.key, "item": "claims.result"}]})
+        held = dataclasses.replace(project, settings=project.settings.model_copy(update={"answer": answer}), works={work.key: work})
+        assert [locator.quote for shown in rule.shown_answers(held) for *_, locator in shown.sources] == quotes
 
 
 @pytest.mark.parametrize(("artifact", "found"), [("openalex", True), ("crossref", True), ("pdf", False), (None, False)])

@@ -11,7 +11,8 @@ Responsibilities:
     `{…}` placeholders as its source, no more lines than its source in a drawing, and no broken rule of a field or a
     reference once the project is translated (the models and `project_store.validate_records`); a pair edited in the table
     by hand passes the same checks
-  - Name the filed texts whose translation uses no word of a term's translation (a hint, never a refusal)
+  - Name the filed texts whose translation uses no word of a term's translation (a hint, never a refusal), those filed by the
+    run itself first
   - Give `build` the shown project in the second language (`second_set`), or the number of texts that keep it from being built
 
 Design principles:
@@ -97,7 +98,8 @@ Each text stands behind a mark of a few letters and a tab; a line with `#` only 
 Write only answers, into `{answer}` beside this file: per text one line with its mark, copied, a tab and the translation, never the source text.
 {purpose}
 {spelling}
-Keep numbers, abbreviations, formulas, markup tags and placeholders in braces {{…}} as they are; a placeholder may move within its text.
+Keep numbers, abbreviations, formulas, markup tags and placeholders in braces {{…}} as they are; a placeholder may move within its text. Only a
+thousands separator falls away (6,439 becomes 6439), since the other language reads it as a decimal.
 `⏎` is a line break: write it as `⏎`, with no more lines than the text has and each about as short, since most stand in drawings.
 A line `! …` below a text says why its last translation was refused: write a better one.
 """
@@ -107,7 +109,10 @@ _TABLE_PURPOSE = (
 )
 _TEXTS_PURPOSE = "Use the translations of `## Table` for its terms, inflected as the sentence needs."
 _SPELLING: Mapping[schema.Language, str] = MappingProxyType(
-    {"de": "Use the spelling of the table.", "en": "Use the spelling of the table and British spelling throughout."},
+    {
+        "de": "Write ss, never ß, as the outputs' own words do.",
+        "en": "Use the spelling of the table and British spelling throughout.",
+    },
 )
 
 
@@ -126,8 +131,8 @@ class Translation:
 
     `files` gives each open file its number of texts and words, `unused` each answer file its lines no text belongs to,
     `refused` each refused text its problem, and `hints` holds (term, its translation, text) where a filed translation
-    uses no word of the term's. `translated`, `open` and `same` (a translation that equals its text) count the texts of
-    the shown project.
+    uses no word of the term's, the texts filed by the run first. `translated`, `open` and `same` (a translation that
+    equals its text) count the texts of the shown project.
     """
 
     language: schema.Language
@@ -622,7 +627,7 @@ def translate(project: Path) -> Translation:
         {path: (len(entries), _word_count(entries)) for path, entries in sorted(in_force.items())},
         unused,
         {text: entry.problem for text, entry in refused.items()},
-        _drift(pairs, table.texts),
+        _drift(pairs, {text: new for text, new in table.texts.items() if stored.texts.get(text) != new} | table.texts),
         len(shown) - len(missing),
         len(missing),
         sum(table.texts.get(text) == text for text in shown),

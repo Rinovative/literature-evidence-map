@@ -112,6 +112,7 @@ _HINTS: Mapping[status.HintName, tuple[str, str]] = MappingProxyType(  # name: (
         ),
         "no_code_or_weights_links": ("Arbeiten, von denen keine einen Code- oder Gewichtslink hat", "works, none with a code or weights link"),
         "unquoted_numbers": ("Aussagen mit einer Zahl, die keines ihrer Zitate enthält", "statements naming a number none of their quotes holds"),
+        "crowded_arrows": ("Pfeile der Architektur, die zu dicht stehen", "arrows of the architecture drawn too close together"),
     },
 )
 

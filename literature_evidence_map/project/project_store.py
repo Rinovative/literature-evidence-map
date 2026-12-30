@@ -375,7 +375,8 @@ def _check_answer(errors: list[str], where: str, answer: schema.Answer | None, k
         _need(errors, f"{at}.work", source.work, known.works, "a work key")
         if (work := works.get(source.work)) is not None:
             try:
-                primary = checks.primary_locators(work, source.item) if checks.quote_required(work, source.item) else []
+                item = checks.answer_item(source.item)
+                primary = checks.primary_locators(work, item) if checks.quote_required(work, item) else []
                 quoted = any(locator.quote and locator.quote.strip() for locator in primary)
             except LookupError as error:
                 errors.append(f"{at}.item: {error}")
@@ -667,12 +668,13 @@ def classification_problems(
 def linked_folders(folder: Path) -> list[str]:
     """Return a violation for each folder the writers write into that is a symbolic link or holds `records/project.yaml`.
 
-    These are `RECORDS`, the `common.paths.WRITE_FOLDERS` in it, the shared folder and its `pdfs/`. The one check of
+    These are `RECORDS`, the `common.paths.WRITE_FOLDERS` and `LEFT_OUT` in it, the shared folder and its `pdfs/`. The one check of
     `load_project` and `project_candidates.load`: a writer that loaded the folder under its lock writes only into the
     project it locks, never through a link into another one or into another project rooted in one of these folders (an
     entry `records/project.yaml` there, of any kind; nothing deeper is searched).
     """
-    paths = [folder / name for name in (common.paths.RECORDS, *common.paths.WRITE_FOLDERS)] + [common.paths.shared(folder), common.paths.pdfs(folder)]
+    inside = (common.paths.RECORDS, *common.paths.WRITE_FOLDERS, common.paths.LEFT_OUT)
+    paths = [*(folder / name for name in inside), common.paths.shared(folder), common.paths.pdfs(folder)]
     nested = f"holds {common.paths.PROJECT_FILE}, so it is another project's folder; a writer writes only into its own project"
     return [
         f"{path.relative_to(folder).as_posix()}/: {'a symbolic link; a writer writes only into real folders' if path.is_symlink() else nested}"

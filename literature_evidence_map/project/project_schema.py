@@ -14,7 +14,7 @@ Responsibilities:
   - Hold a work's authors split into family and given part (`AuthorName`), optional and then exactly one per author
   - Tell whether a work's PDF is its preprint (`Metadata.holds_preprint`), the one rule the outputs show it by
   - Hold a work's publication data from Crossref and OpenAlex (`Publication`: one merged set of string values, the
-    providers that supplied them), optional so a record without it loads and dumps unchanged
+    providers that supplied them and the fields corrected by hand), optional so a record without it loads and dumps unchanged
   - Hold the slide texts and figure choices of a work's detail slide (`Slide`: four statements and at most three groups
     of one or two figures by page, caption and, if stated, region)
   - Hold the candidate ledger's records and the search bounds of `project.yaml`: a candidate's discoveries (each route
@@ -24,7 +24,7 @@ Responsibilities:
     exactly when not fetched, digest and size exactly when fetched, and then HTTP status 200) and the name of a fetched
     PDF (`fetched_pdf_name`), which the receipt's `pdf` must equal for its last fetched attempt
   - Normalise a DOI (`normalize_doi`: lower case, without a `https://doi.org/`, `dx.doi.org` or `doi:` prefix), the one
-    normaliser of the repository and the form a candidate's DOI must have
+    normaliser of the repository and the form a candidate's DOI must have, and give its web address (`doi_url`)
   - Resolve a dotted field path on a record (`resolve_field`, a malformed path refused before resolving), the one rule for
     the item paths of the outputs
   - Mark the fields whose text the project wrote in its own language (`Own`, the marker `OwnText`), the one place that says
@@ -205,6 +205,11 @@ def normalize_doi(doi: str) -> str:
     for prefix in _DOI_RESOLVERS:
         text = text.removeprefix(prefix)
     return text
+
+
+def doi_url(doi: str) -> str:
+    """Return the web address of a DOI, percent-encoded, so that a `#` or `?` in it stays part of the DOI."""
+    return f"https://doi.org/{urllib.parse.quote(normalize_doi(doi), safe='/')}"
 
 
 def resolve_field(record: BaseModel, path: str) -> object:
@@ -594,15 +599,30 @@ class OpenAccess(_Record):
     url: str | None = None
 
 
+PublicationField = Literal["type", "container", "container_kind", "volume", "issue", "pages", "article_number", "publisher"]
+CORRECTED_TYPES = (  # the work types given by hand: Crossref's own that name an entry type, and the master's thesis it does not tell apart
+    "journal-article",
+    "proceedings-article",
+    "proceedings",
+    "book",
+    "monograph",
+    "book-chapter",
+    "dissertation",
+    "masters-thesis",
+)
+
+
 class Publication(_Record):
-    """The publication data of a work as the databases give it, not checked against the PDF (`sources_publication`).
+    """The publication data of a work as the databases give it, not checked against the PDF (`sources_publication`), with corrections by hand.
 
     `providers` names the providers that supplied at least one value: `["crossref"]` (Crossref alone),
     `["crossref", "openalex"]` (OpenAlex filled fields Crossref left empty) or `["openalex"]` (OpenAlex alone). `type`
     is the work type in the vocabulary of the first provider (Crossref `journal-article`, `proceedings-article`,
     `book-chapter`, ...; OpenAlex `article`, `book-chapter`, ...). `container` is the journal, proceedings or book title
     and `container_kind` its kind as OpenAlex reports it. Numbering is kept as given, as strings: `pages` is a range
-    `first-last` or a lone page.
+    `first-last` or a lone page. `corrected` names the fields set by hand (`store`), one cleared by hand included: a
+    refresh keeps them, a `type` among them is one of `CORRECTED_TYPES` whatever provider gave the rest, and only with
+    one may `providers` be empty (a work no provider knows).
     """
 
     providers: list[Literal["crossref", "openalex"]]
@@ -614,14 +634,21 @@ class Publication(_Record):
     pages: NonBlank | None = None
     article_number: NonBlank | None = None
     publisher: NonBlank | None = None
+    corrected: list[PublicationField] = []
 
-    @field_validator("providers")
-    @classmethod
-    def _check_providers(cls, value: list[str]) -> list[str]:
-        if value not in (["crossref"], ["openalex"], ["crossref", "openalex"]):
-            msg = "providers is ['crossref'], ['openalex'] or ['crossref', 'openalex']"
-            raise ValueError(msg)
-        return value
+    @model_validator(mode="after")
+    def _check_origin(self) -> Self:
+        """Refuse providers in no known order, none without a correction, a field corrected twice and a corrected type outside the vocabulary."""
+        problems: list[_Problem] = []
+        if self.providers not in (["crossref"], ["openalex"], ["crossref", "openalex"]) and (self.providers or not self.corrected):
+            message = "providers is ['crossref'], ['openalex'] or ['crossref', 'openalex'], and empty only beside corrected fields"
+            problems.append((("providers",), self.providers, message))
+        if len(set(self.corrected)) < len(self.corrected):
+            problems.append((("corrected",), self.corrected, "corrected names a field twice"))
+        if "type" in self.corrected and self.type not in (None, *CORRECTED_TYPES):
+            problems.append((("type",), self.type, f"a type given by hand is one of {', '.join(CORRECTED_TYPES)}"))
+        _refuse(self, problems)
+        return self
 
 
 class AuthorName(_Record):

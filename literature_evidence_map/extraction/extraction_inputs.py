@@ -30,8 +30,9 @@ Notes:
       between two letters reads as a hyphen too, a known false reading
     - otherwise, like every other character outside PyYAML's printable set: U+FFFD (in formulas pdfium uses U+FFFE for
       glyphs it cannot map, such as a Δ)
-  A quote across a shown U+FFFD never verifies exactly: it gets `needs_review` where the fuzzy stage accepts it,
-  otherwise `unverified`. A U+FFFE that ends a page text (only whitespace after it, as `str.rstrip` strips it) is shown
+  A control character `str.split` takes for whitespace is shown as a space. A quote across a shown U+FFFD verifies exactly
+  only where it stands for a control character, which the quote check reads so too; elsewhere it gets `needs_review` where
+  the fuzzy stage accepts it, otherwise `unverified`. A U+FFFE that ends a page text (only whitespace after it, as `str.rstrip` strips it) is shown
   as if the page break were a line break, as the quote check joins the next page after it: with a letter before the mark,
   the next page's first character after its whitespace (as `str.lstrip` strips it) decides alike if it is a word
   character, as the stage's pattern requires, and the page ends with the word part or with `-`. Otherwise it stays
@@ -58,11 +59,12 @@ _SOFT_BREAK = re.compile(r"(?<=\w)\ufffe(?:[ \t]*(?:\r\n|\n|\r)?[ \t]*(?=\w)|\s*
 # What the quote check reads after a page-final mark: the next page's first character after its whitespace (\s, what
 # str.lstrip strips), only the word character its pattern requires there
 _PAGE_LEAD = re.compile(r"\s*(\w)")
-# Characters outside PyYAML's printable set, a remaining U+FFFE among them: shown as U+FFFD
+# Characters outside PyYAML's printable set, a remaining U+FFFE among them, shown as U+FFFD, but those `str.split` takes for
+# whitespace, and so the quote check, as a space
 _UNQUOTABLE = dict.fromkeys(
-    [*range(0x09), 0x0B, 0x0C, *range(0x0E, 0x20), 0x7F, *range(0x80, 0x85), *range(0x86, 0xA0), *range(0xD800, 0xE000), 0xFFFE, 0xFFFF],
+    [*range(0x09), *range(0x0E, 0x1C), 0x7F, *range(0x80, 0x85), *range(0x86, 0xA0), *range(0xD800, 0xE000), 0xFFFE, 0xFFFF],
     "\ufffd",
-)
+) | dict.fromkeys([0x0B, 0x0C, *range(0x1C, 0x20)], " ")
 
 
 def _pdf_file(project: Path, work: schema.Work) -> tuple[schema.PdfFile, Path]:

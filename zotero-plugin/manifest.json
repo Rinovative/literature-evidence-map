@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "literature-evidence-map",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Looks for the PDFs of the entries in the group literature-evidence-map after every sync.",
   "homepage_url": "https://github.com/Rinovative/literature-evidence-map",
   "applications": {

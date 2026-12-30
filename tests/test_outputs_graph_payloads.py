@@ -124,7 +124,7 @@ def test_answers_name_each_work_and_page_once_and_a_paper_says_when_its_pdf_is_t
     first, project = shared.KEYS[0], shared.project()
     plain = _payloads(project)["dataset"]
     assert ("answers" in plain, "preprint" in plain["papers"][0]) == (False, False)
-    sources = [schema.AnswerSource(work=first, item=item) for item in ("implementations[B1]", "relations[r2]")]
+    sources = [schema.AnswerSource(work=first, item=item) for item in ("implementations[B1]", "implementations[B1].transfer", "relations[r2]")]
     settings = project.settings.model_copy(update={"answer": schema.Answer(text="Own", sources=sources)})
     metadata, idea = project.works[first].metadata, project.works[first].implementations[0]
     assert metadata.pdf is not None
@@ -140,6 +140,13 @@ def test_answers_name_each_work_and_page_once_and_a_paper_says_when_its_pdf_is_t
     assert data["papers"][0]["preprint"] is True
     pages = [{"paper": first, "page": 2, "quotes": ["a quote"]}, {"paper": first, "page": 5, "quotes": ["another quote"]}]
     assert data["answers"] == [{"question": None, "name": None, "text": "Own", "status": "unverified", "sources": pages}]
+
+
+def test_a_work_links_its_publication_page_before_its_stored_addresses() -> None:
+    first, project = shared.KEYS[0], shared.project()
+    metadata = project.works[first].metadata.model_copy(update={"doi": "10.1/x#2"})
+    links = _payloads(_work(project, first, metadata=metadata))["webAccess"][first]
+    assert links[0] == {"label": "Publikationsseite", "url": "https://doi.org/10.1/x%232"}  # also of a work with a PDF
 
 
 def test_relation_tables_follow_role_and_id() -> None:
@@ -308,8 +315,9 @@ def test_the_atlas_names_the_sub_theme_of_a_node_that_has_one_and_carries_its_re
     graph = graph_data.project_graph(_work(project, shared.KEYS[0], classification=classification))
     geometry = graph_layout.compute_overview(graph)
     atlas = graph_payloads.page_payloads(graph, geometry, pdf_base=None, pdf_paths={})["atlas"]
-    # the work, and the block and the resource that follow it (the second work has none)
-    assert (atlas["sub"], atlas["of"][shared.KEYS[0]]) == (dict.fromkeys((shared.KEYS[0], "block:A001", "resource:r1"), "c1a"), "c1")
+    # the work, and the block, the question and the resource that follow it (the second work has none)
+    following = (shared.KEYS[0], "block:A001", "question:T1", "resource:r1")
+    assert (atlas["sub"], atlas["of"][shared.KEYS[0]]) == (dict.fromkeys(following, "c1a"), "c1")
     (region,) = geometry.subregions
     entry = {"key": "c1a", "label": "Guided sampling", "cluster": "c1", "color": atlas["groups"]["c1"]["color"], "caption": ["Guided sampling"]}
     assert atlas["subregions"] == {"c1a": entry | {"outline": [list(point) for point in region.outline], "anchor": list(region.anchor)}}

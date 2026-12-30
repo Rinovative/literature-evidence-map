@@ -4,7 +4,8 @@ Responsibilities:
   - Look up the publication data of a work by its DOI or, without one, by its OpenAlex id (`lookup`), reusing a
     provider answer the caller already holds for the same DOI
   - Give the metadata of a newly identified work its publication data, or none with a warning when the lookup fails
-    (`enrich`), for `store` and `import`, and with them the year of its conference (`conference_dated`)
+    (`enrich`), for `store` and `import`, and with them the year of its conference (`conference_dated`) or of
+    its journal issue (`issue_dated`, for `bib-refresh` too)
   - Split a work's authors into family and given part by Crossref's family names (`author_names`)
 
 Design principles:
@@ -33,6 +34,9 @@ Notes:
     (`container_kind` `proceedings`, or a type of `_CONFERENCE_TYPES`) and the container title holds exactly one year of
     the 20th or 21st century (four digits, the same one repeated counts once) that lies before the stored year, it is
     the work's year, and a publication date of a later year is dropped.
+  Issue year:
+    a journal article carries the year of its printed issue, which its volume and number belong to; OpenAlex gives the
+    year it went online. Where Crossref names the printed date and its year is another one, it replaces year and date.
   Author names:
     Crossref only says where a stored display name is cut, so family and given part keep the spelling of `authors`. All
     are split or none: Crossref has the same number of authors, and each family name is the last whole words of the
@@ -169,6 +173,20 @@ def conference_dated(metadata: Mapping[str, Any]) -> dict[str, Any]:
     return {**metadata, "year": held, "publication_date": None if date and date[:4] > str(held) else date}
 
 
+def issue_dated(client: http.JsonClient, doi: str | None, year: int | None) -> dict[str, Any]:
+    """Return year and publication date of a work's printed issue (module Notes), nothing where its stored year is the same.
+
+    Raises
+    ------
+    http.SourceError
+        If the request fails or Crossref answers for another DOI; the answer `lookup` read comes from the cache.
+
+    """
+    registered = crossref.work_by_doi(client, doi) if doi else None
+    printed, date = registered.printed if registered else (None, None)
+    return {} if printed in (None, year) else {"year": printed, "publication_date": date}
+
+
 def _letters(text: str) -> str:
     """Return the letters and digits of a name without case and accents."""
     return "".join(filter(str.isalnum, unicodedata.normalize("NFKD", typography.clean_name(text)).casefold()))
@@ -203,7 +221,7 @@ def author_names(client: http.JsonClient, doi: str | None, authors: Sequence[str
 
 
 def enrich(client: http.JsonClient, found: openalex.SourceWork, metadata: Mapping[str, Any]) -> tuple[dict[str, Any], str]:
-    """Return the metadata (record JSON) of a newly identified work with its publication data, author names and conference year, and a warning.
+    """Return the metadata (record JSON) of a newly identified work with publication data, author names and conference or issue year, and a warning.
 
     The lookup takes the found work's DOI and OpenAlex id and reuses the found answer; `publication` is None when nothing
     is found, and after a failure, which gives the warning and never a refusal of the work. Author names the metadata hold
@@ -212,7 +230,8 @@ def enrich(client: http.JsonClient, found: openalex.SourceWork, metadata: Mappin
     try:
         publication = lookup(client, found.doi, found.id, found)
         names = [] if metadata.get("author_names") else author_names(client, found.doi, metadata.get("authors", []))
+        dated = issue_dated(client, found.doi, metadata.get("year"))
     except http.SourceError as error:
         return {**metadata, "publication": None}, f"no publication data, the lookup failed: {error}"
     split = {"author_names": [name.model_dump(mode="json") for name in names]} if names else {}
-    return conference_dated({**metadata, **split, "publication": None if publication is None else publication.model_dump(mode="json")}), ""
+    return conference_dated({**metadata, **dated, **split, "publication": None if publication is None else publication.model_dump(mode="json")}), ""

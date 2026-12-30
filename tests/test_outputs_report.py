@@ -153,12 +153,12 @@ def test_the_bibtex_section_lists_the_works_without_data_on_the_fallback_and_fro
     folder = _write_project(tmp_path / "project")
     chapter = {"providers": ["openalex"], "type": "book-chapter", "container": "Book"}
     _edit_work(folder, ALPHA, lambda work: work["metadata"].update(publication=chapter))
-    _edit_work(folder, BETA, lambda work: work["metadata"].update(publication={"providers": ["crossref"], "type": "dissertation"}))
+    _edit_work(folder, BETA, lambda work: work["metadata"].update(publication={"providers": ["crossref"], "type": "report"}))
     text = _render(folder, FIRST)
     database, hand = "from the database, not checked against the PDF", "entered by hand, found in no database"  # Alpha's mark and Beta's
     section = (
         f"## BibTeX\n- publication data: {database}; {hand}\n- without publication data (0): none\n"
-        f"- @misc instead of the intended type (2): {ALPHA} (@incollection: author, publisher), {BETA} (dissertation)\n"
+        f"- @misc instead of the intended type (2): {ALPHA} (@incollection: author, publisher), {BETA} (report)\n"
         f"- from OpenAlex alone (1): {ALPHA}\n"
     )
     assert section in text

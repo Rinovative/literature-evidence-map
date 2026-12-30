@@ -7,6 +7,8 @@ Responsibilities:
     with the advice to write the simple list
   - Check that works are joined over sources by id, through a chain of ids too, and by title but in no order across two
     different DOIs or two first authors, that a held and an excluded work are left out, and the counts of each source
+  - Check that a DOI naming another work by title and first author is left out before it joins anything and the entry looked
+    up by its title, while one with another title by the same author is kept, both with a note
   - Check that a Zotero item names the work of its id alone, else every work it matches, whichever others have the title too
   - Check the title lookup: found within a year, found only with another year or without the first author's surname as a
     whole word, not found, and a found id that names a held work or another entry's; a failed answer ends the call
@@ -213,6 +215,69 @@ def test_a_chain_of_ids_reaches_a_held_work_and_a_found_id_every_entry_that_name
     collected = _collect(project, simple, answers={"third": [_found("W9", "Third", 2020, doi="https://doi.org/10.1000/b")]})
     assert collected.sources[0].counts == {"resolved": 1, "joined": 2}
     assert [entry["new"]["doi"] for entry in _entries(project)] == ["10.1000/a"]
+
+
+def test_a_doi_of_another_work_is_left_out_with_a_note_and_one_with_another_title_by_the_author_is_kept(project: Path, tmp_path: Path) -> None:
+    wrong = {"title": "Structure from Flows", "authors": ["Ann Kim"], "year": 2016, "doi": "10.1000/446"}
+    right = {"title": "Canonical Regions of Views", "authors": ["Bo Park"], "year": 2016, "doi": "10.1000/446"}
+    translated = {"title": "Strömungen im Sand", "authors": ["Eva Moser"], "year": 2017, "doi": "10.1000/sand"}
+    works = {
+        "10.1000/446": _found("W446", "Canonical Regions of Views", 2016, "Bo Park", "https://doi.org/10.1000/446"),
+        "10.1000/sand": _found("W5", "Granular Flows of Dry Grains", 2017, "Eva Moser", "https://doi.org/10.1000/sand"),
+    }
+    api = FakeApi({http.request_url("api.openalex.org", f"/works/doi:{doi}"): work for doi, work in works.items()})
+    api.answers[_search("structure from flows")] = {"results": [_found("W445", "Structure from Flows", 2016, doi="https://doi.org/10.1000/445")]}
+    simple = _list(tmp_path / "simple.yaml", wrong, right, translated)
+    collected = collect.collect(project, [simple], project.parent / "cache", env={}, transport=api)
+    assert [(entry["new"]["title"], entry["new"]["doi"]) for entry in _entries(project)] == [
+        ("Structure from Flows", "10.1000/445"),
+        ("Canonical Regions of Views", "10.1000/446"),
+        ("Strömungen im Sand", "10.1000/sand"),
+    ]
+    assert collected.sources[0].notes == [
+        "the doi 10.1000/446 of «Structure from Flows» names «Canonical Regions of Views» by Bo Park, another work, and is left out",
+        "the doi 10.1000/sand of «Strömungen im Sand» names «Granular Flows of Dry Grains» by Eva Moser; look whether that is the same work",
+    ]
+
+
+def test_every_id_of_an_entry_is_compared_and_a_title_inside_another_one_by_someone_else_is_noted(project: Path, tmp_path: Path) -> None:
+    both = {"title": "Canonical Regions of Views", "authors": ["Bo Park"], "year": 2016, "doi": "10.1000/446", "arxiv": "1901.00002"}
+    short = {"title": "Flow", "authors": ["Ann Kim"], "year": 2015, "doi": "10.1000/porous"}
+    named = {"title": "MVSNet", "authors": ["Yao Yao"], "year": 2018, "doi": "10.1000/mvs"}  # a short form, as a correction and another part look too
+    equal = {"title": "Editorial", "authors": ["Ann Kim"], "year": 2015, "doi": "10.1000/editorial"}
+    works = {
+        "10.1000/446": _found("W446", "Canonical Regions of Views", 2016, "Bo Park"),
+        "10.48550/arxiv.1901.00002": _found("W2", "Granular Flows of Dry Grains", 2019, "Eva Moser"),
+        "10.1000/porous": _found("W3", "Flow in Porous Media", 2015, "Bo Park"),
+        "10.1000/mvs": _found("W4", "MVSNet: Depth Inference for Unstructured Views", 2018, "Yao Yao"),
+        "10.1000/editorial": _found("W5", "Editorial", 2015, "Bo Park"),
+    }
+    api = FakeApi(
+        {http.request_url("api.openalex.org", f"/works/doi:{doi}"): work | {"doi": f"https://doi.org/{doi}"} for doi, work in works.items()}
+    )
+    collected = collect.collect(
+        project, [_list(tmp_path / "simple.yaml", both, short, named, equal)], project.parent / "cache", env={}, transport=api
+    )
+    assert collected.sources[0].notes == [
+        "the arxiv 1901.00002 of «Canonical Regions of Views» names «Granular Flows of Dry Grains» by Eva Moser, another work, and is left out",
+        "the doi 10.1000/porous of «Flow» names «Flow in Porous Media» by Bo Park; look whether that is the same work",
+        "the doi 10.1000/mvs of «MVSNet» names «MVSNet: Depth Inference for Unstructured Views» by Yao Yao; look whether that is the same work",
+        "the doi 10.1000/editorial of «Editorial» names «Editorial» by Bo Park; look whether that is the same work",
+    ]
+
+
+def test_a_failed_comparison_keeps_the_ids_and_is_noted_once(project: Path, tmp_path: Path) -> None:
+    def refused(url: str) -> tuple[int, bytes]:
+        asked.append(url)
+        return 403, b""
+
+    asked: list[str] = []
+    entries = [{"title": title, "authors": ["Ann Kim"], "year": 2020, "doi": f"10.1000/{title.lower()}"} for title in ("First", "Second")]
+    collected = collect.collect(project, [_list(tmp_path / "simple.yaml", *entries)], project.parent / "cache", env={}, transport=refused)
+    assert [entry["new"]["doi"] for entry in _entries(project)] == ["10.1000/first", "10.1000/second"]
+    (note,) = collected.sources[0].notes
+    assert note.startswith("the ids from «First» on are not compared")
+    assert len(asked) == 1
 
 
 @pytest.mark.usefixtures("project")

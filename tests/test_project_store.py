@@ -557,11 +557,13 @@ def test_a_write_folder_that_holds_a_project_file_is_refused(project_dir: Path) 
     (shared / paths.RECORDS).mkdir()
     (shared / paths.PROJECT_FILE).write_text("name: other\n", encoding="utf-8")
     paths.pdfs(project_dir).symlink_to(project_dir.parent, target_is_directory=True)
+    (project_dir / paths.LEFT_OUT).symlink_to(project_dir.parent, target_is_directory=True)
     nested = "holds records/project.yaml, so it is another project's folder; a writer writes only into its own project"
     assert violations(project_dir) == [
         f"project/: {nested}",
         "project/pdfs/: a symbolic link; a writer writes only into real folders",
         f"records/candidates/: {nested}",
+        "records/left_out/: a symbolic link; a writer writes only into real folders",
         f"records/reports/: {nested}",
     ]
 
@@ -739,17 +741,17 @@ def _answer(*items: str, work: str = ALPHA) -> dict[str, Any]:
 def test_a_short_answer_rests_on_stored_items_with_a_quote_and_every_other_source_is_named(project_dir: Path) -> None:
     def change(data: dict[str, Any]) -> None:
         transfer = {"text": "t", "locator": VERIFIED}
-        data["implementations"][0].update(how={"text": "h", "locator": UNVERIFIED}, transfer=transfer)  # one quote of two, the second
+        data["implementations"][0].update(how={"text": "h", "locator": UNVERIFIED}, transfer=transfer)  # one quote of two, the transfer's
         data["relations"][1]["citing"] = UNVERIFIED | {"quote": " "}
 
     mutate(project_dir, f"records/works/{ALPHA}.yaml", change)
-    mutate(project_dir, "records/project.yaml", lambda data: data.update(answer=_answer("relations[r1]", "implementations[I1]")))
+    mutate(project_dir, "records/project.yaml", lambda data: data.update(answer=_answer("relations[r1]", "implementations[I1].transfer")))
     assert store.load_project(project_dir).settings.answer is not None
     questions = "records/taxonomy/guiding_questions.yaml"
-    unquoted = ("display", "claims.result", "relations[r2]")  # no item of a quote, none stored, a blank one
+    unquoted = ("display", "claims.result", "relations[r2]", "implementations[I1]")  # no item of a quote, none stored, a blank one, none of its `how`
     mutate(project_dir, questions, lambda data: data[0].update(answer=_answer("relations[r99]", *unquoted)))
     found = violations(project_dir)
-    assert [line.split(": ")[1] for line in found] == [f"T1.answer.sources[{index}].item" for index in range(4)]
+    assert [line.split(": ")[1] for line in found] == [f"T1.answer.sources[{index}].item" for index in range(5)]
     assert [line.split(": ")[2] for line in found[1:]] == [f"{item!r} is no item with a quote of {ALPHA}" for item in unquoted]
     mutate(project_dir, questions, lambda data: data[0].update(answer=_answer("relations[r1]", work="2020_No_Work")))
     assert violations(project_dir) == [f"{questions}: T1.answer.sources[0].work: '2020_No_Work' is not a work key"]

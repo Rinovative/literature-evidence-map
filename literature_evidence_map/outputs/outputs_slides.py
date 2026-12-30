@@ -229,6 +229,7 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "results": "Zentrale Ergebnisse",
                 "scope": "Geltungsbereich",
                 "overview": "Literaturübersicht",
+                "origin": "Auswahl, gelesen von einem KI-Agenten · Zitate im PDF geprüft, ihre Deutung nicht",
                 "contents": "Inhalt",
                 "chapter": "Kapitel",
                 "topics": "Themen und Stufen",
@@ -258,7 +259,7 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "group_extends": "Erweitern sie",
                 "group_adopts": "Übernehmen etwas",
                 "group_uses": "Nutzen etwas daraus",
-                "compares": "vergleicht sich",
+                "compares": "vergleicht",
                 "group_compares": "Vergleichen sich damit",
                 "resource_uses": "nutzt",
                 "resource_describes": "beschreibt",
@@ -274,7 +275,8 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "more": "und {count} weitere",
                 "based": "baut auf {names} auf",
                 "based_more": "und {count} weiteren",
-                "arrow": "Ein Pfeil zeigt auf das, worauf aufgebaut oder womit verglichen wird. Die Seite steht im PDF am Anfang des Pfeils.",
+                "arrow": "Ein Pfeil zeigt auf das, worauf aufgebaut oder womit verglichen wird. "
+                "Die Seitenzahl gehört zum PDF der Arbeit, bei der der Pfeil beginnt.",
                 "code": "Kürzel",
                 "meaning": "Bedeutung",
                 "explanation": "Erklärung",
@@ -283,7 +285,7 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "slide": "Folie",
                 "citation": "Zitation",
                 "method": "Methode",
-                "mechanism": "Mechanismus",
+                "mechanism": "Beschreibung",
                 "tier": "Stufe",
                 "area": "Bereich",
                 "contribution": "Beitragsart",
@@ -305,6 +307,7 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "results": "Key results",
                 "scope": "Scope",
                 "overview": "Literature overview",
+                "origin": "A selection, read by an AI agent · quotes checked in the PDF, their interpretation not",
                 "contents": "Contents",
                 "chapter": "Chapter",
                 "topics": "Topics and tiers",
@@ -359,7 +362,7 @@ _LABELS: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "slide": "Slide",
                 "citation": "Citation",
                 "method": "Method",
-                "mechanism": "Mechanism",
+                "mechanism": "Description",
                 "tier": "Tier",
                 "area": "Area",
                 "contribution": "Contribution",
@@ -732,14 +735,18 @@ class _Deck:
         return None if path is None else f"../{common.paths.PDFS.as_posix()}/{quote(path)}"
 
     def slide(self, *, footer: bool = True) -> Slide:
-        """Add a blank slide with the footer (number, project title linked to slide 1, date); a figure slide without footer and master graphics."""
+        """Add a blank slide with the footer (number, project title linked to slide 1, date).
+
+        The cover, which shows title and date itself, has none, a figure slide neither footer nor master graphics.
+        """
         slide = self.deck.slides.add_slide(self.layout)
         number, title = len(self.deck.slides), self.project.settings.title
-        first = 1 if number > 1 else None  # the cover does not link to itself
+        if number == 1:
+            return slide
         if not footer:
             slide.element.set("showMasterSp", "0")  # no line or logo of the master peeks out under a narrower picture
         elif not self.template:
-            for left, width, text, link in ((0.75, 1.49, str(number), None), (2.24, 14.9, title, first), (18.04, 9.38, self.date, None)):
+            for left, width, text, link in ((0.75, 1.49, str(number), None), (2.24, 14.9, title, 1), (18.04, 9.38, self.date, None)):
                 self.text(slide, (left, _FOOTER_TOP, width, 0.6), texts.Text(text, _FOOTER_SIZE, color="grey", link=link), "footer")
         else:  # the layout's own placeholders, in the template's look; python-pptx clones none of them
             for layout_shape in self.layout.shapes:  # `_base` chose a layout whose placeholders are footer ones
@@ -757,7 +764,7 @@ class _Deck:
                 run = paragraph.add_run()
                 run.text, run.font.name, run.font.size = shown, _FONT, Pt(sized.size)
                 if kind == PP_PLACEHOLDER.FOOTER:
-                    self.link(shape.click_action, first)
+                    self.link(shape.click_action, 1)
         return slide
 
     def link(self, target: "ActionSetting | _Run", link: texts.Link) -> None:
@@ -1425,6 +1432,7 @@ def build_slides(  # noqa: PLR0913 - the project, its folder, the cache, and the
     deck.text(cover, (_LEFT, 4.8, _WIDTH, 1.0), texts.Text(words["overview"], 20, 14, bold=True), "cover")
     deck.text(cover, (_LEFT, 6.0, _WIDTH, 3.2), texts.Text(project.settings.title, 36, 24, bold=True, color="accent"), "cover: title")
     deck.text(cover, (_LEFT, 9.6, _WIDTH, 1.0), texts.Text(deck.date, 18, 14), "cover: date")
+    deck.text(cover, (_LEFT, 10.8, _WIDTH, 1.0), texts.Text(words["origin"], 14, 12), "cover: origin")
     opening = deck.opening(chapters, tables, overview, places, strip=bool(shown))
     for table in opening:
         deck.tables(table, {})

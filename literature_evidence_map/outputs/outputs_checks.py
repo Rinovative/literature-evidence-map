@@ -14,8 +14,9 @@ Responsibilities:
   - Name the statements a work's slide stores (`slide_statements`, each by its item path `slide.<name>`), which the deck
     marks by `item_status` and the check report counts and draws like every other statement
   - Give the short answers of a shown project (`shown_answers`): the project's own, then those of its guiding questions,
-    each with every primary quote of the items it rests on (an implementation has two); it is marked unless every such
-    item is `verified`
+    each with the primary quotes of the items it rests on, of an implementation only the one of what it does (`how`),
+    since what could be transferred answers no question unless the source names it, and with each confirmed further
+    passage of these items that adds a number of the answer; it is marked unless every such item is `verified`
   - Name the words every output shows for these states (`STATUS_LABELS`, `BIBLIOGRAPHY_LABELS`) and the two
     statuses they mark (`OPEN`)
 
@@ -31,10 +32,11 @@ This module does NOT:
 """
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Literal
 
+from literature_evidence_map import evidence
 from literature_evidence_map.project import project_checks as checks
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -97,12 +99,33 @@ def slide_statements(work: schema.Work) -> tuple[tuple[str, schema.Statement], .
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ShownAnswer:
-    """A short answer: its question (None for the project's own), its text, and each quote it rests on as work, item path and primary locator."""
+    """A short answer: its question (None for the project's own), its text, and each quote it rests on as work, item path and locator."""
 
     question: schema.GuidingQuestion | None
     text: str
     sources: tuple[tuple[schema.Work, str, schema.Locator], ...]
-    status: Status  # verified when every item it rests on is as a whole, else unverified
+    status: Status  # verified when every item it rests on is, else unverified
+
+
+def _telling(answer: str, items: Iterable[tuple[schema.Work, str]]) -> list[tuple[schema.Work, str, schema.Locator]]:
+    """Return the quotes to show below the answer: the primary ones of its items, and after them each confirmed further passage that adds a number.
+
+    It adds one when it holds a number of the answer that neither a primary quote nor a passage taken before holds.
+    """
+    primary = [(work, path, _quoted(work, path)) for work, path in items]
+    held = [locator.quote for *_, locators in primary for locator in locators]
+
+    def open_numbers(*further: str | None) -> int:
+        return len(evidence.numbers.missing_numbers(answer, [*held, *further], small=True))  # «1 of 4» is a finding too
+
+    shown: list[tuple[schema.Work, str, schema.Locator]] = []
+    for work, path, locators in primary:
+        shown += [(work, path, locator) for locator in locators]
+        for locator in checks.supporting_locators(work, path):
+            if locator.status in _VERIFIED and open_numbers(locator.quote) < open_numbers():
+                held.append(locator.quote)
+                shown.append((work, path, locator))
+    return shown
 
 
 def shown_answers(project: store.Project) -> tuple[ShownAnswer, ...]:
@@ -111,10 +134,9 @@ def shown_answers(project: store.Project) -> tuple[ShownAnswer, ...]:
     shown = []
     for question, answer in given:
         if answer is not None:
-            items = [(project.works[source.work], source.item) for source in answer.sources]
-            quotes = tuple((work, path, locator) for work, path in items for locator in _quoted(work, path))
+            items = [(project.works[source.work], checks.answer_item(source.item)) for source in answer.sources]
             verified = all(item_status(work, path) == "verified" for work, path in items)
-            shown.append(ShownAnswer(question, answer.text, quotes, "verified" if verified else "unverified"))
+            shown.append(ShownAnswer(question, answer.text, tuple(_telling(answer.text, items)), "verified" if verified else "unverified"))
     return tuple(shown)
 
 

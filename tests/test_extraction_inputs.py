@@ -2,8 +2,8 @@
 
 Responsibilities:
   - Check per kind of U+FFFE and unloadable character that the page file shows it so that a copied quote loads in YAML
-    and gets the quote check's status: `verified_normalized` across a joined word or a shown hyphen, `needs_review`
-    across a U+FFFD where the fuzzy stage accepts the passage, else `unverified`
+    and gets the quote check's status: `verified` across a control character, `verified_normalized` across a joined word or
+    a shown hyphen, `needs_review` across another U+FFFD where the fuzzy stage accepts the passage, else `unverified`
   - Check for a U+FFFE that ends a page that the next page's first character decides alike, that the next page is
     rendered as alone and that a quote copied across the page break gets the same status
 
@@ -34,7 +34,8 @@ from literature_evidence_map.extraction import extraction_inputs as inputs
         ("￾".join("ABCDEFGHIJKL"), "-".join("ABCDEFGHIJKL"), "verified_normalized"),
         ("GOOP￾3D", "GOOP�3D", "needs_review"),
         ("t0 + ￾t", "t0 + �t", "needs_review"),  # an unmapped formula glyph
-        ("x\x11y", "x�y", "needs_review"),
+        ("x\x11y", "x�y", "verified"),  # a control character, which the quote check reads so too
+        ("x\x0cy", "x y", "verified"),  # one that is whitespace for the quote check
         ("½￾example", "½�example", "needs_review"),  # a number sign, not a letter
     ],
 )

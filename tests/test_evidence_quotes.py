@@ -9,6 +9,8 @@ Responsibilities:
     stage, a hyphen before a space or a minus sign before a line break undone as line-break hyphenation, notation
     collapsed by normalization, a quote on the next page, fuzzy scores of part of the quote or window, signed numbers
     and quoted negations, and a rejected fuzzy hit that hides an eligible one
+  - Check the edges that are free without a space (a footnote digit after closing punctuation, Japanese text) with the cut
+    numbers beside them, and that a glyph the PDF does not name matches only as the replacement character
   - Check pdfium's mark between a letter and a non-lowercase letter read as a hyphen, and a digit or a real hyphen not
   - Check that a compound split at its hyphen at a line end (pdfium's mark or a hyphen, with several hyphens, beside a
     split word, under each page rule, located on one page) verifies with its hyphen only when the document writes it
@@ -89,11 +91,42 @@ def test_quote_starting_on_the_next_page_is_found_there_not_on_the_stated_page(f
         ("The sensor probe was held at 5", PROBE.replace("5 volts", "5.2 volts"), "unverified"),
         ("5 volts during every independent test.", PROBE.replace("5 volts", "-5 volts"), "unverified"),
         ("5 volts during every independent test.", PROBE.replace("5 volts", "1.5 volts"), "unverified"),
+        ("The sensor probe was held at 5.", PROBE.replace("5 volts", "5.2 volts"), "unverified"),
+        ("The sensor probe was held at 5:", PROBE.replace("5 volts", "5:20 volts"), "unverified"),
+        ("The sensor probe was held at .", PROBE.replace("5 volts", ".5 volts"), "unverified"),
+        ("The sensor probe was held at 五.", PROBE.replace("5 volts", "五.5 volts"), "unverified"),
+        ("各試験において路面の境界を画像から検出し精度は9", "各試験において路面の境界を画像から検出し精度は95%であった。", "unverified"),
     ],
-    ids=["inside-a-word", "digit-follows", "decimals-follow", "sign-precedes", "integer-part-precedes"],
+    ids=[
+        *("inside-a-word", "digit-follows", "decimals-follow", "sign-precedes", "integer-part-precedes"),
+        *("decimal-point-ends-it", "colon-ends-it", "bare-decimal-point-ends-it", "numeral-and-point-end-it", "digit-follows-in-japanese"),
+    ],
 )
 def test_match_inside_a_word_or_number_is_not_verified(quote: str, text: str, status: str) -> None:
     assert quotes.verify_quote(quote, (text,), 1).status == status
+
+
+@pytest.mark.parametrize(
+    ("quote", "text"),
+    [
+        (PROBE, f"{PROBE}3 The next sentence follows."),
+        (PROBE, f"{PROBE}\N{SUPERSCRIPT THREE} The next sentence follows."),
+        ("路面の境界を画像から検出する手法を提案し", "本研究では路面の境界を画像から検出する手法を提案し、評価した。"),
+        ("RoadNetは路面の境界を画像から検出する手法であり精度は", "提案するRoadNetは路面の境界を画像から検出する手法であり精度は95%である。"),
+        ("The samples were dried at 120 \N{REPLACEMENT CHARACTER}C for", "The samples were dried at 120 \x01C for two hours."),
+    ],
+    ids=["footnote-digit", "superscript-footnote", "japanese", "japanese-beside-latin-and-digit", "unnamed-glyph"],
+)
+def test_an_edge_without_a_space_and_an_unnamed_glyph_still_verify(quote: str, text: str) -> None:
+    assert quotes.verify_quote(quote, (text,), 1).status == "verified"
+    ((_, start, end),) = quotes.locate_quote(quote, text)
+    assert quotes.normalize(text[start:end]) == quote  # and map back onto the raw text
+
+
+@pytest.mark.parametrize("written", ["120 \N{DEGREE SIGN}C", "120 C"], ids=["named", "left-out"])
+def test_a_sign_the_page_does_not_name_is_never_guessed(written: str) -> None:
+    check = quotes.verify_quote(f"The samples were dried at {written} for two hours", ("The samples were dried at 120 \x01C for two hours.",), 1)
+    assert check.status == "needs_review"
 
 
 def test_every_occurrence_is_checked_for_boundaries() -> None:

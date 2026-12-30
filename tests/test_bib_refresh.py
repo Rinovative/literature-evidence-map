@@ -7,11 +7,13 @@ Responsibilities:
     confirmed Crossref miss and for a work without DOI by its OpenAlex id, nothing on a miss of both, and a failed
     request that leaves a new work without publication data and with a warning
   - Check the refresh of a project: a changed value replaced and an added one, a work without id, a miss and a failed
-    lookup kept byte for byte, a retry with the same cache that changes nothing, and the command's refusal on a project
-    where the lock cannot exclude a writer
+    lookup kept byte for byte, fields corrected by hand kept beside renewed ones, a retry with the same cache that
+    changes nothing, and the command's refusal on a project where the lock cannot exclude a writer
   - Check the split author names: a family name of two words found without case and accents, none for another count,
-    another person, a part of a word, an organisation, a name without given part or a comma; filled by the refresh
-    beside unchanged authors, label and key, and a stored split kept
+    another person, a part of a word, an organisation, a name without given part or a comma; filled by the refresh with
+    the citation label that follows them, beside unchanged authors and key, and a stored split kept
+  - Check the year of the printed issue: taken with its date for a journal article, new or refreshed (label included, key
+    kept), and not for a conference paper or an issue of the same year
   - Check that the refresh gives a filed PDF the address of its arXiv stamp only where its source names none
 
 Design principles:
@@ -133,6 +135,25 @@ def test_a_failed_request_leaves_a_new_work_without_publication_data_and_warns(t
 
 
 @pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ({"published-print": {"date-parts": [[2021, 3]]}}, (2021, "2021-03")),
+        ({"published-print": {"date-parts": [[2020, 11]]}}, (2020, "2020-06-01")),
+        ({"published-print": {"date-parts": [[2021, 3]]}, "type": "proceedings-article"}, (2020, "2020-06-01")),
+        ({}, (2020, "2020-06-01")),
+    ],
+    ids=["later-issue", "same-year", "conference", "online-only"],
+)
+def test_a_new_journal_article_takes_the_year_and_date_of_its_printed_issue(
+    tmp_path: Path, answer: dict[str, Any], expected: tuple[int, str]
+) -> None:
+    client = http.JsonClient(tmp_path, transport=FakeApi({f"{CROSSREF}/{DOI}": (200, {"message": MESSAGE | answer})}))
+    found = openalex.SourceWork("openalex", "W2", DOI, "Latent Flow", (), 2020, "2020-06-01", None, (), type="article")
+    data, _ = publication.enrich(client, found, {"title": "Latent Flow", "year": 2020, "publication_date": "2020-06-01"})
+    assert (data["year"], data["publication_date"]) == expected
+
+
+@pytest.mark.parametrize(
     ("authors", "registered", "expected"),
     [
         (["Jo Van Alpha", "J. MÜLLER-Lee"], [("Jo", "Van  Alpha"), ("Jana", "Muller Lee")], [("Van Alpha", "Jo"), ("MÜLLER-Lee", "J.")]),
@@ -191,21 +212,52 @@ def test_a_refresh_replaces_changed_data_keeps_what_it_cannot_look_up_and_change
     assert (works / "2020_Alpha_Flow.yaml").read_bytes() == written
 
 
-def test_a_refresh_fills_missing_author_names_beside_unchanged_authors_and_never_replaces_stored_ones(project: Path) -> None:
+def test_a_refresh_keeps_the_fields_corrected_by_hand_and_renews_the_others(project: Path) -> None:
     path = project / "records" / "works" / "2020_Alpha_Flow.yaml"
     stored = store.load_project(project).works["2020_Alpha_Flow"]
-    metadata = stored.metadata.model_copy(update={"authors": ["Jo Van Alpha"], "publication": CROSSREF_ONLY})
+    by_hand = {"type": "dissertation", "container": None, "corrected": ["type", "container"]}
+    held = schema.Publication.model_validate(CROSSREF_ONLY.model_dump() | by_hand | {"volume": "4"})
+    store.write_record(path, stored.model_copy(update={"metadata": stored.metadata.model_copy(update={"publication": held})}))
+    api = FakeApi({f"{CROSSREF}/{DOI}": (200, {"message": MESSAGE})})
+    outcomes = [bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] for _ in range(2)]
+    assert outcomes == ["2020_Alpha_Flow: replaced", "2020_Alpha_Flow: unchanged"]
+    renewed = store.load_project(project).works["2020_Alpha_Flow"].metadata.publication
+    assert renewed == held.model_copy(update={"volume": CROSSREF_ONLY.volume})
+
+
+def test_a_refresh_fills_missing_author_names_and_the_label_from_them_and_never_replaces_stored_ones(project: Path) -> None:
+    path = project / "records" / "works" / "2020_Alpha_Flow.yaml"
+    stored = store.load_project(project).works["2020_Alpha_Flow"]
+    metadata = stored.metadata.model_copy(update={"authors": ["Jo Van Alpha"], "citation_label": "Alpha (2020a)", "publication": CROSSREF_ONLY})
     before = stored.model_copy(update={"metadata": metadata})
     store.write_record(path, before)
     api = FakeApi({f"{CROSSREF}/{DOI}": (200, {"message": MESSAGE | {"author": [{"given": "Jo", "family": "Van Alpha"}]}})})
-    assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == "2020_Alpha_Flow: unchanged, author names added"
-    filled = metadata.model_copy(update={"author_names": [schema.AuthorName(family="Van Alpha", given="Jo")]})
+    assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == (
+        "2020_Alpha_Flow: unchanged, author names added, label corrected"
+    )
+    names = [schema.AuthorName(family="Van Alpha", given="Jo")]
+    filled = metadata.model_copy(update={"author_names": names, "citation_label": "Van Alpha (2020a)"})
     assert store.load_project(project).works["2020_Alpha_Flow"] == before.model_copy(update={"metadata": filled})
     own = metadata.model_copy(update={"author_names": [schema.AuthorName(family="Alpha", given="Jo Van")]})  # another split, set before
     store.write_record(path, before.model_copy(update={"metadata": own}))
     written = path.read_bytes()
     assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == "2020_Alpha_Flow: unchanged"
     assert path.read_bytes() == written
+
+
+def test_a_refresh_gives_the_year_of_the_printed_issue_to_record_and_label_and_keeps_the_key(project: Path) -> None:
+    path = project / "records" / "works" / "2020_Alpha_Flow.yaml"
+    stored = store.load_project(project).works["2020_Alpha_Flow"]
+    before = stored.model_copy(
+        update={"metadata": stored.metadata.model_copy(update={"citation_label": "Alpha (2020a)", "year": 2020, "publication": CROSSREF_ONLY})}
+    )
+    store.write_record(path, before)
+    api = FakeApi({f"{CROSSREF}/{DOI}": (200, {"message": MESSAGE | {"published-print": {"date-parts": [[2021]]}}})})
+    assert bib_refresh.refresh(project, project.parent / "cache", env={}, transport=api)[0] == (
+        "2020_Alpha_Flow: unchanged, year of its issue, label corrected"
+    )
+    dated = before.metadata.model_copy(update={"year": 2021, "publication_date": None, "citation_label": "Alpha (2021a)"})
+    assert store.load_project(project).works["2020_Alpha_Flow"] == before.model_copy(update={"metadata": dated})
 
 
 def test_a_refresh_gives_a_filed_pdf_without_an_address_that_of_its_arxiv_stamp_and_keeps_every_other_source(project: Path) -> None:

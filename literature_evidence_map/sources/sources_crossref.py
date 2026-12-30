@@ -7,7 +7,8 @@ Design principles:
   - An answer belongs to the queried DOI only when its `message.DOI` is that DOI after normalisation; an answer without
     it or with another DOI is refused, never taken for the queried work
   - Authors are `given family`, with the family name kept beside it, or `name` for an organisation; the year and date come
-    from `issued.date-parts`, the date only when it has a month
+    from `issued.date-parts`, those of a journal article's printed issue from `published-print.date-parts`, the date only
+    when it has a month
   - A field the answer lacks or holds in another type is empty, never guessed: a date counts only as an object whose
     `date-parts` starts with a list that starts with an integer (no boolean)
 
@@ -15,7 +16,7 @@ This module does NOT:
   - Search by title, read reference lists or send requests itself (sources_http)
 
 Notes:
-  Answer fields read: `message.DOI`, `message.title[0]`, `message.author[].given|family|name`, `message.issued.date-parts[0]`,
+  Answer fields read: `message.DOI`, `message.title[0]`, `message.author[].given|family|name`, `message.issued|published-print.date-parts[0]`,
   `message.container-title[0]`, `message.type`, `message.URL`, and the publication data `message.volume|issue|page|
   article-number|publisher`.
 
@@ -44,9 +45,9 @@ def _numbers(date: object) -> list[int]:
     return numbers
 
 
-def _date(message: dict[str, Any]) -> tuple[int | None, str | None]:
-    """Return the year and the `YYYY-MM[-DD]` date of `issued.date-parts`; the date is None without a month."""
-    numbers = _numbers(message.get("issued"))
+def _date(value: object) -> tuple[int | None, str | None]:
+    """Return the year and the `YYYY-MM[-DD]` date of a date object's `date-parts`; the date is None without a month."""
+    numbers = _numbers(value)
     if not numbers:
         return None, None
     date = f"{numbers[0]:04d}" + "".join(f"-{number:02d}" for number in numbers[1:3]) if len(numbers) > 1 else None
@@ -97,7 +98,7 @@ def _first(value: object) -> str | None:
 
 def _work(message: dict[str, Any], normalized: str) -> openalex.SourceWork:
     """Return the `SourceWork` of a Crossref message object for the normalised DOI."""
-    year, date = _date(message)
+    year, date = _date(message.get("issued"))
     entries, url = message.get("author"), message.get("URL")
     authors = [author for entry in (entries if isinstance(entries, list) else []) if (author := _author(entry))]
     text = {name: value for name in _TEXTS if isinstance(value := message.get(name), str)}
@@ -120,4 +121,5 @@ def _work(message: dict[str, Any], normalized: str) -> openalex.SourceWork:
         article_number=text.get("article-number"),
         publisher=text.get("publisher"),
         families=tuple(family for _, family in authors),
+        printed=_date(message.get("published-print")) if text.get("type") == "journal-article" else (None, None),
     )

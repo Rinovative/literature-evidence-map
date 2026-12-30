@@ -11,8 +11,9 @@ Responsibilities:
 Design principles:
   - An agent reads and writes files here and runs nothing; its update files `<key>.yaml` enter the project through `store`
   - Every allowed value in the reading order, its example included, comes from the project as loaded for this call
-  - What is filed stays: the page file names the filed values, links, claims, matrix columns, implementations and relations,
-    which the reading order has an agent leave out of its file, so a second reading of a named work only adds
+  - What is filed stays: the page file names the filed values, links, claims, matrix scope and columns, slide texts,
+    implementations and relations, which the reading order has an agent leave out of its file, so a second reading of a named
+    work only adds; a check corrects, stored implementations only through its answer, since their list is replaced whole
   - The first reading of a work is not lost: its update file refuses the replacement as long as the work has no claim; the
     update file of a work read again goes with the folder, since nothing shows whether it was stored
   - The works follow the project's one sorting, so neighbours in the list are related
@@ -22,7 +23,8 @@ This module does NOT:
 
 Notes:
   The update file is the one `store` takes in the data format version 3: an assignment names its guiding question by id,
-  a field not given stays, and `add_implementations` and `add_relations` leave the stored items as they are.
+  a field not given stays, `add_implementations` and `add_relations` leave the stored items as they are, and
+  `update_relations`, which a check writes, changes the given fields of a stored relation.
 
 """
 
@@ -37,6 +39,7 @@ import yaml
 
 from literature_evidence_map import common, evidence
 from literature_evidence_map.outputs import outputs_checks as checks
+from literature_evidence_map.project import project_checks
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_sorting as sorting
 from literature_evidence_map.project import project_store as store
@@ -47,9 +50,10 @@ from . import extraction_inputs as inputs
 WORK_LIST, BRIEF, TARGETS = "works.md", "brief.md", "targets.md"
 _PAGES = "pages"  # the page-text folder of the cache folder, as `sources_identify` keeps it
 _HELD = "another writer of the project runs"
-_LANGUAGES: Mapping[schema.Language, str] = {"de": "German", "en": "English"}
+_LANGUAGES: Mapping[schema.Language, str] = {"de": "German (ss, never ß, as the outputs' own words)", "en": "English"}
 _FILED = ("tier", "cluster", "area", "method", "method_short", "contribution", "also_clusters", "method_tags")  # the reader's fields
 _QUOTE = "verbatim passage of the body, 20 letters or more"
+_QUOTE_LINE = re.compile(r"^( *(?:- )?)quote: (.+)$", re.MULTILINE)  # of the example, which shows a quote as a block
 # an address on a site that holds code, weights or data, read on over a line end after `/`, `-` or `_`
 _LINK = re.compile(
     r"(?:github\.com|gitlab\.com|bitbucket\.org|sourceforge\.net|huggingface\.co|zenodo\.org|figshare\.com|osf\.io|codeocean\.com|kaggle\.com)"
@@ -67,18 +71,21 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
   `core` follows the tier and is given with it; without tiers it is true for a work at the heart of the topic. Leave out a field whose list is not
   below, and `method` when no listed one fits. `method_short` is the term of `display.title` by itself.
 - What is filed stays: your file leaves out everything that the lines `Filed:` at the top of `<key>.txt` name (values, texts, claim slots, matrix
-  columns, implementations, relations). Add only what the paper gives beyond it: a missing slot or cell, another approach, a further relation. Where
-  you would decide otherwise, say so in your answer.
+  scope and columns, implementations, relations). Add only what the paper gives beyond it: a missing slot or cell, another approach, a further
+  relation. Where you would decide otherwise, say so in your answer.
 - `display`: `title`, the name of the work on the map, for every work a term, ` · ` and what the work is, in the paper's own words and language,
-  never translated. The term is the abbreviation the authors give their own model, method, software or data, then its words («FNO · Fourier Neural
-  Operator»). Without one of their own it is the method the work is built on, by its usual abbreviation or name, then up to about six words of the
-  title without that term («FEM · Crack growth in welded joints»; «Review · …» for a review). Where `targets.md` shows works on
-  the same method, take the term in their spelling. `description`, one sentence on what the work does and why it matters for this project, and 2 to
-  5 `keywords`, first the two that say most about the work: the map names them below its title.
+  never translated. The term is the first of these that the work has: (1) the abbreviation the authors give their own model, method, software or
+  data, then its words («FNO · Fourier Neural Operator»); (2) the one method the work is built on, by its usual abbreviation or name, then up to
+  about six words of the title without that term («FEM · Crack growth in welded joints»); (3) the kind of the work, then what it looks at
+  («Review · …», «Comparison · NeRF and photogrammetry on a church portal», «Field test · …», «Lab test · …»). A method the work only tests beside
+  others is not the one it is built on. Where `targets.md` shows works with the same term, take it in their spelling.
+  `description`, one sentence on what the work does and why it matters for this project, and at least 2 `keywords`, every one that a search for this
+  work should find, first the two that say most about the work: the map names them below its title.
 - `claims`: `result` where the project uses it, any other slot only when the paper states it.
 - `add_implementations`: one, or two for two separate approaches, each with 1 to 3 `assignments` of a building block to the guiding question it
   serves.
-- `matrix`: only cells the paper supports, each with its quote and a code of the column's own matrix; join several codes of a cell with `+`.
+- `matrix`: only cells the paper supports, each with its quote and a code of the column's own matrix; join several codes of a cell with `+`. The codes
+  `\N{EN DASH}` and `?` take no quote.
 - `add_relations`: only to works of `targets.md` in this folder, which lists the key, the term and the title of every work of the project; read it
   when a paper builds on, compares itself with or cites work that could be one of them.
 - `links`: the code (`code`), weights (`weights`) or data (`access`, with `kind: data`) the authors publish for this work, not the software of others
@@ -87,9 +94,13 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 
 ## Quotes
 - Copy a quote verbatim from one page, at least 20 letters, without a formula, a line number of your reading tool or a `=== page N ===` line.
-- `quote` is the passage a reader sees first, the `supporting` ones are folded below it: choose the one that by itself says most of what the
-  statement says, a whole sentence rather than a fragment. Take it from the body: results, method, conclusion or a caption; abstract and introduction
-  serve only as a further passage, or where the statement stands nowhere else.
+- A `\N{REPLACEMENT CHARACTER}` in the text is a sign the PDF does not name: take a passage without it where one says the same, otherwise copy it as
+  it stands.
+- `quote` is the passage a reader sees first, and its page the one the outputs name; the `supporting` ones are folded below it: choose the one that
+  by itself says most of what the statement says, a whole sentence rather than a fragment. Take it from the body: results, method, conclusion or a
+  caption; abstract and introduction serve only as a further passage, or where the statement stands nowhere else.
+- A count says what it counts: who and where, what the total holds and what was left out before counting (alarms with or without the tests, falls
+  at home or in every setting, a failed run). A result that holds for one of several objects names that object.
 - Every part of a statement stands in one of its quotes: the finding, what it is compared with, the condition it holds under. Add a `supporting`
   passage for each part `quote` leaves open, as many as that takes and none that only repeats. Drop a part no passage holds.
 - More passages never make a statement longer: it stays one short sentence with the one finding that counts for this project.
@@ -107,10 +118,11 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 - Check the entry in the reference list first: a conference version with a journal version of its own or a second part is another work, the
   preprint and the published version of one paper are the same.
 - A relation filed as `cites` that the text shows to be `uses`, `extends` or `compares` goes into your answer with its quote and page, not into your
-  file: only the main session changes a filed relation.
+  file: a reading only adds (a check changes it in its file, see «Check»).
 
 ## Update file
-The shape of `<key>.yaml`; the values are examples, the texts yours. Put a text that holds a colon or a quotation mark in quotes.
+The shape of `<key>.yaml`; the values are examples, the texts yours. Write every quote as below, after `>-` on a line of its own, since a colon, a
+quotation mark or a `#` in it breaks the file otherwise; put another text that holds one of them in quotes.
 
 ```yaml
 {example}```
@@ -127,15 +139,55 @@ missing the work is stored already: read its record `../works/<key>.yaml` instea
 2. Read around the quotes in `<key>.txt`, also when they carry it: does the paper say it so, in this strength and for this case (in simulation or on
    the machine, one variant or all, done or planned, which data)?
 
+Look at the keywords, too (does the work really deal with each; is one missing that a search needs), and at `display.description`, which has no
+quote: does the paper say every part of it?
+
 Correct the entry in `<key>.yaml`, here also what is filed: add the passage that holds an open part, put a better one first, or change the text to
 what the paper says. A matrix cell has one quote and no `supporting`: take a better passage or say less. Change nothing that is right.
 
-For a stored work write a `<key>.yaml` that holds only what you correct, in the shape above, each text with all its quotes. What you would correct in
-a stored relation, implementation, slide or matrix scope goes into your answer with its id or field, the text, the quote and its page, since only the
-main session changes those.
+For a stored work write a `<key>.yaml` that holds only what you correct, in the shape above, each statement with all its quotes and `keywords` as the
+whole list, since it replaces the stored one. The matrix scope, slide texts and stored relations take this shape; `quote`, `page` and `place` stand
+beside the text, not under `locator` or `citing` as in the record:
+
+```yaml
+works:
+- key: <key>
+  matrix:
+    scope:
+      text: One statement.
+      quote: >-
+        verbatim passage
+      page: 4
+      place: Sec. 3
+  slide:
+    core:  # or problem, results, scope: only the wrong ones
+      text: One statement.
+      quote: >-
+        verbatim passage
+      page: 2
+      place: Sec. 2
+  update_relations:
+  - id: r1  # of the record
+    role: compares
+    detail: What it compares.
+    quote: >-
+      verbatim passage
+    page: 7
+    place: Table 3
+    supporting:
+    - quote: >-
+        verbatim passage
+      page: 5
+      place: Table 2
+```
+
+A relation entry has its `id` and only the fields that change; `supporting` replaces the stored further passages, so repeat those you keep, and
+`page` and `place` go with a `quote`. A stored implementation stays out of your file, since its list is replaced whole: what you would correct in it
+goes into your answer with its name, the text, the quote and its page.
 
 Answer with one line per key instead of the above: how many statements, and how many of them, as you found them, were only partly carried by their
-quotes and how many wrong (the paper does not say it or says it otherwise); below it one line for each of these with what you did.
+quotes and how many wrong (the paper does not say it or says it otherwise); below it one line for each of these with what you did, and one for each
+correction of a stored implementation.
 """
 
 
@@ -227,9 +279,9 @@ def example(project: store.Project) -> dict[str, Any]:
         entry["claims"] = {first: {"text": "One statement.", **quoted, "supporting": supporting}} | {
             name: {"text": "One statement.", **quoted} for name in others
         }
-    if matrix := next((entry for entry in settings.matrices if entry.columns and entry.codes), None):  # the first with a cell to fill
-        column = matrix.columns[0].key
-        entry["matrix"] = {"cells": {column: matrix.codes[0].code}, "quotes": {column: quoted}}
+    cells = ((matrix.columns[0].key, code.code) for matrix in settings.matrices if matrix.columns for code in matrix.codes)
+    if cell := next((cell for cell in cells if cell[1] not in project_checks.NO_EVIDENCE_CODES), None):  # one that takes a quote
+        entry["matrix"] = {"cells": dict([cell]), "quotes": {cell[0]: quoted}}
     if taxonomy.building_blocks and taxonomy.guiding_questions:
         question = taxonomy.guiding_questions[0]
         entry["add_implementations"] = [
@@ -252,6 +304,7 @@ def example(project: store.Project) -> dict[str, Any]:
 def render_brief(project: store.Project) -> str:
     """Return the reading order of the project as Markdown: the rules, the shape of the update file and the current lists."""
     shape = yaml.safe_dump(example(project), allow_unicode=True, sort_keys=False, width=10**6)
+    shape = _QUOTE_LINE.sub(lambda line: f"{line[1]}quote: >-\n{' ' * (len(line[1]) + 2)}{line[2]}", shape)
     brief = _BRIEF.format(title=project.settings.title, language=_LANGUAGES[project.settings.language], example=shape)
     return "\n".join([brief.rstrip("\n"), *_lists(project), ""])
 
@@ -268,8 +321,9 @@ def _chosen(project: store.Project, keys: Sequence[str]) -> list[schema.Work]:
 def _filed(work: schema.Work, *, tiers: bool) -> str:
     """Return the lines of a work's page file that name what is filed so far, empty without anything.
 
-    One line names the values of the classification (`_FILED`, `core`), the link lists, the display texts, the claim slots
-    and the matrix columns with a code, one each implementation with its blocks, and one the relations.
+    One line names the values of the classification (`_FILED`, `core`), the link lists, the display texts, the claim slots,
+    the matrix columns with a code, the matrix scope and the slide texts, one each implementation with its blocks, and one
+    the relations.
     """
     values = [(name, getattr(work.classification, name)) for name in _FILED]
     named = [f"{name} {' and '.join(value) if isinstance(value, list) else value}" for name, value in values if value]
@@ -280,6 +334,8 @@ def _filed(work: schema.Work, *, tiers: bool) -> str:
     named += [f"display.{name}" for name in ("description", "keywords") if getattr(work.display, name)]
     named += [f"claims.{slot}" for slot, claim in work.claims if claim is not None]
     named += [f"matrix.{column}" for column, code in work.matrix.cells.items() if code is not None]
+    named += ["matrix.scope"] if work.matrix.scope else []
+    named += [f"slide.{name}" for name, text in work.slide or () if name != "figures" and text]
     lines = [", ".join(named)] if named else []
     for item in work.implementations:
         blocks = ", ".join(dict.fromkeys(assignment.block for assignment in item.assignments))

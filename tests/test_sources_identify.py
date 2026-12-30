@@ -20,9 +20,11 @@ Responsibilities:
     the work found is the provider's answer as given, its year included: OpenAlex's without a Crossref request,
     Crossref's where OpenAlex does not know the DOI (its publication data as given), and for an answer under another
     DOI that OpenAlex confirms (an alias) the answer of that DOI
+  - Check when a found work is the one of a given title and author (`compared`)
   - Check the metadata of a first identification (`identified_metadata`): title and author names cleaned, an empty or
     blank source value left out, a blank open-access URL as None, and the source in `identified_from`
   - Check that a cache folder inside a project is refused before its `pages/` is created, and the code span of `literal`
+  - Check which lines are the reference heading the text is cut at (`before_references`)
   - Offer the PDF builder, the fake API, the OpenAlex answer and record builders and the project settings to the import's
     tests
 
@@ -146,10 +148,15 @@ def cache(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    "line", ["7. References and notes", "[References]", "List of references", "Literatur", "Literaturverzeichnis", "Literature cited"]
+    "line",
+    ["7. References and notes", "[References]", "List of references", "Literatur", "Literaturverzeichnis", "Literature cited", "■ REFERENCES"],
 )
 def test_the_references_start_at_a_line_that_is_their_heading(line: str) -> None:
     assert identify.before_references([f"Text.\r\n{line}\r\nMore.", "Next page."]) == ["Text.\r\n", ""]
+
+
+def test_a_number_on_the_line_before_the_reference_heading_is_no_part_of_it() -> None:
+    assert identify.before_references(["Text.\r\n2021\r\nReferences\r\nMore."]) == ["Text.\r\n2021\r\n"]
 
 
 def test_a_sentence_that_opens_with_a_word_of_a_reference_heading_is_none() -> None:
@@ -445,6 +452,25 @@ def test_a_pdf_doi_openalex_does_not_know_identifies_the_work_as_crossref_gives_
         families=("Brown",),
     )
     assert (doi, found, reason) == ("10.1000/beta", given, "")
+
+
+@pytest.mark.parametrize(
+    ("title", "authors", "fit"),
+    [
+        ("flow fields: part I", ["A. Smith"], "same"),  # the same letters
+        ("Flow Fields: Part I", [], "same"),
+        ("Flow Fields: Part I", ["Bo Park"], "doubt"),
+        ("Flow Fields: Part II", ["Ann Smith"], "doubt"),  # another part of the series, though the letters of part I stand in it
+        ("Correction to: Flow Fields: Part I", ["Ann Smith"], "doubt"),
+        ("Flow Fields", ["Ann Smith"], "doubt"),  # a short form or the part before
+        ("Flow Field: Part I", ["Bo Park"], "doubt"),
+        ("Structure from Motion", ["Ann Smith"], "doubt"),
+        ("Structure from Motion", ["Bo Park"], "another"),
+    ],
+)
+def test_a_found_work_is_the_given_one_only_with_its_title_and_its_author(title: str, authors: list[str], fit: str) -> None:
+    found = openalex.SourceWork("openalex", "W1", "10.1000/one", "Flow Fields: Part I", ("Ann Smith",), 2020, None, None, ())
+    assert identify.compared(found, title, authors) == fit
 
 
 def test_a_crossref_answer_for_another_doi_is_refused(cache: Path) -> None:

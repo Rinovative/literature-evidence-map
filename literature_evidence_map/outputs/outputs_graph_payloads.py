@@ -43,12 +43,12 @@ Notes:
     4. Derived values: `dateKey` from the publication date (YYYYMMDD, YYYYMM00, else year * 10000,
       else 0), `dateRank` from the projection's chronology (newest first), `methodPaths` from the hierarchy relations
       (question <- guiding group that is no child of another of its groups, then child groups down to the member
-      blocks that hold an assignment of the question's task, sorted), the atlas entries of non-work nodes
+      blocks that hold an assignment to the question, themselves or in a special case, sorted), the atlas entries of non-work nodes
       from the projection's placement; `basis`, guide `groups` and `methodBranches` are not written.
     5. Relation tables: per (work, target) pair the relation with the smallest id is the `edges` row, later ones are
       `additionalPaperRoles` rows; role `adopts` is an `inheritance` row (without implementation endpoints
       and component labels), role `uses_block` a `componentUses` row; rows, also a resource's connections, are in
-      relation-id order and assignment rows of an implementation in (block, task) order; a relation the projection
+      relation-id order and assignment rows of an implementation in (block, question) order; a relation the projection
       diagnoses as a self-reference has no row, so the page draws no edge for it.
     6. Resource sources: a row's `source` is the resource's `origin_url`, a connection's its link's origin.
     7. A PDF link is `pdf_base` plus the PDF's path below `pdfs/` (`pdf_paths`), percent-encoded with `/` kept; without
@@ -112,7 +112,8 @@ _PAGE_WEIGHTS: Mapping[str, schema.WeightKey] = {  # renderer edge type -> weigh
 _WORDS: Mapping[str, Mapping[str, Any]] = {
     "de": {
         "check": {
-            "title": "Prüfstand",
+            "title": "Prüfstatus",
+            "evidence": "Zitate und Prüfstatus",  # the fold of a box with its evidence items
             "all": "alle",
             **checks.STATUS_LABELS["de"],
             "status": dict(checks.STATUS_LABELS["de"]),
@@ -163,6 +164,7 @@ _WORDS: Mapping[str, Mapping[str, Any]] = {
     "en": {
         "check": {
             "title": "Check status",
+            "evidence": "Quotes and check status",
             "all": "all",
             **checks.STATUS_LABELS["en"],
             "status": dict(checks.STATUS_LABELS["en"]),
@@ -310,6 +312,11 @@ class _Adapter:
             "authors": list(work.authors),
         } | ({"preprint": True} if work.preprint else {})
 
+    def online(self, work: graph_data.WorkFacts) -> list[dict[str, Any]]:
+        """Return the links to a work online: its page behind the DOI, then the stored ones, so a page passed on without PDFs still leads to it."""
+        page = [{"label": self.words["target"]["web"], "url": schema.doi_url(work.doi)}] if work.doi else []
+        return page + [_link(link) for link in work.access]
+
     def idea(self, item: graph_data.ImplementationFacts) -> dict[str, Any]:
         identifier = f"{item.work}/implementations[{item.id}]"
         how, locator = self.evidence[identifier], self.first(identifier)
@@ -317,7 +324,7 @@ class _Adapter:
         if pdf := self.pdf(work):
             target = {"url": pdf, "kind": "pdf", "label": self.words["target"]["pdf"]}
         else:
-            web = f"https://doi.org/{work.doi}" if work.doi else ""
+            web = schema.doi_url(work.doi) if work.doi else ""
             target = {"url": web, "kind": "web", "label": self.words["target"]["web"]}
         return {
             "id": item.id,
@@ -347,7 +354,7 @@ class _Adapter:
                 if found is None or target is None:
                     msg = f"assignment {relation.id} names no implementation or no block node"
                     raise ValueError(msg)
-                comparisons[found.group(1)].append({"task": relation.text, "approach": target.label, "block": target.id})
+                comparisons[found.group(1)].append({"question": relation.text, "approach": target.label, "block": target.id})
             elif relation.kind == "hierarchy" and relation.role == "hierarchy":
                 evidence = [found.group(1) for name in relation.evidence if (found := _IMPLEMENTATION.search(name))]
                 tables["componentHierarchy"].append({"a": relation.target, "b": relation.source, "d": relation.text, "evidence": evidence})
@@ -388,9 +395,9 @@ class _Adapter:
         return row | {"connections": connections}
 
     def method_paths(self) -> dict[str, list[list[str]]]:
-        """Return every question's paths to the blocks that hold an assignment of its task, sorted (module notes, difference 4)."""
-        links: dict[str, defaultdict[str, list[str]]] = {role: defaultdict(list) for role in ("guides", "children", "members")}
-        held: set[tuple[str, str]] = set()  # (task, block) of every assignment
+        """Return every question's paths to the blocks that lead to an assignment to it, sorted (module notes, difference 4)."""
+        links: dict[str, defaultdict[str, list[str]]] = {role: defaultdict(list) for role in ("guides", "children", "members", "hierarchy")}
+        held: set[tuple[str, str]] = set()  # (question, block) of every assignment
         for relation in self.graph.relations:
             if relation.kind == "hierarchy" and relation.role in links and relation.target in self.nodes:
                 links[relation.role][relation.source].append(relation.target)
@@ -401,6 +408,10 @@ class _Adapter:
         for group, targets in links["guides"].items():
             for question in targets:
                 questions[question].append(group)
+
+        def leads(question: str, block: str, seen: tuple[str, ...] = ()) -> bool:  # directly or through a special case
+            cases = (case for case in links["hierarchy"][block] if case not in seen)
+            return (question, block) in held or any(leads(question, case, (*seen, block)) for case in cases)
 
         def walk(group: str, trail: tuple[str, ...]) -> list[list[str]]:
             if group in trail:  # a cycle of child groups ends the trail
@@ -413,8 +424,7 @@ class _Adapter:
         for question in sorted(node.id for node in self.graph.nodes if node.kind == "question"):  # every question, also without paths
             groups = questions[question]
             nested = {step for group in groups for path in walk(group, ()) for step in path[1:-1]}  # reached through a parent group
-            task = self.nodes[question].task
-            found = [path for group in groups if group not in nested for path in walk(group, ()) if (task, path[-1]) in held]
+            found = [path for group in groups if group not in nested for path in walk(group, ()) if leads(question, path[-1])]
             paths[question] = sorted(found)
         return paths
 
@@ -593,7 +603,7 @@ def page_payloads(
     """
     adapter = _Adapter(graph, pdf_base, pdf_paths)
     bounds = geometry.bounds or (0.0, 0.0, 0.0, 0.0)
-    web_access = {node.id: [_link(link) for link in node.work.access] for node in graph.nodes if node.work is not None and node.work.access}
+    web_access = {node.id: links for node in graph.nodes if node.work is not None and (links := adapter.online(node.work))}
     payloads = {
         "dataset": adapter.dataset(),
         "atlas": adapter.atlas(geometry),

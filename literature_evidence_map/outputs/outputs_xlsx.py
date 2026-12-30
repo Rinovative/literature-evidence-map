@@ -152,7 +152,7 @@ _ABOUT: Mapping[str, tuple[str, str]] = MappingProxyType(
 _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
         "key": ("Schlüssel", "Key"),
-        "label": ("Zitierlabel", "Citation label"),
+        "label": ("Zitation", "Citation"),
         "title": ("Titel", "Title"),
         "year": ("Jahr", "Year"),
         "tier": ("Stufe", "Tier"),
@@ -162,7 +162,7 @@ _HEADERS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "method_short": ("Begriff", "Term"),
         "area": ("Bereich", "Area"),
         "contribution": ("Beitragsart", "Contribution"),
-        "mechanism": ("Mechanismus", "Mechanism"),
+        "mechanism": ("Beschreibung", "Description"),
         "result": ("Ergebnis", "Result"),
         "limit": ("Geltungsbereich", "Limit"),
         "code": ("Code", "Code"),
@@ -201,8 +201,8 @@ _WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "adopts": ("übernimmt aus", "adopts from"),
         "uses": ("verwendet", "uses"),
         "links": (
-            "Das Zitierlabel öffnet das abgelegte PDF, der Schlüssel die Webseite der Arbeit (ihre DOI).",
-            "The citation label opens the filed PDF, the key the work's web page (its DOI).",
+            "Die Zitation öffnet das abgelegte PDF, der Schlüssel die Webseite der Arbeit (ihre DOI).",
+            "The citation opens the filed PDF, the key the work's web page (its DOI).",
         ),
         "order": (
             "Arbeiten und Matrizen stehen in der Reihenfolge der Präsentation: nach Stufe, Thema und Unterthema, darin die neuesten zuerst.",
@@ -318,8 +318,8 @@ def _web(addresses: Iterable[str]) -> str | None:
 
 def _page(metadata: schema.Metadata) -> str | None:
     """Return the address of the work's web page (module notes), None without one."""
-    if doi := schema.normalize_doi(_text(metadata.doi or "")):
-        return f"https://doi.org/{quote(doi, safe='/')}"
+    if doi := _text(metadata.doi or ""):
+        return schema.doi_url(doi)
     opened = metadata.open_access.url if metadata.open_access else None
     record = f"https://openalex.org/{metadata.openalex_id}" if metadata.openalex_id else None
     return _web(filter(None, (opened, record)))

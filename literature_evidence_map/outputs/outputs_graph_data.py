@@ -59,9 +59,10 @@ Notes:
   Relation items: `relations[<id>]` and `implementations[<id>].assignments[<block>]` of a work; `described_by` and
   `work_links[<id>]` of a resource; `guides[<question>]`, `members[<block>]`, `children[<group>]` of a method group and
   `hierarchy[<child>]` of a building block. A key that repeats in its list numbers its rows `#<n>` from 1
-  (`hierarchy[K2]#1`) in the order of their content (an assignment's task, a hierarchy row's detail and evidence), so
+  (`hierarchy[K2]#1`) in the order of their content (an assignment's question, a hierarchy row's detail and evidence), so
   each row keeps its own id whatever the input order. The support of a taxonomy node is that of every node it reaches
-  downwards (question to group, group to block and subgroup, block to child block), each counted once.
+  downwards (group to block and subgroup, block to child block), each counted once; that of a guiding question is the
+  works that answer it, each once, and only where none does that of its method groups.
   An evidence item's `label` is the record's own name of the item: an implementation's name; other items have none.
 
 """
@@ -508,7 +509,7 @@ def _relations(project: store.Project) -> tuple[list[GraphRelation], list[str]]:
     """Return every relation record and the invalid evidence references of the block hierarchy.
 
     A typed relation or resource link is its own evidence item (the same `<owner>/<item>` id), an assignment the
-    evidence item of its implementation and, as its text, the task of its guiding question, a block hierarchy step those
+    evidence item of its implementation and, as its text, the node id of its guiding question, a block hierarchy step those
     of the implementations it names. Repeated rows of a key are numbered in the order of their content (module notes).
     """
     found: list[GraphRelation] = []
@@ -529,7 +530,6 @@ def _relations(project: store.Project) -> tuple[list[GraphRelation], list[str]]:
         supporting = (identifier,) if evidence is None else evidence
         found.append(GraphRelation(identifier, owner, item, kind, role, owner, target, weight, text, supporting, origin))
 
-    tasks = {question.id: question.task for question in project.taxonomy.guiding_questions}
     for work in project.works.values():
         for relation in work.relations:
             target = node_id("block", relation.target) if relation.role == "uses_block" else relation.target
@@ -537,9 +537,9 @@ def _relations(project: store.Project) -> tuple[list[GraphRelation], list[str]]:
             add("relation", work.key, f"relations[{relation.id}]", relation.role, target, weight, relation.detail)
         for implementation in work.implementations:
             path = f"implementations[{implementation.legacy_id}]"
-            steps = sorted((assignment.block, tasks[assignment.question]) for assignment in implementation.assignments)
-            for (block, task), item in zip(steps, _items(f"{path}.assignments", [block for block, _ in steps]), strict=True):
-                add("assignment", work.key, item, "assignment", node_id("block", block), "block", task, (f"{work.key}/{path}",))
+            steps = sorted((assignment.block, node_id("question", assignment.question)) for assignment in implementation.assignments)
+            for (block, question), item in zip(steps, _items(f"{path}.assignments", [block for block, _ in steps]), strict=True):
+                add("assignment", work.key, item, "assignment", node_id("block", block), "block", question, (f"{work.key}/{path}",))
     for resource in project.resources.values():
         owner = node_id("resource", resource.key)
         if (described := resource.described_by) is not None:
@@ -609,14 +609,19 @@ def _place(nodes: dict[str, GraphNode], edges: list[GraphEdge], relations: list[
             if work.kind == "work" and other.kind != "work" and work.cluster is not None:
                 direct[other.id].append((work.id, work.cluster, work.subtheme_key, edge.weight))
     children: defaultdict[str, set[str]] = defaultdict(set)
+    serving: defaultdict[str, set[str]] = defaultdict(set)  # the works that answer a question
     for relation in relations:
+        if relation.kind == "assignment":
+            serving[relation.text].add(relation.source)
         if relation.kind == "hierarchy" and relation.target in nodes and relation.source != relation.target:
             parent, child = (relation.target, relation.source) if relation.role == "guides" else (relation.source, relation.target)
             children[parent].add(child)
     for identifier, node in nodes.items():
         if node.kind == "work":
             continue
-        links = [link for reached in (_reach(identifier, children) if node.hierarchy else [identifier]) for link in direct[reached]]
+        links = [(key, cluster, nodes[key].subtheme_key, 1.0) for key in sorted(serving[identifier]) if (cluster := nodes[key].cluster) is not None]
+        if not links:
+            links = [link for reached in (_reach(identifier, children) if node.hierarchy else [identifier]) for link in direct[reached]]
         incident: defaultdict[str, list[float]] = defaultdict(list)
         for _, cluster, _, weight in links:
             incident[cluster].append(weight)

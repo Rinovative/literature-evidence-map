@@ -35,14 +35,15 @@ Responsibilities:
     kept inside its attribute; links only to http(s) or relative targets; a selected work's sub-theme in the cluster
     context box and its PDF link through its folder below `pdfs/`; the status, locators and text of every
     evidence item with exact counts, in groups closed at first that name their worst status; an item's first passage
-    and every line without its quote shown, the others once each behind a fold; the four «Prüfstand»
+    and every line without its quote shown, the others once each behind a fold; the four «Prüfstatus»
     choices, also under a legend preview; a hostile title shown as text; no Architektur tab without an extension; with
     one (the test-owned architecture on an English project at 1440 px) the tab drawing every module, a stage fading in
     the lane diagram what it lacks and marking what it adds, a selected module showing its work, the dark theme
     repainting the diagram and its key ribbon, a project-defined signal family drawn in its light and its dark colour (an
     arrow and a lane element marked with it),
     English control labels and badges, and a toolbar menu opening over the stage controls; a route label in the family
-    of its own route beside an unlabelled route of another family between the same sections; the legend of that tab
+    of its own route beside an unlabelled route of another family between the same sections, both in lines of their own,
+    as the arrows into one block; the legend of that tab
     lifting the paths of a family and the relations of a type, the templates of a block and its variants shown first, a
     symbol per family in every section, the map's commands gone and each part folding at its heading; the dark start
     of a dark build under a light system setting and the toggle to light, the light start of a light build under a dark
@@ -141,7 +142,7 @@ _REGIONS = ("Diffusion image generators", "Guided sampling and evaluation", "Lat
 _GERMAN = (  # interface words of the German page that an English page must not show
     *("Arbeit", "Leitfrage", "Baustein", "Methodengruppe", "Ressource", "Verbindung", "Knoten", "Themencluster", "Wissensgraph"),
     *("Ohne PDF", "Füllung", "Verfügbarkeit", "Stufe", "Rand", "Kreis", "Thema", "Gezählt", "bauen", "eigene", "gemeinsam"),
-    *("Prüfstand", "geprüft", "fehlt", "Zitat", "Ohne Zuordnung", "einblenden", "Schlagw", "Einpassen", "Gesamtnetz", "Zuordnung"),
+    *("Prüfstatus", "geprüft", "fehlt", "Zitat", "Ohne Zuordnung", "einblenden", "Schlagw", "Einpassen", "Gesamtnetz", "Zuordnung"),
     *("Gehört", "Gliederung", "weitere", "genügt", "nötig", "Häkchen", "beantwortet", "Fassung"),
 )
 
@@ -186,7 +187,7 @@ def _pdf_paths(graph: graph_data.GraphData, folder: str = "") -> dict[str, str]:
 
 
 def _fits(choice: str, statuses: set[str]) -> bool:
-    """Whether a node with these item statuses matches a «Prüfstand» choice (none matches any status but «alle»)."""
+    """Whether a node with these item statuses matches a «Prüfstatus» choice (none matches any status but «alle»)."""
     if choice == "all":
         return True
     if choice == "verified":
@@ -1384,6 +1385,33 @@ def test_a_disc_grows_with_the_works_that_use_it_and_shrinks_more_slowly_than_th
     assert all(count >= 6 and count == pytest.approx(round(count)) for view in (half, near) for count in view["dashes"])
 
 
+def test_short_names_stand_beside_the_works_only_while_nine_of_ten_have_room(browser: "Browser", tmp_path: Path) -> None:
+    shared_term = {"GNN · First": {"year": 2021}, "GNN · Second": {"year": 2022}}
+    works = {"FNO · Fourier Neural Operator": {}, "A title that gives the work no term": {}} | shared_term
+    seen = """([scale, chosen]) => { selectPaper(chosen, {force: true}); cameraTo(scale, S.cam.x, S.cam.y);
+      const drawn = [...document.querySelectorAll('.nlabel')].filter(text => text.getBoundingClientRect().width);
+      return [Object.fromEntries([...document.querySelectorAll('.shortName')].map(t => [t.parentNode.dataset.id, t.textContent])),
+        drawn.map(text => text.closest('.node').dataset.id)]; }"""
+    cut = """() => { cameraTo(.45, S.cam.x, S.cam.y);
+      const work = scene.nodes.find(n => papers[n.id]), view = cameraView();
+      cameraTo(.45, work.x - view.width / 2 + 1 / physicalScale(), S.cam.y);  // a work just inside the right edge
+      const map = svg.getBoundingClientRect(), drawn = [...document.querySelectorAll('.shortName')].map(text => text.getBoundingClientRect());
+      return [drawn.length > 0, drawn.filter(box => box.left < map.left - .5 || box.right > map.right + .5).length]; }"""
+    found, at_the_edge = {}, {}
+    for term in ("M", "A model with a long name "):
+        others = {f"{term}{i} · Words": {} for i in range(23)}
+        opened = _Tab(browser, _write_page(_network(works | others), tmp_path / "graph.html"))
+        found[term] = [opened.page.evaluate(seen, [scale, "GNN · First"]) for scale in (1, 0.45)]
+        at_the_edge[term] = opened.page.evaluate(cut)
+        opened.close()
+    names = {"FNO · Fourier Neural Operator": "FNO", "A title that gives the work no term": "A title that gives the…"}
+    names |= {"GNN · First": "GNN · Cite2 2021", "GNN · Second": "GNN · Cite3 2022"} | {f"M{i} · Words": f"M{i}" for i in range(23)}
+    assert found["M"][1] == [names, []]  # the chosen work, too, needs no unreadable label
+    assert at_the_edge["M"] == [True, 0]
+    assert found["A model with a long name "][1] == [{}, ["GNN · First"]]  # no room for nine of ten: none, not a choice of some
+    assert [short for (short, _), _ in found.values()] == [{}, {}]  # the full labels are readable
+
+
 def test_an_arrow_head_ends_just_outside_the_shape_its_link_leads_to_at_every_scale(browser: "Browser", tmp_path: Path) -> None:
     opened = _Tab(browser, _write_page(graph_data.project_graph(shared.project()), tmp_path / "graph.html"))
     tips = """scale => { cameraTo(scale * nativeZoom(), S.cam.x, S.cam.y);
@@ -1475,6 +1503,50 @@ def test_a_special_case_of_a_block_is_a_connection_like_the_other_steps_of_the_m
     step = ["block:A001", "block:A999"]
     assert (before, after) == ([step], [])  # the legend's switch of this kind of connection hides it, too
     assert shown == [[[side, *step, "A narrower <b>rule</b>.", HUB]] for side in ("out", "in")]
+
+
+def test_a_chosen_question_group_or_block_lights_all_it_holds_down_to_the_works(browser: "Browser", tmp_path: Path) -> None:
+    project = _project()
+    general, special = project.taxonomy.building_blocks
+    case = schema.HierarchyChild(child=special.id, detail="A narrower rule.", evidence=["B1"])
+    umbrella = schema.BuildingBlock(id="A500", name="Umbrella", description="Only its special case is assigned", hierarchy=[case])
+    first = project.taxonomy.guiding_questions[0]
+    taxonomy = dataclasses.replace(
+        project.taxonomy,
+        guiding_questions=(first, first.model_copy(update={"id": "T2", "name": "Next"})),  # two questions may word their task alike
+        method_groups=(
+            schema.MethodGroup(id="G1", name="Group", description="d", guides=["T1", "T2"], members=[general.id]),
+            schema.MethodGroup(id="G2", name="Wide", description="d", guides=["T2"], members=[umbrella.id]),
+        ),
+        building_blocks=(general.model_copy(update={"hierarchy": [case]}), umbrella, special),
+    )
+    idea, works = project.works[HUB].implementations[0], dict(project.works)
+    extra = "2022_Case_Work"
+    works[extra] = works[shared.KEYS[1]].model_copy(update={"key": extra, "legacy_id": "P3"})
+    for key, block, question in ((shared.KEYS[1], general.id, "T2"), (extra, special.id, "T2")):
+        steps = [schema.Assignment(block=block, question=question)]
+        works[key] = works[key].model_copy(update={"implementations": [idea.model_copy(update={"legacy_id": key, "assignments": steps})]})
+    graph = graph_data.project_graph(store.Project(project.settings, taxonomy, works, {}))
+    opened = _Tab(browser, _write_page(graph, tmp_path / "graph.html"), width=390)
+    lit = """([choose, id]) => { choose === 'question' ? chooseTopic(id) : selectApproach(id);
+        cameraTo(.45, S.cam.x, S.cam.y);
+        const lit = scene.ids.filter(id => !nodeEls.get(id).classList.contains('r2dim')).sort();
+        const named = id => [...nodeEls.get(id).querySelectorAll('.nlabel')].some(text => text.getBoundingClientRect().width);
+        return [lit, lit.filter(id => papers[id] && !named(id))]; }"""
+    chosen = ("question:T1", "question:T2", "group:G1", "group:G2", "block:A001")
+    opened.page.evaluate("shortNames.clear()")  # as where they find no room
+    seen = {node: opened.page.evaluate(lit, [node.partition(":")[0], node]) for node in chosen}
+    opened.close()
+    found = {node: nodes for node, (nodes, _) in seen.items()}
+    assert [unnamed for _, unnamed in seen.values()] == [[]] * len(chosen)  # a lit work carries its name also far out
+    second, both = shared.KEYS[1], ["block:A001", "block:A999"]
+    assert found == {
+        "question:T1": [HUB, "block:A001", "group:G1", "question:T1"],
+        "question:T2": [second, extra, "block:A001", "block:A500", "block:A999", "group:G1", "group:G2", "question:T2"],  # the works that answer it
+        "group:G1": [HUB, second, extra, *both, "group:G1", "question:T1", "question:T2"],
+        "group:G2": [extra, "block:A500", "block:A999", "group:G2", "question:T2"],  # through a special case alone
+        "block:A001": [HUB, second, extra, *both, "group:G1"],
+    }
 
 
 @pytest.mark.parametrize(("special", "near"), [(False, ["block:A002"]), (True, ["block:A001", "block:A002"])], ids=["alone", "special case"])
@@ -2010,14 +2082,15 @@ def test_the_architecture_tab_previews_its_legend_shows_the_templates_first_and_
 
 
 def _labelled_route_beside_another(data: dict[str, Any]) -> None:
-    """Label the route between the two sections and add an unlabelled route of another family after it."""
+    """Label the route between the two sections, add an unlabelled route of another family after it and list the sections backwards."""
     for master in data["masters"].values():
         master["labels"] = {"0-1": [335, 50]}
+        master["sections"].reverse()  # a drawing may list them in any order: `i` names the section
     data["routes"][0]["label"] = "Flow"
     data["routes"].append({"from": 0, "to": 1, "source": "M1", "target": "M3", "title": "Kern zu Zusatz", "signal": "data"})
 
 
-def test_a_route_label_takes_its_own_routes_family_beside_another_route_between_the_same_sections(browser: "Browser", tmp_path: Path) -> None:
+def test_arrows_between_the_same_ends_keep_apart_and_a_route_label_takes_its_own_routes_family(browser: "Browser", tmp_path: Path) -> None:
     project = shared.project("en")
     architecture.write(tmp_path / "project", shared.KEYS, _labelled_route_beside_another)
     errors: list[str] = []
@@ -2029,9 +2102,26 @@ def test_a_route_label_takes_its_own_routes_family_beside_another_route_between_
     opened.page.click('[data-map-layout="architecture"]')
     opened.page.click("#archStageNext")  # the second stage shows both routes
     families = opened.page.evaluate("[...document.querySelectorAll('#archPhases .flowLabel')].map(l => l.dataset.signalFamily)")
+    routes = opened.page.evaluate("[...document.querySelectorAll('#archPhases .flowLine')].map(l => l.getAttribute('d'))")
+    bent = opened.page.evaluate("stageBeside([[0, 0], [20, 0], [20, 40], [50, 40]], 6)")
+    row, chain = opened.page.evaluate(
+        """[['AB', 'AC', 'BC'], ['AB', 'BC']].map(pairs => [...stageInnerArrows({w: 300,
+          items: [['A', '', 10, 40, 60], ['B', '', 100, 40, 60], ['C', '', 190, 40, 60]],
+          arrows: pairs.map(([from, to]) => ({from, to, title: from}))}).matchAll(/ d="([^"]+)"/g)].map(m => m[1]))"""
+    )
+    inner = opened.page.evaluate(
+        """[...stageInnerArrows({w: 300, items: [['A', '', 10, 40, 100], ['B', '', 10, 80, 100], ['C', '', 10, 120, 100], ['D', '', 10, 160, 100]],
+          arrows: ['A', 'B', 'D'].map(from => ({from, to: 'C', title: from}))}).matchAll(/ d="([^"]+)"/g)].map(m => m[1])"""
+    )
     opened.close()
     assert errors == []
     assert families == ["clock"]  # the labelled route's family, not the later route's `data`
+    assert routes == ["M310 60H360", "M310 48H360"]  # two routes along one path run beside each other
+    assert bent == [[0, -6], [26, -6], [26, 34], [50, 34]]  # a bent one too, its last run still straight on the tip
+    # three arrows into one block: a landing point each, and the longer of two that run side by side outside
+    assert inner == ["M110 54H292V134H112", "M110 94H286V127H112", "M110 174H292V141H112"]
+    assert row == ["M71 47H98", "M71 54H188", "M161 61H188"]  # in one row a height each where they meet, from end to end
+    assert chain == ["M71 54H98", "M161 54H188"]
 
 
 def _answered(language: schema.Language = "de") -> graph_data.GraphData:

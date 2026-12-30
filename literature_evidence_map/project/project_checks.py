@@ -5,6 +5,7 @@ Responsibilities:
     one rule by which the outputs give an item its status (`outputs_checks.item_status`)
   - Name the further passages of an item (`supporting_locators`) by the same path resolution; they never decide its
     status
+  - Name the item a short answer rests on for a source it names (`answer_item`)
 
 Design principles:
   - One closed list of item kinds (module notes); an item that holds no value, a `?` or en-dash cell and every other field
@@ -26,10 +27,19 @@ Notes:
 
 """
 
+import re
+
 from . import project_schema as schema
 
 _CELL_PREFIX = "matrix.cells."
 NO_EVIDENCE_CODES = frozenset({"?", chr(0x2013)})  # "no reliable evidence" and "not applicable" (en dash): no quote needed
+
+_IMPLEMENTATION = re.compile(r"implementations\[[^\]]+\]")  # an implementation as a whole, not one of its statements
+
+
+def answer_item(path: str) -> str:
+    """Return the item a short answer rests on: of an implementation as a whole what it does (`how`), not what could be transferred."""
+    return f"{path}.how" if _IMPLEMENTATION.fullmatch(path) else path
 
 
 def _destinations(owner: schema.Work | schema.Resource, path: str) -> tuple[bool, list[schema.Locator], list[schema.Locator]]:

@@ -32,7 +32,7 @@ A project is written in English or German, and its outputs can be built in both.
   </tr>
 </table>
 
-The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its deck has no figures.
+The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its deck has no figures. Its tab "Architecture" builds up a small text-to-image system in four stages, each block with the papers it comes from; a project gets this tab only when you ask for it.
 
 <details>
 <summary><strong>Show the demo's PDF folders</strong></summary>
@@ -68,7 +68,7 @@ Then start `claude` in that folder and write what you want to do. The agent sets
 Two free additions are optional. In the first session the agent explains them, lets you choose and leads you through the setup:
 
 - **[OpenAlex](https://openalex.org) key:** the search finds more papers.
-- **[Zotero](https://www.zotero.org):** looks by itself for PDFs that are not freely available.
+- **[Zotero](https://www.zotero.org)** with [a small plugin](zotero-plugin/README.md): looks by itself for PDFs that are not freely available.
 
 Questions, problems or ideas: [open an issue](https://github.com/Rinovative/literature-evidence-map/issues).
 

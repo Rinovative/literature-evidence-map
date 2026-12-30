@@ -2,6 +2,8 @@
 
 literature-evidence-map puts papers without a PDF into your Zotero group `literature-evidence-map`. This small plugin lets Zotero look for their PDFs by itself, so you do not have to click «Find Full Text».
 
+**[Download the plugin](https://rinovative.github.io/literature-evidence-map/zotero/literature-evidence-map.xpi)** (see [Install](#install)). This folder holds only its source; the finished file lies in [`docs/zotero/`](../docs/zotero/).
+
 ## What it does
 
 - It starts after every sync, and once after Zotero starts.

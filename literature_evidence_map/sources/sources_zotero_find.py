@@ -106,6 +106,7 @@ _KINDS: Mapping[str, str] = MappingProxyType(  # by the types of Crossref and Op
         "book-part": "bookSection",
         "reference-entry": "bookSection",
         "dissertation": "thesis",
+        "masters-thesis": "thesis",  # only given by hand (`schema.CORRECTED_TYPES`)
         "report": "report",
         "posted-content": "preprint",
         "preprint": "preprint",
@@ -143,7 +144,7 @@ def _kind(publication: schema.Publication | None) -> str:
     """Return the Zotero item type of the stored publication type, `document` for an unknown or a missing one."""
     if publication is None:
         return "document"
-    if publication.providers[0] == "openalex":  # it calls a proceedings paper an article or a book chapter
+    if "type" not in publication.corrected and publication.providers[:1] != ["crossref"]:  # OpenAlex calls a proceedings paper an article
         if publication.container_kind == "proceedings":
             return "conferencePaper"
         if (publication.type, publication.container_kind) == ("article", "journal"):

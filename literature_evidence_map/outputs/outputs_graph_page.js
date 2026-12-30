@@ -499,11 +499,10 @@ function edgePhrase(e){
 // only shows. Every block of the project is one, sorted by name, then id; one that no work assigns keeps empty sets.
 const blockOrder=(a,b)=>a.name.localeCompare(b.name,'de')||(a.id<b.id?-1:a.id>b.id?1:0);
 const groups=new Map(D.blocks.slice().sort(blockOrder).map(b=>[b.id,{id:b.id,name:b.name,ids:new Set(),papers:new Set(),tasks:new Set()}]));
-const byItem=new Map(),byTask=new Map(),byPaperGroups=new Map();
+const byItem=new Map(),byPaperGroups=new Map(),taskOf=new Map(D.guides.map(row=>[row.id,row.task]));
 for(const [id,rows] of Object.entries(D.comparisons)){
  const keys=[];for(const r of rows){const aid=r.block,g=groups.get(aid),p=ideas[id].paperId;
-  g.ids.add(id);g.papers.add(p);g.tasks.add(r.task);if(!keys.includes(aid))keys.push(aid);
-  if(!byTask.has(r.task))byTask.set(r.task,new Set());byTask.get(r.task).add(aid);
+  g.ids.add(id);g.papers.add(p);g.tasks.add(taskOf.get(r.question));if(!keys.includes(aid))keys.push(aid);
   if(!byPaperGroups.has(p))byPaperGroups.set(p,new Set());byPaperGroups.get(p).add(aid);
  }byItem.set(id,keys);
 }
@@ -633,7 +632,6 @@ const topicLabel=()=> 'Methodische Leitfrage';
 const topics=new Map(),topicsForGroup=new Map();
 const questionText=t=>{const text=D.methodDescriptions[t.id]||'';return norm(text).trim()===norm(t.name).trim()?'':text}; // empty when it only repeats the name
 const guideData=D.guides;
-const guideForTask=new Map(guideData.map(row=>[row.task,row.id]));
 for(const row of guideData){
  topics.set(row.id,{id:row.id,type:'task',name:row.name,task:row.task,gids:new Map(),paperIds:new Set(),aliases:new Set()});
 }
@@ -641,8 +639,7 @@ for(const row of guideData){
 const answers=new Map((D.answers||[]).map(a=>[a.question,a]));
 for(const [item,entries] of Object.entries(D.comparisons)){
  for(const row of entries){
-  const topic=topics.get(guideForTask.get(row.task)),gid=row.block,paper=ideas[item].paperId;
-  if(!topic)continue; // an assignment whose task names no guiding question stays with its block only
+  const topic=topics.get(row.question),gid=row.block,paper=ideas[item].paperId;
   if(!topic.gids.has(gid))topic.gids.set(gid,new Set());
   topic.gids.get(gid).add(item);topic.paperIds.add(paper);
   if(!topicsForGroup.has(gid))topicsForGroup.set(gid,new Set());
@@ -949,7 +946,7 @@ function statusPanel(id){
  const checked=list=>list.filter(i=>i.status).length; // the group's number, none for a group without an item that needs a quote
  const sections=groups.map(({key,title,held})=>'<details class="checkGroup" data-check-group="'+esc(key)+'"'+branchAttributes('check/'+id+'/'+key,groups.length===1)+'><summary>'+esc(title)+(checked(held)?' <span class="branchCount">'+checked(held)+'</span>':'')+
   '</summary><ul class="checkItems">'+held.map(row).join('')+'</ul></details>').join('');
- return boxFold('check/'+id,esc(U.check.title),statusChip(items.some(i=>i.status)?'verified':''),summary+
+ return boxFold('check/'+id,esc(U.check.evidence),statusChip(items.some(i=>i.status)?'verified':''),summary+
   (items.length?'<p class="checkNote" data-check-meaning>'+esc(U.check.meaning)+'</p>':'')+bundle+sections,' checkPanel');
 }
 
@@ -992,7 +989,8 @@ methodGroupEdges.push(...blockSteps.values());
 function activeMethodPaths(){
  const nodes=new Set(),edges=new Set(blockSteps.values());
  for(const [tid,paths] of Object.entries(methodPaths)){
-  const members=activeTopicItems(topics.get(tid));
+  const members=new Set(activeTopicItems(topics.get(tid)).keys());
+  for(const gid of members)for(const step of blockSteps.values())if(step.b===gid)members.add(step.a); // a block also leads to what its special cases hold
   for(const trail of paths){
    if(!members.has(trail[trail.length-1]))continue;
    let prior=tid;nodes.add(prior);
@@ -1006,7 +1004,7 @@ function activeMethodPaths(){
 function addGuideLayer(vs,edges){
  const active=activeMethodPaths();
  for(const id of active.nodes){
-  if(topics.has(id)&&S.nodeKinds.has('topic')||methodGroups.has(id)&&S.nodeKinds.has('methodGroup'))vs.add(id);
+  if(S.nodeKinds.has(legendKindOf(id)))vs.add(id);
  }
  if(S.types.has('task'))for(const e of active.edges)if(vs.has(e.a)&&vs.has(e.b))edges.push(e);
 }
@@ -1015,6 +1013,29 @@ const methodTrail=way=>way.map(nodeButton).join(branchStep);
 // The paths of a question whose every step the map shows, each from its first method group to its building block.
 function shownTrails(tid,links=new Set(scene.edges.filter(e=>e.t==='task').map(e=>e.a+'/'+e.b))){
  return (methodPaths[tid]||[]).filter(trail=>trail.every((to,i)=>links.has((i?trail[i-1]:tid)+'/'+to)));
+}
+// What a question, a method group or a building block holds, as edge ids: the steps from it down over the groups and building blocks with
+// their special cases to the works, for a question to those that answer it. Choosing one lights all of it.
+const branches=new Map();
+function branchOf(id){
+ if(branches.has(id)||!(topics.has(id)||methodGroups.has(id)||groups.has(id)))return branches.get(id);
+ const held=new Set(),walked=new Map(),answers=topics.get(id)?.gids;
+ const walk=gid=>{ // whether the block or one of its special cases leads to a work
+  if(walked.has(gid))return walked.get(gid);
+  walked.set(gid,false);
+  const own=[...(answers?answers.get(gid)||[]:groups.get(gid).ids)].map(item=>'M-'+ideas[item].paperId+'-'+gid);
+  if(!answers)own.push(...(componentUsesByGroup.get(gid)||[]).map(e=>e.id));
+  for(const step of blockSteps.values())if(step.a===gid&&walk(step.b))own.push(step.id);
+  for(const edge of own)held.add(edge);
+  walked.set(gid,own.length>0);return own.length>0;
+ };
+ if(groups.has(id))walk(id);
+ else for(const [tid,paths] of Object.entries(methodPaths))for(const path of answers&&tid!==id?[]:paths){
+  const way=[tid,...path],from=way.indexOf(id);
+  if(from>=0&&walk(way.at(-1)))for(let i=from+1;i<way.length;i++)held.add(methodEdgeMap.get(way[i-1]+'-'+way[i]).id);
+ }
+ for(const gid of answers?.keys()||[])walk(gid); // also through a block that stands in no group
+ branches.set(id,held);return held;
 }
 // The ways from the questions down to a method group or a building block; those that end in the same group are joined and name it once.
 function belongsTo(id){
@@ -2176,7 +2197,7 @@ function applyCamera(){
  for(const sheet of mapLayer.children)sheet.setAttribute('viewBox',[view.x,view.y,view.width,view.height].join(' '));
  if(scale>=.79)lastReadingCenter={x:S.cam.x,y:S.cam.y};
  if(rescaled){syncEdgeZoom();syncNodeZoom()}
- syncMapScroll();syncClusterNav();if(rescaled)r2Labels();
+ syncMapScroll();syncClusterNav();if(drawShortNames()||rescaled)r2Labels();
 }
 // A fit first sizes the map window to the page as it stands (the first camera fills the cluster strip above the map):
 // a later resize keeps the centre and scale and would cut the edges of a frame fitted to the older window.
@@ -2709,7 +2730,7 @@ function drawWires(){
  edgeGround='<rect x="'+(x0-400)+'" y="'+(y0-400)+'" width="'+(x1-x0+800)+'" height="'+(y1-y0+800)+'" fill-opacity=".001" pointer-events="none"/>';
  $('#wires').innerHTML=scene.wires.map(({e,route})=>'<path class="link-hit" data-edge="'+esc(e.id)+'" d="'+route.d+'" fill="none" stroke="transparent" stroke-width="11" pointer-events="stroke"/>').join('');
 }
-// A picture of edges, each in its look [opacity, units, px] (edgeRest); an edge the Prüfstand filter does not match is dimmed in
+// A picture of edges, each in its look [opacity, units, px] (edgeRest); an edge the Prüfstatus filter does not match is dimmed in
 // every picture, also under a legend preview (class checkDim).
 function drawEdges(holder,wires,look){
  const scale=physicalScale(),at=new Map(scene.nodes.map(n=>[n.id,n]));
@@ -2751,8 +2772,8 @@ function highlight(){
  if(cameraRest)applyCamera();
  const chosen=S.hover||S.sel,edgeFocus=S.hoverEdge||S.edge,direct=scene.edges.find(e=>e.id===edgeFocus),near=[],place=litPlace(),lit=new Set(place?.members);
  if(chosen)lit.add(chosen);
-
- for(const w of scene.wires){const {e}=w;if(place?lit.has(e.a)&&lit.has(e.b):e.id===edgeFocus||(!edgeFocus&&chosen&&(e.a===chosen||e.b===chosen))){near.push(w);lit.add(e.a);lit.add(e.b)}}
+ const branch=edgeFocus?null:branchOf(chosen);
+ for(const w of scene.wires){const {e}=w;if(place?lit.has(e.a)&&lit.has(e.b):e.id===edgeFocus||(!edgeFocus&&chosen&&(e.a===chosen||e.b===chosen||branch?.has(e.id)))){near.push(w);lit.add(e.a);lit.add(e.b)}}
  const active=Boolean(direct||chosen||place),focused=active&&!legendPeek,halo=r2Halo(); // a legend preview stands on the resting picture
  if(focused){
   const neighbours=S.localMode&&!edgeFocus;
@@ -2780,7 +2801,8 @@ function paintNetwork(){
  if(typeof edgeTooltip!=='undefined'&&tipEdge)cancelEdgeTip();
  makeScene();if(!S.fit)fitAll();scene.labelMap=labelPositions(scene.nodes);if(wireGeometry())drawWires();if(S.localCompact&&typeof showNeighborEllipse==='function')showNeighborEllipse(S.localAnchor,localPositions);
  $('#nodes').innerHTML=diagramNodes();
- const tooLong=[...$('#nodes').querySelectorAll('tspan[data-budget]')].filter(span=>span.getComputedTextLength()>Number(span.dataset.budget)); // all lengths first: a change in between lays the text out again
+ // All lengths first: a change in between lays the text out again. The line that sets the budget measures a little differently at every zoom.
+ const tooLong=[...$('#nodes').querySelectorAll('tspan[data-budget]')].filter(span=>span.getComputedTextLength()>Number(span.dataset.budget)+.5);
  for(const span of tooLong){span.setAttribute('textLength',span.dataset.budget);span.setAttribute('lengthAdjust','spacingAndGlyphs')}
  nodeEls=new Map(Array.from($('#nodes').children).map(el=>[el.dataset.id,el]));applyCamera();legendOnly();highlight();
  const matchedNodes=facetOutsideId?scene.nodes.filter(n=>n.id!==facetOutsideId):scene.nodes;
@@ -2832,7 +2854,7 @@ function legendHelpContent(dimension){
  const tierRings=first?named(first)+' hat einen durchgezogenen violetten Rand'+(second?', '+named(second)+' einen gestrichelten korallfarbenen Rand':'')+'. ':'';
  const tierHelp=first?'«Stufe» färbt die Kreise nach der Einordnung der Arbeit. Beim Hineinzoomen steht das Kürzel im Kreis: '+tierDefinitions.map(t=>esc(t.code)).join(', ')+'. In der Architektur steht dieses Kürzel auch bei der Jahresfärbung im Kreis. Ein Klick auf die Zeilenbezeichnung wechselt die Einfärbung, ein Klick auf einen Eintrag der inaktiven Zeile zeigt direkt diese Auswahl. ':'';
  if(dimension==='node')return '<p><b>Leitfragen</b> sind gelbe Sechsecke. Beim Hineinzoomen erscheint darin ein Fragezeichen. <b>Methodengruppen</b> bündeln mögliche Lösungswege. <b>Bausteine</b> beschreiben einzelne Verfahren oder Entwurfsentscheidungen. Software trägt ein türkisfarbenes Achteck mit Codeklammern. Die Farben der Themenflächen, der Themenfilter und der kleinen Kartenübersicht bezeichnen dieselben Themen.</p>'+
-  '<p><b>Arbeiten</b> erscheinen als Kreise. «Jahr» verwendet Grüntöne. Je dunkler die grüne Füllung, desto neuer die Publikation. '+tierRings+tierHelp+'Ein bereits online erschienener Artikel kann ein späteres Heftjahr haben. Der goldene Ring markiert die Auswahl. Benchmarks, Datensätze, Software und Industrielösungen haben eigene Symbole.</p>';
+  '<p><b>Arbeiten</b> erscheinen als Kreise. «Jahr» verwendet Grüntöne. Je dunkler die grüne Füllung, desto neuer die Publikation. Kurze Namen stehen neben den Kreisen, sobald mindestens neun von zehn Arbeiten im Bild Platz dafür haben. '+tierRings+tierHelp+'Ein bereits online erschienener Artikel kann ein späteres Heftjahr haben. Der goldene Ring markiert die Auswahl. Benchmarks, Datensätze, Software und Industrielösungen haben eigene Symbole.</p>';
  const glossary=legendFamilies.flatMap(f=>f.rel).filter(k=>kind[k]).map(k=>'<div><dt>'+familyMark(k)+'</dt><dd>'+esc(kind[k].description||legendRelations[k])+'</dd></div>').join('');
  return '<p>Lies jeden Pfeil vom Startknoten über das Verb zum Zielknoten. «Ausgehend» beginnt bei deiner Auswahl, «eingehend» endet dort. Halte den Mauszeiger über eine Linie, um beide Endpunkte zu sehen. Im Detail findest du die Aussage und den Beleg.</p><dl>'+glossary+'</dl>';
 }
@@ -3432,7 +3454,11 @@ function chooseTopic(id,center=true){
 function closeSearch(){guidePicker.close();$('#matches').innerHTML='';$('#search').value='';$('#tagDrop').open=false}
 function setHash(key,value){const next=key?'#'+key+'='+encodeURIComponent(value):location.pathname+location.search;try{history.replaceState(null,'',next)}catch(error){}}
 function clearSelection(retainLocal=false,keepFacetFocus=false){networkCarry=null;if(!keepFacetFocus){retainedFacetFocus=null;facetOutsideId=null}if(!retainLocal)exitLocalView();S.place=S.sel=S.hover=S.edge=S.hoverEdge=S.hintVariant=null;S.expanded.clear();S.activeGroups.clear();S.compare.clear();S.allProof=false}
-function showAround(id){if(S.localMode&&S.localCompact){frameLocalNodes(1);return}const q=coordinates.get(id);if(q&&S.fit)cameraTo(S.localMode?S.zoom:nativeZoom(),q.x,q.y)}
+function showAround(id){
+ if(S.localMode&&S.localCompact){frameLocalNodes(1);return}
+ const branch=S.localMode?null:branchOf(id),members=new Set(branch&&scene.edges.filter(e=>branch.has(e.id)).flatMap(e=>[e.a,e.b]));
+ if(members.size){framePlace({members});return}
+ const q=coordinates.get(id);if(q&&S.fit)cameraTo(S.localMode?S.zoom:nativeZoom(),q.x,q.y)}
 function selectPaper(id,opts={}){
  if(!papers[id])return;const same=S.sel===id;clearSelection(!same||opts.force,same&&opts.force);
  if(!same||opts.force){S.sel=id;S.expanded.add(id)}
@@ -4415,13 +4441,34 @@ function diagramBlock([key,label,x,y,w]){
 function stageFlowAttr(a,b){
  return ' data-flow="'+esc(a+'-'+b)+'" data-flow-from="'+esc(a)+'" data-flow-to="'+esc(b)+'"';
 }
-// The arrows inside a section; a gutter arrow runs along the section's left edge, clear of the method choices.
+// The arrows inside a section: straight to a block in the same row, else along the section's right edge or, as a gutter
+// arrow, its left one. Arrows at one side of a block share its height (a straight one joins the sides it links into one),
+// those to blocks above it over those to blocks below, and where two run beside each other along the edge, the longer
+// one keeps the outer lane: so none meets another.
 function stageInnerArrows(g){
- return (g.arrows||[]).map(arrow=>{
-  const p=g.items.find(r=>r[0]===arrow.from),q=g.items.find(r=>r[0]===arrow.to);
-  if(!p||!q)return '';
-  const d=arrow.gutter?'M'+p[2]+' '+(p[3]+14)+'H5V'+(q[3]+14)+'H'+(q[2]-2)
-   :p[3]===q[3]?'M'+(p[2]+p[4]+1)+' '+(p[3]+14)+'H'+(q[2]-2):'M'+(p[2]+p[4])+' '+(p[3]+18)+'H'+(g.w-4)+'V'+(q[3]+10)+'H'+(q[2]+q[4]+1);
+ const drawn=(g.arrows||[]).map(arrow=>({arrow,p:g.items.find(r=>r[0]===arrow.from),q:g.items.find(r=>r[0]===arrow.to)})).filter(a=>a.p&&a.q);
+ const sides=new Map(),span=a=>[a.p[3],a.q[3]].sort((x,y)=>x-y),length=a=>span(a)[1]-span(a)[0];
+ const joined=new Map(),side=(r,name)=>{let key=r[0]+name;while(joined.has(key))key=joined.get(key);return key};
+ for(const a of drawn){
+  a.row=!a.arrow.gutter&&a.p[3]===a.q[3];
+  const from=side(a.p,' right'),to=side(a.q,' left');if(a.row&&from!==to)joined.set(from,to);
+ }
+ for(const a of drawn){
+  for(const [end,at,other] of [['start',a.p,a.q],['stop',a.q,a.p]].slice(0,a.row?1:2)){
+   const key=side(at,a.arrow.gutter?' left':' right');
+   if(!sides.has(key))sides.set(key,[]);
+   sides.get(key).push({a,end,at,to:other[3]});
+  }
+ }
+ for(const ports of sides.values())ports.sort((x,y)=>Math.sign(x.to-x.at[3])-Math.sign(y.to-y.at[3])||y.to-x.to).forEach((port,i)=>{port.a[port.end]=port.at[3]+28*(i+1)/(ports.length+1)});
+ const lanes=[];
+ for(const a of drawn.filter(a=>!a.row).sort((x,y)=>length(y)-length(x))){
+  const beside=lanes.filter(b=>!b.arrow.gutter===!a.arrow.gutter&&span(b)[0]<span(a)[1]&&span(a)[0]<span(b)[1]);
+  a.lane=8+6*beside.length;lanes.push(a);
+ }
+ return drawn.map(({arrow,p,q,row,start,stop,lane})=>{
+  const d=row?'M'+(p[2]+p[4]+1)+' '+start+'H'+(q[2]-2)
+   :arrow.gutter?'M'+p[2]+' '+start+'H'+lane+'V'+stop+'H'+(q[2]-2):'M'+(p[2]+p[4])+' '+start+'H'+(g.w-lane)+'V'+stop+'H'+(q[2]+q[4]+2);
   return '<path class="innerArrow"'+(arrow.label?' aria-label="'+esc(arrow.label)+'"':'')+stageFlowAttr(arrow.from,arrow.to)+' d="'+d+'" marker-end="url(#flowExtra)"><title>'+esc(arrow.title)+'</title></path>';
  }).join('');
 }
@@ -4475,23 +4522,16 @@ function fixedArchSection(slot){
  const section=archSections[slot.i];
  const items=slot.items.filter(([id])=>archStageHas(id)).map(([id,x,y,w])=>[id,archSemanticLabel(id),x,y,w]);
  if(!items.length)return null;
- return {...section,...slot,items,title:archSemanticSectionTitle(slot.i)};
+ return {...section,...slot,items,title:archSemanticSectionTitle(slot.i),left:Math.min(...slot.items.map(r=>r[1]))}; // the title stands over its blocks
 }
-function fixedArchWirePath(edge,template){
- const base=template.paths[edge.a+'-'+edge.b];
- // For interchangeable signals between the same two sections, reserve a
- // distinct port on the receiver's side and retain the same shared corridor.
- const offset=edge.offset||0;
- let pts=base;
- if(offset){
-  const end=base.at(-1),before=base.at(-2),axis=end[0]===before[0]?1:0,across=1-axis;
-  const sign=Math.sign(end[axis]-before[axis]),len=Math.abs(end[axis]-before[axis]);
-  const stub=Math.min(4,len/2),near=end.slice(),shifted=end.slice();
-  near[axis]-=stub*sign;shifted[across]+=offset;
-  const corner=near.slice();corner[across]+=offset;
-  pts=[...base.slice(0,-1),near,corner,shifted];
- }
- if(!edge.underpass)return stageOrthPath(stageClean(pts));
+// The line beside a drawn path at this distance, each stretch moved to the same hand; both ends stay on their blocks.
+function stageBeside(pts,by){
+ const across=pts.slice(1).map((p,i)=>p[0]===pts[i][0]?[by*Math.sign(p[1]-pts[i][1]),0]:[0,-by*Math.sign(p[0]-pts[i][0])]);
+ return pts.map((p,i)=>{const a=across[i-1]||[0,0],b=across[i]||[0,0];return [p[0]+(a[0]||b[0]),p[1]+(a[1]||b[1])]});
+}
+function fixedArchWirePath(edge,template,by){ // `by`: its distance from the path, which routes that show together share
+ const pts=stageBeside(stageClean(template.paths[edge.a+'-'+edge.b]),by);
+ if(!edge.underpass)return stageOrthPath(pts);
  // An underpass separates this route from an independent signal at the same
  // crossing. Its fixed gap preserves the route in every custom selection.
  const [cx,cy]=template.underpass;
@@ -4508,12 +4548,12 @@ function fixedArchWirePath(edge,template){
  return path;
 }
 function fixedArchWires(template){
- const seen=[],labels=template.labels||{};
- return stageRoutes().map(edge=>{
-  const id='section'+edge.a+'-section'+edge.b;
+ const seen=[],labels=template.labels||{},routes=stageRoutes();
+ return routes.map(edge=>{
+  const id='section'+edge.a+'-section'+edge.b,shared=routes.filter(r=>r.a===edge.a&&r.b===edge.b);
   const position=labels[edge.a+'-'+edge.b];
   if(edge.label&&position)seen.push('<text class="flowLabel" text-anchor="middle" pointer-events="none" data-label-for="'+id+'"'+(edge.signal?' data-signal-family="'+esc(edge.signal)+'"':'')+' x="'+position[0]+'" y="'+position[1]+'">'+esc(edge.label)+'</text>');
-  return '<path class="flowLine '+(edge.main?'':'extra')+'"'+stageFlowAttr('section'+edge.a,'section'+edge.b)+' data-source-module="'+esc(edge.source)+'" data-target-module="'+esc(edge.target)+'" aria-label="'+esc(edge.title)+'" d="'+fixedArchWirePath(edge,template)+'" marker-end="url(#'+(edge.main?'flowMain':'flowExtra')+')"><title>'+esc(edge.title)+'</title></path>';
+  return '<path class="flowLine '+(edge.main?'':'extra')+'"'+stageFlowAttr('section'+edge.a,'section'+edge.b)+' data-source-module="'+esc(edge.source)+'" data-target-module="'+esc(edge.target)+'" aria-label="'+esc(edge.title)+'" d="'+fixedArchWirePath(edge,template,12*(shared.indexOf(edge)-(shared.length-1)/2))+'" marker-end="url(#'+(edge.main?'flowMain':'flowExtra')+')"><title>'+esc(edge.title)+'</title></path>';
  }).join('')+seen.join('');
 }
 function archTitleStyle(title,width){ // a smaller size for a section title that would leave its frame
@@ -4525,9 +4565,10 @@ function architectureDiagram(){
  const template=archDoc.masters[stageDiagramPortrait()?'portrait':'desktop'];
  const marker=archMarker('flowMain','var(--graph-flow-main)')+archMarker('flowExtra','var(--graph-flow-extra)');
  archFrame.splice(0,4,...template.frame);
- stageDiagramParts=template.sections.map(fixedArchSection);
+ stageDiagramParts=[]; // by section, in whatever order the drawing lists them
+ for(const slot of template.sections)stageDiagramParts[slot.i]=fixedArchSection(slot);
  const wires=fixedArchWires(template);
- const groups=stageDiagramParts.filter(Boolean).map(g=>'<g transform="translate('+g.x+' '+g.y+')" data-section="'+g.i+'" class="systemGroup '+(g.optional?'extra':'')+'"><g data-block="section'+g.i+'" role="button" tabindex="0" aria-label="'+esc(g.title+' · Literatur anzeigen')+'" aria-controls="archBoard"><rect class="systemBox" pointer-events="none" width="'+g.w+'" height="'+g.h+'" rx="9"/><text class="systemTitle" x="12" y="22"'+archTitleStyle(g.title,g.w-24-(ARCH_GLYPH+3)*archSections[g.i].signals.length)+'>'+esc(g.title)+'</text></g>'+stageInnerArrows(g)+g.items.map(diagramBlock).join('')+g.variants.map(fixedArchChoice).join('')+'</g>').join('');
+ const groups=stageDiagramParts.filter(Boolean).map(g=>'<g transform="translate('+g.x+' '+g.y+')" data-section="'+g.i+'" class="systemGroup '+(g.optional?'extra':'')+'"><g data-block="section'+g.i+'" role="button" tabindex="0" aria-label="'+esc(g.title+' · Literatur anzeigen')+'" aria-controls="archBoard"><rect class="systemBox" pointer-events="none" width="'+g.w+'" height="'+g.h+'" rx="9"/><text class="systemTitle" x="'+g.left+'" y="22"'+archTitleStyle(g.title,g.w-g.left-12-(ARCH_GLYPH+3)*archSections[g.i].signals.length)+'>'+esc(g.title)+'</text></g>'+stageInnerArrows(g)+g.items.map(diagramBlock).join('')+g.variants.map(fixedArchChoice).join('')+'</g>').join('');
  const empty=groups?'':'<text class="flowLabel" x="'+archFrame[2]/2+'" y="'+archFrame[3]/2+'">Keine Architekturbausteine eingeblendet.</text>';
  return '<svg class="archCanvas" data-surface="map" data-bounds="'+archFrame.join(' ')+'" viewBox="'+archFrame.join(' ')+'" tabindex="0" role="group" aria-label="Zusammenarbeit der Architekturbausteine"><defs>'+marker+'</defs>'+wires+groups+empty+'</svg>';
 }
@@ -4541,7 +4582,7 @@ function archRoleShown(id,peek=null){
 }
 
 const archMeasure=document.createElement('canvas').getContext('2d');
-archMeasure.font='12px Arial';
+archMeasure.font='bold 12px Arial,sans-serif'; // a paper's name turns bold under the mouse and when selected
 function archLines(text,maxWidth){
  const lines=[];
  let line='';
@@ -5142,26 +5183,71 @@ const r2LabelPx=8; // smallest on-screen label font size (px) that is drawn
 document.head.insertAdjacentHTML('beforeend','<style>#network.r2halo .nlabel{paint-order:stroke fill;stroke:#f7faf5;stroke-opacity:1;stroke-width:9px;stroke-linejoin:round}'+
  ':root[data-theme="dark"] #network.r2halo .nlabel{stroke:var(--graph-bg)}#network .nlabel.r2lodHidden{display:none}'+
  '#mapLayer:not([data-legend-preview]) .node.r2dim :is(circle,path,polygon,rect:not(.labelhit)){opacity:.6}'+
- '#mapLayer:not([data-legend-preview]) .node.r2dim .nlabel{fill-opacity:.6}'+
+ '#mapLayer:not([data-legend-preview]) .node.r2dim :is(.nlabel,.shortName){fill-opacity:.6}'+
  // the works of a chosen place stand scattered over the fitted map, without an edge to each other: the rest steps back further
  '#mapLayer.placed:not([data-legend-preview]) .node.r2dim :is(circle,path,polygon,rect:not(.labelhit)){opacity:.2}'+
- '#mapLayer.placed:not([data-legend-preview]) .node.r2dim .nlabel{fill-opacity:.35}<\/style>');
+ '#mapLayer.placed:not([data-legend-preview]) .node.r2dim :is(.nlabel,.shortName){fill-opacity:.35}'+
+ '.shortName{pointer-events:none;fill:var(--graph-paper-ink);stroke:#f7faf5;stroke-linejoin:round;paint-order:stroke}:root[data-theme="dark"] .shortName{stroke:var(--graph-bg)}<\/style>');
 
 // 1 + 2: halos and labels by zoom follow the topic-cluster map and the compact view.
 // Labels follow every highlight and every drawn camera (applyCamera). A camera that keeps the scale over the same node
 // elements skips the walk; the tolerance there absorbs the rounding by which cameraTo, deriving the scale from the zoom,
 // can move an unchanged scale.
 const r2Halo=()=>mapLayoutMode==='clusters'||Boolean(S.localMode&&S.localCompact);
+const unreadable=(el,px)=>Number(el.querySelector('.nlabel')?.getAttribute('font-size'))*px<r2LabelPx;
 let r2Walked=null; // node elements and scale of the last label walk
 function r2Labels(){
  const edgeFocus=S.hoverEdge||S.edge,chosen=S.hover||S.sel,lit=new Set(chosen?[chosen]:[]),px=physicalScale(),halo=r2Halo();
  r2Walked={els:nodeEls,px};
- for(const e of scene.edges)if(e.id===edgeFocus||(!edgeFocus&&chosen&&(e.a===chosen||e.b===chosen))){lit.add(e.a);lit.add(e.b)}
+ const branch=edgeFocus?null:branchOf(chosen);
+ for(const e of scene.edges)if(e.id===edgeFocus||(!edgeFocus&&chosen&&(e.a===chosen||e.b===chosen||branch?.has(e.id)))){lit.add(e.a);lit.add(e.b)}
  for(const [id,el] of nodeEls){
   const text=el.querySelector('.nlabel'),hit=el.querySelector('.labelhit');
-  const hide=halo&&!lit.has(id)&&Number(text?.getAttribute('font-size'))*px<r2LabelPx;
+  const hide=halo&&!(lit.has(id)&&!el.querySelector('.shortName'))&&unreadable(el,px);
   text?.classList.toggle('r2lodHidden',hide);if(hit)hit.style.display=hide?'none':'';
  }
+}
+
+// Short names: while the labels are too small to read, the works in view carry the term of their name at a fixed screen size, each beside its
+// disc and clear of the discs, the theme names and each other, as soon as nine of ten find room, at any zoom and in any project; before that none
+// does, so no choice of names looks like a judgement. A term several works share is followed by author and year.
+const SHORT_NAME_PX=10.5,SHORT_NAME_SHARE=.9,SHORT_NAME_ROUNDS=6,SHORT_NAME_TURNS=[0,8,12,4,15,1,9,7,14,2,10,6,13,3,11,5];
+const shortNames=(()=>{
+ const term=id=>{const title=D.paperLabels[id].title;return title.includes(' · ')?title.split(' · ')[0]:title.length>24?title.slice(0,23).trimEnd()+'…':title};
+ const terms=D.papers.map(p=>[p.id,term(p.id)]),uses=new Map();
+ for(const [,name] of terms)uses.set(name,(uses.get(name)||0)+1);
+ return new Map(terms.map(([id,name])=>[id,uses.get(name)>1?name+' · '+citeName(papers[id]):name]));
+})();
+function drawShortNames(){ // whether any were or are drawn: a lit work with one needs no unreadable label
+ const before=$('#nodes').querySelectorAll('.shortName');for(const name of before)name.remove();
+ if(mapLayoutMode!=='clusters'||S.localMode)return before.length>0;
+ const scale=physicalScale(),view=cameraView(),size=SHORT_NAME_PX/scale,gap=3/scale,h=size*1.15;
+ const inView=scene.nodes.filter(n=>n.x>view.x&&n.x<view.x+view.width&&n.y>view.y&&n.y<view.y+view.height);
+ const taken=inView.map(n=>{const r=.85*drawnR(n.id,scale);return {x:n.x-r,y:n.y-r,w:2*r,h:2*r}}); // the corners around a disc are free
+ for(const text of mapLayer.querySelectorAll('[data-region]>text,[data-subregion-caption]')){const b=text.getBBox();taken.push({x:b.x,y:b.y,w:b.width,h:b.height})}
+ themeTextCanvas.font='600 '+size+'px '+labelFont;
+ let works=inView.filter(n=>shortNames.has(n.id)&&nodeEls.has(n.id)&&unreadable(nodeEls.get(n.id),scale)).sort((a,b)=>nodeR(b.id)-nodeR(a.id)).map(n=>{
+  const w=themeTextCanvas.measureText(shortNames.get(n.id)).width,r=drawnR(n.id,scale)+gap;
+  const slots=SHORT_NAME_TURNS.map(turn=>{ // touching the disc in that direction: right, left, above, below, then between them
+   const dx=Math.cos(turn*Math.PI/8),dy=Math.sin(turn*Math.PI/8);
+   return {x:n.x+dx*r+(Math.abs(dx)<.1?0:Math.sign(dx)*w/2)-w/2,y:n.y+dy*(r+h/2)-h/2,w,h};
+  });
+  const inside=s=>s.x>=view.x&&s.x+w<=view.x+view.width&&s.y>=view.y&&s.y+h<=view.y+view.height;
+  return {id:n.id,slots:slots.filter(s=>inside(s)&&!taken.some(o=>intersection(s,o)>0))};
+ });
+ const spare=Math.floor(works.length*(1-SHORT_NAME_SHARE)+1e-9); // how many may stay without a name
+ let names=[];
+ for(let round=0;round<SHORT_NAME_ROUNDS&&works.filter(n=>!n.slots.length).length<=spare;round++){ // who found no room goes first in the next round
+  const placed=new Map();
+  for(const {id,slots} of works){const slot=slots.find(s=>![...placed.values()].some(o=>intersection(s,o)>0));if(slot)placed.set(id,slot)}
+  if(placed.size>names.length)names=[...placed];
+  if(placed.size===works.length)break;
+  works=[...works.filter(n=>!placed.has(n.id)),...works.filter(n=>placed.has(n.id))];
+ }
+ if(names.length<works.length-spare)names=[];
+ for(const [id,box] of names)nodeEls.get(id).insertAdjacentHTML('afterbegin','<text class="shortName" aria-hidden="true" x="'+box.x+'" y="'+(box.y+size*.88)+
+  '" font-family="'+esc(labelFont)+'" font-size="'+size+'" font-weight="600" stroke-width="'+size*.3+'">'+esc(shortNames.get(id))+'</text>');
+ return before.length+names.length>0;
 }
 
 // 3: on a map 740 px wide or wider, an overview caption stands at the centre of its caption box of the geometry (map

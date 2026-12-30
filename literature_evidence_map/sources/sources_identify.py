@@ -10,6 +10,8 @@ Responsibilities:
     source (`sources_import.pdf_source`)
   - Decide whether a work's title counts for a PDF (`title_counts`, of the work's `title_key` and the PDF's
     `title_words`): the one title rule of these further DOIs and of the import's title route
+  - Compare a found work with the title and the authors a list or an agent gives for its id (`compared`), by the letters
+    of the titles (`title_letters`) and the first author's surname (`surname`, `written_by`)
   - Give the metadata a first identification by a found work sets on an empty record (`identified_metadata`): the
     values as the provider gives them, title and author names typographically cleaned (sources_typography), and the
     source in `identified_from`
@@ -73,7 +75,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pypdfium2 as pdfium  # type: ignore[import-untyped]  # pypdfium2 ships no py.typed marker
 from rapidfuzz import fuzz
@@ -112,10 +114,10 @@ _DOI_ANY = re.compile(rf"(?<![\w.]){_DOI_RUN}")  # a DOI with or without a label
 _ARXIV_STAMP = re.compile(r"^[^\S\n]*arXiv:(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?(?![\w/])", re.MULTILINE)
 _MARKUP = re.compile(r"[<>\"']")  # what delimits the tags and attribute values of an XMP packet
 _XMP = re.compile(rb"<x:xmpmeta.*?</x:xmpmeta>", re.DOTALL)  # an uncompressed XMP packet in a PDF's bytes
-# a reference heading at a line's start, optionally numbered, any case: no text from the document's first one on is its own
-# front matter (`before_references`)
+# a reference heading at a line's start, optionally numbered or behind the square ACS prints, any case: no text from the
+# document's first one on is its own front matter (`before_references`)
 _REFERENCE_LINE = re.compile(
-    r"^[^\S\n]*(?:[\divx]+[.)]?\s*)?\[?(?:(?:references|bibliography)\b"
+    r"^[^\S\n]*(?:[\divx]+[.)]?[^\S\n]*|\N{BLACK SQUARE}[^\S\n]*)?\[?(?:(?:references|bibliography)\b"
     r"|(?:(?:list of|notes and) references|literature(?: cited)?|literatur(?:verzeichnis|angaben|hinweise)?)\]?[^\S\n]*$"
     r"|reference\s*\n\s*\[?1[\].)])",  # the singular is also a table's column, so its first entry must follow
     re.IGNORECASE | re.MULTILINE,
@@ -333,7 +335,39 @@ def pdf_title_score(title: str, texts: Sequence[str]) -> float:
     return _title_score(title, " ".join(texts[:TEXT_PAGES]))  # the raw text: normalising twice may compose a lowered letter with its mark
 
 
-def _by_doi(client: http.JsonClient, doi: str) -> openalex.SourceWork | None:
+def title_letters(title: str) -> str:
+    """Return the letters of any script and the digits of a title, or of a word of a name, without case and accents, which equal ones share."""
+    plain = unicodedata.normalize("NFKD", typography.clean_title(title)).casefold()
+    return "".join(char for char in plain if char.isalnum())  # with the digits, so two numbered parts stay two works
+
+
+def surname(authors: Sequence[str]) -> str:
+    """Return the letters of the first author's surname, empty without an author."""
+    return title_letters("".join(keys.display_families(authors[:1])))
+
+
+def written_by(authors: Sequence[str], names: Iterable[str]) -> bool:
+    """Return whether the surname of the first of the authors is a whole word of one of the names."""
+    return surname(authors) in {title_letters(word) for name in names for word in name.split()}
+
+
+def compared(found: openalex.SourceWork, title: str, authors: Sequence[str]) -> Literal["same", "doubt", "another"]:
+    """Return whether a found work is the one of a given title and its authors, `doubt` when that is not certain.
+
+    `same` needs titles of the same letters and fitting authors: the surname of the first given one stands among the found
+    ones, or either side names none. A title that only stands in the other is a doubt, since a correction, a further part
+    and a short form all look like that; so is a similar one (`pdf_title_score`), and one of title and author alone. A
+    found work without a title says nothing against the given one.
+    """
+    if not found.title:
+        return "same"
+    written = not authors or not found.authors or written_by(authors, found.authors)
+    if written and title_letters(found.title) == title_letters(title):
+        return "same"
+    return "doubt" if written or pdf_title_score(found.title, [title]) >= PDF_TITLE_SIMILARITY else "another"
+
+
+def work_by_doi(client: http.JsonClient, doi: str) -> openalex.SourceWork | None:
     """Return the work of the DOI from OpenAlex, else from Crossref, else None."""
     return openalex.work_by_doi(client, doi) or crossref.work_by_doi(client, doi)
 
@@ -377,7 +411,7 @@ def _gathered(client: http.JsonClient, groups: Sequence[tuple[str, ...]], texts:
     works: dict[str, str] = {}  # each work whose title counts, with its first DOI
     own: tuple[str, openalex.SourceWork] | None = None
     for group in groups:
-        answers = [(reading, found) for reading in group if (found := _by_doi(client, reading)) is not None]
+        answers = [(reading, found) for reading in group if (found := work_by_doi(client, reading)) is not None]
         for doi, found in answers:
             if title_counts(*title_key(found.title, found.authors), words):
                 works.setdefault(found.id or found.doi or doi, doi)
@@ -427,7 +461,7 @@ def identify_by_pdf_doi(
 def _stamped(client: http.JsonClient, texts: Sequence[str]) -> tuple[str | None, openalex.SourceWork | None, str]:
     """Return the stamped DOI (`_pdf_doi`), the work it identifies and the reason when none (`identify_by_pdf_doi`)."""
     readings = _pdf_doi(texts) if texts else ()
-    answers = {reading: _by_doi(client, reading) for reading in readings}
+    answers = {reading: work_by_doi(client, reading) for reading in readings}
     front = _front_matter(texts) if readings else ""
     titled = [reading for reading, found in answers.items() if found is not None and _title_score(found.title or "", front) >= PDF_TITLE_SIMILARITY]
     if len(readings) > 1:  # ambiguous: the provider resolves exactly one reading, which its title holds

@@ -18,9 +18,9 @@ Responsibilities:
     (by their question, the project's own by its title), clusters and sub-themes without a work, keywords no work carries,
     methods, areas, method families, matrix codes and aspects that no work uses, methods in use without a family,
     blocks and leaf clusters of more than `LARGE_GROUP` works, topic clusters with works but none of the first tier, a
-    tier that repeats the area, works without a link to another work, a project without any code or weights link, and
-    statements that name a number none of their quotes holds (`evidence.numbers`); a hint is absent when it has
-    nothing to name
+    tier that repeats the area, works without a link to another work, a project without any code or weights link,
+    statements that name a number none of their quotes holds (`evidence.numbers`), and arrows of the architecture's
+    drawings too close together (`project_architecture.crowded_arrows`); a hint is absent when it has nothing to name
   - Count the candidates and those a work holds (`project_candidates.holders`), and the PDFs in `inbox/` and `records/fetched/`
     whose bytes no work's record holds (by sha256), the PDFs an import would still take; both read every work, an
     excluded one included, since it stays in the project; and the other files there, which an import skips
@@ -47,6 +47,7 @@ from types import MappingProxyType
 from typing import Literal, get_args
 
 from literature_evidence_map import common, evidence
+from literature_evidence_map.project import project_architecture as architecture
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_sorting as sorting
@@ -74,6 +75,7 @@ HintName = Literal[
     "resources_without_link",
     "no_code_or_weights_links",
     "unquoted_numbers",
+    "crowded_arrows",
 ]
 LARGE_GROUP = 30  # a building block or leaf cluster with more works than this is a hint
 _WAITING = (common.paths.INBOX, common.paths.FETCHED)  # the folders an import reads by default
@@ -126,18 +128,20 @@ class ProjectStatus:
         return self.works - self.with_pdf
 
 
-def _waiting(folder: Path, held: set[str]) -> tuple[dict[str, int], dict[str, int]]:
+def _waiting(folder: Path, held: set[str], excluded: Collection[str]) -> tuple[dict[str, int], dict[str, int]]:
     """Return per default import folder the PDFs (recursively, suffix `.pdf` in any case) whose sha256 no work holds, and its other files.
 
+    A PDF in `records/fetched/` of a candidate the project excluded since (`<id>-<digest>.pdf`), which an import refuses, waits for none.
     The other files are those an import skips, only for a folder that holds some: hidden files (also below a hidden
     folder), `.part` files (a running download) and the fetch's receipts beside its PDFs are left out.
     """
     pdfs: dict[str, int] = {}
     others: dict[str, int] = {}
     for name in _WAITING:
-        root, aside = folder / name, {".pdf", ".part", *([".yaml"] if name == common.paths.FETCHED else [])}
+        fetched = name == common.paths.FETCHED
+        root, aside = folder / name, {".pdf", ".part", *([".yaml"] if fetched else [])}
         files = [path for path in root.rglob("*") if path.is_file()] if root.is_dir() else []
-        waiting = [path for path in files if path.suffix.lower() == ".pdf"]
+        waiting = [path for path in files if path.suffix.lower() == ".pdf" and not (fetched and path.stem.rpartition("-")[0] in excluded)]
         pdfs[name.as_posix()] = sum(hashlib.sha256(path.read_bytes()).hexdigest() not in held for path in waiting)
         shown = [path for path in files if not any(part.startswith(".") for part in path.relative_to(root).parts)]
         if count := sum(path.suffix.lower() not in aside for path in shown):
@@ -324,6 +328,7 @@ def project_hints(project: store.Project) -> tuple[Hint, ...]:
         named("resources_without_link", [item.name for item in shown.resources.values() if item.described_by is None and not item.work_links]),
         Hint("no_code_or_weights_links", len(works) if no_links else 0),
         named("unquoted_numbers", _unquoted_numbers(works)),
+        named("crowded_arrows", architecture.crowded_arrows(project.architecture) if project.architecture else ()),
     ]
     return tuple(hint for hint in found if hint.count)
 
@@ -360,7 +365,7 @@ def project_status(folder: Path, *, project: store.Project | None = None) -> Pro
         ledger = (len(loaded.candidates), sum(holders.of(item) is not None for item in loaded.candidates.values()))
     pdfs = [work.metadata.pdf for work in works if work.metadata.pdf is not None]
     filed = {work.metadata.pdf.sha256 for work in project.works.values() if work.metadata.pdf and work.metadata.pdf.sha256}  # excluded too
-    waiting, other_files = _waiting(folder, filed)
+    waiting, other_files = _waiting(folder, filed, {exclusion.id for exclusion in project.exclusions})
     tiers, roles = Counter(work.classification.tier for work in works), Counter(relation.role for work in works for relation in work.relations)
     return ProjectStatus(
         works=len(works),

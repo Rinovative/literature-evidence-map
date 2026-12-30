@@ -2,8 +2,8 @@
 
 Responsibilities:
   - Format the citation label `F1 (Y)`, `F1, F2 (Y)` or `F1, F2 et al. (Y)` from author families and the year, the one
-    label format (`citation_label`), and read a label back into its first two names and an et-al flag
-    (`citation_label_names`, any script)
+    label format (`citation_label`), from the families a record's split author names give (`label_families`), and read a
+    label back into its first two names and an et-al flag (`citation_label_names`, any script)
   - Build the unsuffixed work key `Year_Author1[_Author2][_etal]_Title_words` with the length rule of at most 76 characters
   - Assign new works, in work order and next to the works already in the project and the file names on disk, unique keys
     (collision suffix directly after the year) and unique PDF names (the key plus further title words, within the project's
@@ -45,6 +45,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 MAX_KEY = 76  # characters of a key; key plus ".pdf" then always fits into MAX_PDF_NAME
 MAX_PDF_NAME = 120  # characters of a PDF name including ".pdf", more than which nobody reads
@@ -352,6 +353,11 @@ def citation_label(families: Sequence[str], year: int | None) -> str:
 def display_families(authors: Sequence[str]) -> list[str]:
     """Return each display name's last word as its family (no particle rules); a blank name gives "", which `citation_authors` refuses."""
     return [words[-1] if (words := name.split()) else "" for name in authors]
+
+
+def label_families(metadata: Mapping[str, Any]) -> list[str]:
+    """Return the family names a work's citation label shows (record JSON): those of its split author names, without them `display_families`."""
+    return [name["family"] for name in metadata.get("author_names") or []] or display_families(metadata["authors"])
 
 
 def citation_authors(families: Sequence[str]) -> CitationAuthors:

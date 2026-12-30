@@ -20,6 +20,9 @@ Responsibilities:
     order), whatever identified it: each name typographically cleaned, the citation label formed from them and the split
     names looked up anew (`sources_publication.author_names`, a failed request only a warning); the work's line names the
     correction, unchanged names are no change
+  - Correct the publication data of a stored work (`publication` beside `key`): each given field replaces the stored one,
+    null clears it, and the record names it as corrected (`schema.Publication.corrected`), so a refresh keeps it; the
+    work's line names each change
   - File a PDF given with an existing work without PDF under the import's attached name
     (`sources_import.attached_name`), with the same checks and source as a new work's PDF; a work with a PDF refuses one
   - Check the title of every given PDF on its first pages (`sources_import.title_problem`) and return a warning for
@@ -35,9 +38,9 @@ Responsibilities:
     without one (`project_ids`), and change the given fields of stored relations by their id (`update_relations`)
   - Name a new resource by `project_ids.resource_key`, a key already taken refused
   - Return one line per work and resource that names what the call removed (list items, fields and entries cleared by
-    null) or corrected (author names)
-  - Append exclusions of candidates, works and resources with their reasons to `records/exclusions.yaml`; an id excluded
-    before keeps its reason, unless it was out until its PDF and now is for good or the other way round; `until_pdf` is
+    null) or corrected (author names, publication data)
+  - Append exclusions of candidates, works and resources with their reasons to `records/exclusions.yaml`; an entry with
+    another reason or `until_pdf` than the recorded one of its id replaces it, an id given alone keeps it; `until_pdf` is
     refused but for a work without a PDF
   - Write the records and each given PDF under the project lock through the project's write slot, a PDF from its bytes
     read again before the first write, which must still have the sha256 planned (else a reason of the refusal); a new PDF
@@ -84,10 +87,12 @@ Notes:
   Identification: `identify` is refused for a work whose `identified_from` names a provider, for an id no provider resolves and for one
   another work of the project or the call holds. A field the provider omits keeps its stored value, but a DOI or OpenAlex
   id beside a new, different other one, the publication date of another year and the split names of other authors go, each
-  named in the work's line. The stored title stays where the first pages of the work's PDF hold it, unless `identify`
-  gives one; a display title equal to the old title follows.
+  named in the work's line, as are corrections of the publication data that the provider's data replace. The stored title
+  stays where the first pages of the work's PDF hold it, unless `identify` gives one; a display title equal to the old
+  title follows.
   Matrix entries merge by column in `cells`, `labels` and `quotes` (stored as `locators`). A changed or cleared
-  cell loses its stored quotes unless `quotes` gives a new one.
+  cell loses its stored quotes unless `quotes` gives a new one, and a null in `quotes` removes the quote of a cell that
+  stays, its further passages with it.
   A resources entry holds the fields of `schema.Resource` but `legacy_id`. Its
   `described_by` is `{work, reason, quote?, page?, place?}`, a work link `{id?, work, role, reason, quote?, page?, place?,
   origin_url?}`; `product` is replaced whole, its `setup` a statement from a catalogue, whose quote no PDF can confirm. A
@@ -107,7 +112,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from literature_evidence_map import common, evidence
 from literature_evidence_map.extraction import extraction_inputs as inputs
-from literature_evidence_map.sources import sources_crossref as crossref
 from literature_evidence_map.sources import sources_fetch as fetch
 from literature_evidence_map.sources import sources_http as http
 from literature_evidence_map.sources import sources_identify as identify
@@ -256,6 +260,7 @@ class _Work(_In):
     new: _New | None = None
     identify: _Identify | None = None
     authors: list[str] = []  # beside key, they replace the stored author names
+    publication: dict[schema.PublicationField, str | None] = {}  # beside key, each replaces the stored field, null clears it
     pdf: str | None = None
     classification: dict[str, Any] = {}
     display: dict[str, Any] = {}
@@ -282,6 +287,9 @@ class _Work(_In):
             if not (self.authors and all(map(typography.clean_name, self.authors))):
                 msg = "authors holds every author of the work, none of them blank"
                 raise ValueError(msg)
+        if self.publication and (self.new is not None or self.identify is not None):
+            msg = "publication corrects the data of a stored work beside its key; new and identify look them up"
+            raise ValueError(msg)
         if {"relations", "update_relations"} <= self.model_fields_set:
             msg = "relations replaces the stored list and update_relations changes items of it: give one of them"
             raise ValueError(msg)
@@ -386,7 +394,7 @@ class _Entry:
     texts: _Texts | None = None
     line: str = ""
     gone: list[str] = field(default_factory=list)  # what the call removes from or corrects in the stored record, for the line
-    lookup: str = ""  # the warning of a failed lookup of the publication data or split names
+    lookup: str = ""  # the warnings of its lookup: publication data or split names that failed, a found work that may be another
 
 
 def _reasons(error: Exception) -> list[str]:
@@ -408,19 +416,19 @@ class _Quotes:
     statuses: Counter[str] = field(default_factory=Counter)
     unconfirmed: list[str] = field(default_factory=list)
 
-    def add(self, locator: schema.Locator, where: str) -> None:
-        """Count the status of a locator and name its place in the update file, unless its quote was found."""
+    def add(self, locator: schema.Locator, where: str, reason: str) -> None:
+        """Count the status of a locator and name its place in the update file with the check's reason, unless its quote was found."""
         self.statuses[locator.status] += 1
         if locator.status not in _FOUND:
             quote = " ".join((locator.quote or "").split())
             shown = f'"{quote[:_SHOWN]}{"…" if len(quote) > _SHOWN else ""}"' if quote else "no quote"
-            self.unconfirmed.append(f"{self.record} {where}: {locator.status}: {shown}")
+            self.unconfirmed.append(f"{self.record} {where}: {locator.status}{f' ({reason})' if reason else ''}: {shown}")
 
 
 def _locator(given: _Quote | _Passage, texts: _Texts | None, quotes: _Quotes, where: str) -> dict[str, Any]:
     """Return the locator of the quote at a place against the usable page texts of a PDF (module Notes: a page is a hint) and add it to `quotes`."""
     quote, page, place = given.quote, given.page, given.place
-    source = _AGENT if texts is None else schema.SourceRef(artifact="pdf", ref=texts[0])
+    source, reason = _AGENT if texts is None else schema.SourceRef(artifact="pdf", ref=texts[0]), ""
     if quote is None or texts is None or not texts[1]:  # no usable text gives `no_text` before any check of the quote
         locator = schema.Locator(page=page, place=place, quote=quote, status="unverified" if quote is None else "no_text", source=source)
     else:
@@ -429,10 +437,10 @@ def _locator(given: _Quote | _Passage, texts: _Texts | None, quotes: _Quotes, wh
         check = evidence.quotes.verify_quote(quote, pages, hint)
         if hint is not None and check.status not in _FOUND:  # the hinted page first, then every page
             check = evidence.quotes.verify_quote(quote, pages, None)
-        located = check.status in inputs.ACCEPTED_STATUSES
+        located, reason = check.status in inputs.ACCEPTED_STATUSES, check.reason
         at = check.page if located else hint
         locator = schema.Locator(page=at, place=place or (f"page {at}" if located else None), quote=quote, status=check.status, source=source)
-    quotes.add(locator, where)
+    quotes.add(locator, where, reason)
     return locator.model_dump(mode="json")
 
 
@@ -577,7 +585,7 @@ def _apply_sections(entry: _Entry, quotes: _Quotes) -> list[str]:
 
 
 def _apply_matrix(entry: _Entry, quotes: _Quotes) -> None:
-    """Merge the given matrix fields into the entry's record data, each mapping by column; a changed code loses its former quotes."""
+    """Merge the given matrix fields into the entry's record data, each mapping by column; a changed code or a null quote loses its former quotes."""
     given, stored, texts = entry.given.matrix, entry.data.get("matrix", {}), entry.texts
     cleared: dict[str, Any] = {column: None for column, code in given.cells.items() if code is None}
     former = cleared | {column: None for column, code in given.cells.items() if code != stored.get("cells", {}).get(column)}
@@ -586,7 +594,8 @@ def _apply_matrix(entry: _Entry, quotes: _Quotes) -> None:
     }
     scope = {"scope": _statement(given.scope, texts, quotes, "matrix.scope")} if "scope" in given.model_fields_set else {}
     matrix = _merged(schema.WorkMatrix, stored, scope, "matrix.", entry.gone)
-    for name, columns in (("cells", given.cells), ("labels", given.labels), ("locators", locators), ("supporting", former)):
+    further = former | {column: None for column, quoted in given.quotes.items() if quoted is None}  # go with the quote they support
+    for name, columns in (("cells", given.cells), ("labels", given.labels), ("locators", locators), ("supporting", further)):
         matrix[name] = _merged(None, stored.get(name, {}), columns, f"matrix.{name}.", entry.gone)
     matrix["cells"] |= cleared  # held as null, so the check of the columns also refuses an unknown one
     entry.data["matrix"] = matrix
@@ -672,7 +681,7 @@ def _found(client: http.JsonClient, new: _New) -> openalex.SourceWork | None:
     if new.openalex is not None:
         return openalex.work_by_id(client, new.openalex)
     doi = new.given_doi()
-    return None if doi is None else openalex.work_by_doi(client, doi) or crossref.work_by_doi(client, doi)
+    return None if doi is None else identify.work_by_doi(client, doi)
 
 
 def _new_metadata(found: openalex.SourceWork | None, new: _New) -> dict[str, Any]:
@@ -813,11 +822,13 @@ def _identify(entry: _Entry, given: _Identify, client: http.JsonClient, held: di
             metadata, entry.lookup = publication.enrich(client, found, metadata)
             if metadata.get("publication") is None and stored["doi"] and schema.normalize_doi(stored["doi"]) == metadata["doi"]:
                 metadata["publication"] = stored["publication"]  # of the same work, looked up before
-        metadata["citation_label"] = keys.citation_label(keys.display_families(metadata["authors"]), metadata["year"])
+        metadata["citation_label"] = keys.citation_label(keys.label_families(metadata), metadata["year"])
     except ValueError as error:
         return [f"identify: {error}"]
     held |= dict.fromkeys(own, f"the work of {entry.where}")  # reserved as accepted
     entry.gone += [f"cleared metadata.{name}" for name, value in stored.items() if value and not metadata[name]]
+    if metadata["publication"] and (stored["publication"] or {}).get("corrected") and not metadata["publication"]["corrected"]:
+        entry.gone.append("cleared the corrections of metadata.publication")
     entry.data["metadata"], entry.line = metadata, _outcome(entry.line, metadata)
     return problems
 
@@ -829,18 +840,29 @@ def _correct_authors(entry: _Entry, client: http.JsonClient) -> list[str]:
     if authors == metadata["authors"]:
         return []
     try:
-        label = keys.citation_label(keys.display_families(authors), metadata["year"])
-    except ValueError as error:
-        return [f"authors: {error}"]
-    try:
         names = publication.author_names(client, metadata["doi"], authors)
     except http.SourceError as error:
         names, entry.lookup = [], f"no split author names, the lookup failed: {error}"
+    split = [name.model_dump(mode="json") for name in names]
+    try:
+        label = keys.citation_label(keys.label_families({"authors": authors, "author_names": split}), metadata["year"])
+    except ValueError as error:
+        return [f"authors: {error}"]
     if metadata["author_names"] and not names:
         entry.gone.append("cleared metadata.author_names")
     entry.gone.append("corrected metadata.authors")
-    metadata.update(authors=authors, citation_label=label, author_names=[name.model_dump(mode="json") for name in names])
+    metadata.update(authors=authors, citation_label=label, author_names=split)
     return []
+
+
+def _correct_publication(entry: _Entry) -> None:
+    """Replace the given fields of a stored work's publication data and name them as corrected; the record model judges the values."""
+    given, metadata = entry.given.publication, entry.data["metadata"]
+    stored = metadata["publication"] or {"providers": [], "corrected": []}
+    changed = {name: value for name, value in given.items() if stored.get(name) != value}
+    entry.gone += [f"{'cleared' if value is None else 'corrected'} metadata.publication.{name}" for name, value in changed.items()]
+    corrected = [name for name in schema.Publication.model_fields if name in {*stored["corrected"], *given}]  # in the record's order
+    metadata["publication"] = {**stored, **given, "corrected": corrected}
 
 
 def _settle_title(entry: _Entry, stored: schema.Work, given: _Identify) -> list[str]:
@@ -859,7 +881,7 @@ def _settle_title(entry: _Entry, stored: schema.Work, given: _Identify) -> list[
 
 
 def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, client: http.JsonClient, errors: list[str]) -> None:
-    """Set the data, names and PDF of the new works among the entries, and the PDF, identity and authors given with a stored one."""
+    """Set the data, names and PDF of the new works among the entries, and the PDF, identity, authors and publication data given with a stored one."""
     works = project.works.items()
     # the identities a new work must not repeat; a DOI, an OpenAlex id and a PDF's sha256 never collide
     held = {schema.normalize_doi(work.metadata.doi): f"work {key}" for key, work in works if work.metadata.doi}
@@ -875,19 +897,28 @@ def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, c
                 errors += [f"{entry.where}: {problem}" for problem in _identify(entry, entry.given.identify, client, held)]
             if entry.given.authors and entry.data:
                 errors += [f"{entry.where}: {problem}" for problem in _correct_authors(entry, client)]
+            if entry.given.publication and entry.data:
+                _correct_publication(entry)
             continue
         found = _found(client, new)
         try:
             metadata = _new_metadata(found, new)
-            families = keys.display_families(metadata["authors"])
-            authors = keys.citation_authors(families)
+            authors = keys.citation_authors(keys.display_families(metadata["authors"]))
             if found is not None:  # before the key and the label, which take a conference paper's year from its publication data
                 metadata, entry.lookup = publication.enrich(client, found, metadata)
-            metadata["citation_label"] = keys.citation_label(families, metadata["year"])
+            metadata["citation_label"] = keys.citation_label(keys.label_families(metadata), metadata["year"])
             keys.work_key(metadata["year"], authors, metadata["title"])  # refuses a year outside four digits
         except ValueError as error:
             errors.append(f"{entry.where}: {error}")
             continue
+        fit = identify.compared(found, new.title, new.authors) if found is not None and new.title else "same"
+        named_other = f"{new.openalex or new.given_doi()} names «{metadata['title']}» by {metadata['authors'][0]}, not «{new.title}»"
+        named_other += f" by {new.authors[0]}" if new.authors else ""
+        if fit == "another":
+            errors.append(f"{entry.where}: {named_other}; give the work's own id, or none")
+            continue
+        if fit == "doubt":
+            entry.lookup = "; ".join(filter(None, [entry.lookup, f"{named_other}; look whether that is the same work"]))
         own = _identities(metadata, new)
         problems = [f"it is {holder} already" for holder in dict.fromkeys(held[value] for value in own if value in held)]
         if entry.given.pdf is not None:
@@ -1000,7 +1031,7 @@ def _exclusions(
 
     `works` are the works as the call leaves them, which `until_pdf` is checked against.
     """
-    done = {exclusion.id: exclusion.until_pdf for exclusion in project.exclusions}
+    done = {exclusion.id: exclusion for exclusion in project.exclusions}
     known = {*ledger.candidates, *project.works, *project.resources}
     added: dict[str, schema.Exclusion] = {}
     for path, update in files:
@@ -1008,7 +1039,7 @@ def _exclusions(
             item = given if isinstance(given, schema.Exclusion) else schema.Exclusion(id=given, reason=_EXCLUDED)
             if item.until_pdf and (item.id not in works or works[item.id].metadata.pdf is not None):
                 errors.append(f"{path}: exclude: {item.id!r} is no work without a PDF, so until_pdf does not fit it")
-            elif item.id in added or done.get(item.id) == item.until_pdf:
+            elif item.id in added or done.get(item.id) == item or given in done:  # an id given alone keeps the recorded entry
                 continue
             elif item.id in known:
                 added[item.id] = item
