@@ -2,7 +2,7 @@
 
 Responsibilities:
   - Choose the works to read: the named ones, else every shown work with a PDF and without a claim
-  - Replace `records/reading/` with one `<key>.txt` per work (title, citation, what is filed so far, the addresses of code,
+  - Replace `records/reading/` with one `<key>.txt` per work (title, citation, authors, what is filed so far, the addresses of code,
     weights and data in the text, then the page file of `extraction_inputs`), `works.md`, the list to divide among agents,
     `brief.md`, the reading order (`render_brief`), and `targets.md`, every work of the project as the target of a relation,
     apart from the reading order because it is long and rarely needed
@@ -60,6 +60,19 @@ _LINK = re.compile(
     r"/(?:\r?\n)?(?:[\w.~%?=&#/-]|(?<=[/_-])\r?\n(?=\w))+",
     re.IGNORECASE,
 )
+# what `_BRIEF` says of slide texts in a project that builds a deck: whose to write, and the shape of a correction
+_SLIDE = """- `slide`: for a work with `core: true`, and for another one when your task says «slide texts»: `problem` (what did not work or was
+  missing before), `core` (the idea of the method), `results` (the finding that counts for this project, with what it is compared with) and
+  `scope` (what it was tested on and what it does not cover), one short sentence each with its quote, in the shape shown under «Check».
+"""
+_SLIDE_SHAPE = """  slide:
+    core:  # or problem, results, scope: only the wrong ones
+      text: One statement.
+      quote: >-
+        verbatim passage
+      page: 2
+      place: Sec. 2
+"""
 _BRIEF = """# Reading order: {title}
 
 You get the keys of some works. For each one read `<key>.txt` in this folder, judge the work and write one update file `<key>.yaml` beside it. Use
@@ -85,12 +98,15 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 - `add_implementations`: one, or two for two separate approaches, each with 1 to 3 `assignments` of a building block to the guiding question it
   serves.
 - `matrix`: only cells the paper supports, each with its quote and a code of the column's own matrix; join several codes of a cell with `+`. The codes
-  `\N{EN DASH}` and `?` take no quote.
+  `\N{EN DASH}` and `?` take no quote; where the matrix does not list them, leave the cell out instead.
 - `add_relations`: only to works of `targets.md` in this folder, which lists the key, the term and the title of every work of the project; read it
   when a paper builds on, compares itself with or cites work that could be one of them.
-- `links`: the code (`code`), weights (`weights`) or data (`access`, with `kind: data`) the authors publish for this work, not the software of others
-  they use. The line `Links:` at the top of `<key>.txt` names the addresses of such sites in the text; look at the passage before you take one.
-- Leave out a section the example below does not show. Never write a status or an id of your own.
+{slide}- `links`: the code (`code`), weights (`weights`) or data (`access`, with `kind: data`) the authors publish for this work, not the software
+  of others they use. The line `Links:` at the top of `<key>.txt` names the addresses of such sites in the text; look at the passage before you
+  take one.
+- `authors`: only when the paper prints another name than the line `Authors:` at the top of `<key>.txt` (another given name, another accent, a
+  missing author), then all authors as the paper prints them, in its order. Not when it only abbreviates a given name or leaves one out.
+- Besides {besides}, leave out a section the example below does not show. Never write a status or an id of your own.
 
 ## Quotes
 - Copy a quote verbatim from one page, at least 20 letters, without a formula, a line number of your reading tool or a `=== page N ===` line.
@@ -109,6 +125,8 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 
 ## Numbers
 - Every number of a statement stands in one of its quotes. Otherwise add a `supporting` passage that holds it, or drop the number.
+- A number that sums up several cases («by about half», «up to 99 %») goes only as far as the table behind it: where the cases differ, give their
+  range or name the case; where only a figure holds them, say that it is the paper's own summary.
 
 ## Relations
 - `extends`: develops the other work further. `uses`: takes over its method, code, testbed or data. `compares`: compares its own results with it.
@@ -128,9 +146,9 @@ quotation mark or a `#` in it breaks the file otherwise; put another text that h
 {example}```
 
 ## Answer
-One line per work: its key, «written» or why not (also when the paper gives nothing beyond what is filed), what you could not decide (no listed value
-fits, the work does not fit the project) and which filed value you would decide otherwise. Below it one line per filed `cites` relation of the work
-that is more: the target, the role, the quote and its page.
+One line per work: its key, «written» or why not (also when the paper gives nothing beyond what is filed), which pages you did not read, what you
+could not decide (no listed value fits, the work does not fit the project) and which filed value you would decide otherwise. Below it one line per
+filed `cites` relation of the work that is more: the target, the role, the quote and its page.
 
 ## Check
 Only when your task says «check»: another reader judged the works of your keys, and you look at what stands in their `<key>.yaml`. Where that file is
@@ -146,7 +164,7 @@ Correct the entry in `<key>.yaml`, here also what is filed: add the passage that
 what the paper says. A matrix cell has one quote and no `supporting`: take a better passage or say less. Change nothing that is right.
 
 For a stored work write a `<key>.yaml` that holds only what you correct, in the shape above, each statement with all its quotes and `keywords` as the
-whole list, since it replaces the stored one. The matrix scope, slide texts and stored relations take this shape; `quote`, `page` and `place` stand
+whole list, since it replaces the stored one. {others} and stored relations take this shape; `quote`, `page` and `place` stand
 beside the text, not under `locator` or `citing` as in the record:
 
 ```yaml
@@ -159,14 +177,7 @@ works:
         verbatim passage
       page: 4
       place: Sec. 3
-  slide:
-    core:  # or problem, results, scope: only the wrong ones
-      text: One statement.
-      quote: >-
-        verbatim passage
-      page: 2
-      place: Sec. 2
-  update_relations:
+{slide_shape}  update_relations:
   - id: r1  # of the record
     role: compares
     detail: What it compares.
@@ -294,7 +305,8 @@ def example(project: store.Project) -> dict[str, Any]:
                 "assignments": [{"block": taxonomy.building_blocks[0].id, "question": question.id}],
             }
         ]
-    entry["links"] = {"code": [{"label": "Code of the authors", "url": "https://...", "kind": "code"}]}
+    label = "Code der Autoren" if project.settings.language == "de" else "Code of the authors"
+    entry["links"] = {"code": [{"label": label, "url": "https://...", "kind": "code"}]}
     if project.works:
         relation = {"role": "extends", "target": next(iter(project.works)), "detail": "What it develops further.", **quoted}
         entry["add_relations"] = [relation | {"supporting": [dict(passage) for passage in supporting]}]  # a copy, else YAML writes an alias
@@ -302,10 +314,17 @@ def example(project: store.Project) -> dict[str, Any]:
 
 
 def render_brief(project: store.Project) -> str:
-    """Return the reading order of the project as Markdown: the rules, the shape of the update file and the current lists."""
+    """Return the reading order of the project as Markdown: the rules, the shape of the update file and the current lists.
+
+    Only a project that builds a deck has its core works read for slide texts, too (`_SLIDE`).
+    """
     shape = yaml.safe_dump(example(project), allow_unicode=True, sort_keys=False, width=10**6)
     shape = _QUOTE_LINE.sub(lambda line: f"{line[1]}quote: >-\n{' ' * (len(line[1]) + 2)}{line[2]}", shape)
-    brief = _BRIEF.format(title=project.settings.title, language=_LANGUAGES[project.settings.language], example=shape)
+    words = {"slide": "", "besides": "`authors`", "others": "The matrix scope", "slide_shape": ""}
+    if "pptx" in project.settings.outputs:
+        words = {"slide": _SLIDE, "besides": "`slide` and `authors`", "others": "The matrix scope, slide texts", "slide_shape": _SLIDE_SHAPE}
+    language = _LANGUAGES[project.settings.language]
+    brief = _BRIEF.format(title=project.settings.title, language=language, example=shape, **words)
     return "\n".join([brief.rstrip("\n"), *_lists(project), ""])
 
 
@@ -415,6 +434,7 @@ def write_texts(folder: Path, cache: Path, keys: Sequence[str] = ()) -> Reading:
                 [
                     work.metadata.title,
                     work.metadata.citation_label,
+                    f"Authors: {', '.join(work.metadata.authors)}",
                     _filed(work, tiers=bool(project.settings.tiers)) + _links(texts[work.key]),
                     inputs.render_pages(texts[work.key]),
                 ]

@@ -20,8 +20,7 @@ Responsibilities:
     the width, empty values unmarked, the new cells unlinked) and columns without mechanism scaled to the content width; a
     chosen tier column dropped without tiers at the same total width
   - Check that an excluded work leaves the deck: no row, no slide, no count
-  - Check that a work whose bibliography was not found has its overview citation and detail title italic grey with the
-    label, and a found one its title plain
+  - Check that a work whose bibliography was not found has its overview citation and detail title unmarked
   - Check that a slide record without a statement text (a blank statement and a figure) gives no detail slide
   - Check a detail slide with all four fields: a verified one plain, an unverified one italic grey with its status
     word, a missing one as `missing`
@@ -137,8 +136,7 @@ SETTINGS = {
 }
 TAXONOMY = ("guiding_questions", "method_groups", "building_blocks", "method_families", "aspects", "keywords")
 UNVERIFIED = {"status": "unverified", "source": {"artifact": "agent", "ref": "a"}}
-FOUND = {"artifact": "openalex", "ref": "W1"}  # a work's bibliography found, so its citation and title stay unmarked
-NOT_FOUND = checks.BIBLIOGRAPHY_LABELS["de"]
+FOUND = {"artifact": "openalex", "ref": "W1"}  # a work's bibliography found
 CONTENTS, TOPICS, LEGEND = "Inhalt", "Themen und Stufen", "Legende"
 K1, K2 = "K1 \N{MIDDLE DOT} Foundation", "K2 \N{MIDDLE DOT} Related"  # the chapters' titles
 V = tuple(f"V \N{MIDDLE DOT} Peripheral ({page}/2)" for page in (1, 2))
@@ -530,18 +528,15 @@ def test_a_strip_wider_than_the_content_has_one_smaller_size_and_cuts_a_label_be
     assert (long.endswith("\N{HORIZONTAL ELLIPSIS} R"), f"{FIRST}: Kriterien" in summary.cut) == (cut, cut)
 
 
-def test_a_work_whose_bibliography_was_not_found_has_its_citation_and_detail_title_marked(project: Path) -> None:
+def test_a_work_whose_bibliography_was_not_found_has_its_citation_and_detail_title_unmarked(project: Path) -> None:
     other = store.load_project(project).works[OTHER]
     unidentified = other.metadata.model_copy(update={"identified_from": None})
     store.write_record(project / "records" / "works" / f"{OTHER}.yaml", other.model_copy(update={"metadata": unidentified}))
     deck = _deck(project)
     citation = _run(_table(deck, K1), 4, 0)  # the second section's one work
-    marked = f"Title ting [{NOT_FOUND}]"
-    title = _texts(_slide(deck, marked))[marked]
-    assert (citation.text, citation.font.italic, title.font.italic) == (f"Kim (2019) [{NOT_FOUND}]", True, True)
-    assert str(citation.font.color.rgb) == str(title.font.color.rgb) == "808080"
-    first = _texts(_slide(deck, "Title flow"))["Title flow"]  # a found bibliography stays unmarked
-    assert (first.font.italic, str(first.font.color.rgb)) == (False, "8C195F")
+    title = _texts(_slide(deck, "Title ting"))["Title ting"]
+    assert (citation.text, citation.font.italic, title.font.italic) == ("Kim (2019)", False, False)
+    assert str(title.font.color.rgb) == "8C195F"
 
 
 def test_a_pair_stands_as_it_shows_larger_each_under_its_own_caption_and_a_refused_figure_is_named(project: Path) -> None:
@@ -575,10 +570,11 @@ def test_a_pair_stands_as_it_shows_larger_each_under_its_own_caption_and_a_refus
         ("Figure 2.1: Data of Smith et al. (2020) up to 0.5. The rest.", "Figure 2.1: Data of Smith et al. (2020) up to 0.5."),
         ("Fig. 1 | Overview of the method. a, The encoder.", "Fig. 1 | Overview of the method."),
         ("Figure 4: No sentence end", "Figure 4: No sentence end"),
+        ("Fig. 1: Limit for \uf0e5 Alpha.", "Fig. 1"),  # a sign its font maps to no letter: as quoted
     ],
 )
 def test_a_caption_is_shown_up_to_the_end_of_its_first_sentence_after_the_label(caption: str, shown: str) -> None:
-    assert slides._first_sentence(caption) == shown
+    assert slides._shown_caption(caption, "Fig. 1") == shown
 
 
 def test_a_work_whose_pdf_record_has_no_filed_file_keeps_its_detail_slide_and_refuses_its_figures_as_no_pdf(project: Path) -> None:

@@ -3,8 +3,9 @@
 Responsibilities:
   - Add the arguments of `build` and its handler to the parser `cli_main` gives
   - Run the build at the local time, the deck dated `--date` (default today), and print the summaries of the workbook and
-    the deck, the number of texts whose missing translation kept the second language from being built, one line per output
-    changed by hand with the name it is kept under, and one line per written file (the check report last)
+    the deck, the works whose bibliography was not found, the number of texts whose missing translation kept the second
+    language from being built, one line per output changed by hand with the name it is kept under, and one line per written
+    file (the check report last)
 
 Design principles:
   - Thin orchestration: lock, load, builders and publication live in `literature_evidence_map.outputs.build`
@@ -37,16 +38,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _print_summaries(result: outputs.build.BuildResult) -> None:
-    """Print the page diagnostics and the summaries the workbook and the deck report."""
+    """Print the page diagnostics, the summaries of the workbook and the deck and the works whose bibliography was not found."""
     if (page := result.page) is not None:
-        print(f"page: evidence items {dict(page.evidence)}; works not found: {page.not_found}; data {page.data_bytes} bytes")
+        print(f"page: evidence items {dict(page.evidence)}; data {page.data_bytes} bytes")
     if (workbook := result.xlsx) is not None:
         for sheet, rows in workbook.rows.items():
             print(f"{sheet}: {rows} rows")
-        for key in workbook.not_found:
-            print(f"bibliography not found in OpenAlex or Crossref\t{key}")
         statements = f"workbook statement items: unverified {workbook.unverified}, missing {workbook.missing}"  # not the page's evidence items
-        print(f"marked cells: {workbook.marked_cells}; {statements}; works not found: {len(workbook.not_found)}")
+        print(f"marked cells: {workbook.marked_cells}; {statements}")
     if (deck := result.slides) is not None:
         for figure in deck.refused:
             print(f"figure refused\t{figure.work}\tpage {figure.page}\t{figure.reason}\t{figure.caption}")
@@ -54,6 +53,9 @@ def _print_summaries(result: outputs.build.BuildResult) -> None:
             print(f"text cut\t{what}")
         counts = f"works with a detail slide: {deck.detailed}; refused figures: {len(deck.refused)}"
         print(f"slides: {deck.slides}; {counts}; cut texts: {len(deck.cut)}")
+    for key in result.not_found:
+        print(f"bibliography not found in OpenAlex or Crossref\t{key}")
+    print(f"works not found: {len(result.not_found)}")
     for what in result.second_cut:
         print(f"text cut in the second language\t{what}")
 

@@ -13,6 +13,7 @@ Responsibilities:
     and that a build that failed between two outputs is made good by the next one without a kept copy
   - Check that a build files the PDFs into the folders of the taxonomy its YAML holds, also after an edit by hand, and
     links them there
+  - Check that page and workbook say how the works of a project with a search were found
   - Check that a build of a project listing no output still writes the `.bib`, without the excluded works, and its
     section in the report, and that a symbolic link under an output's name refuses the build before anything is
     published
@@ -57,6 +58,7 @@ from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_build as build
 from literature_evidence_map.outputs import outputs_translation as translation
+from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_pdfs as pdfs
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -198,6 +200,16 @@ def test_a_build_files_the_pdfs_by_the_taxonomy_the_yaml_holds_and_links_them_th
     assert pdfs.pdf_files(project) == {f"{ALPHA}.pdf": paths.pdfs(project) / "02_C1" / f"{ALPHA}.pdf"}
     papers = _payload(later.files[0])["dataset"]["papers"]
     assert next(paper["pdf"] for paper in papers if paper["id"] == ALPHA) == f"../pdfs/02_C1/{ALPHA}.pdf"
+
+
+def test_page_and_workbook_say_how_the_works_of_a_searched_project_were_found(project: Path) -> None:
+    step = schema.Discovery(run="r1", route="query", query="grid", rank=1)
+    found = schema.Candidate(id="W1", doi="10.1000/x", title="Alpha", discoveries=[step])  # Alpha by its DOI
+    candidates.record(project, candidates.load(project, ()), found)
+    page, workbook, *_ = _build(project).files
+    sentence = "2 works: 1 among the hits of the OpenAlex search (1 search phrase, 1 hit), 1 more brought along or added one by one."
+    assert f"<p>{sentence}</p></details>" in page.read_text(encoding="utf-8")
+    assert sentence in {cell.value for row in load_workbook(workbook)["Legend"].iter_rows() for cell in row}
 
 
 def test_a_project_with_an_architecture_embeds_it_with_its_current_work_keys(project: Path) -> None:

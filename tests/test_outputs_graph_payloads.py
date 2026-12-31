@@ -10,8 +10,8 @@ Responsibilities:
     key or the theme itself, label, works), none for a node with one place; an item's further
     passages (`supporting`) and a place that is only the page sent empty; an item that needs no quote without a status;
     words copied per build; the start colouring the project chose (`ui.paperColors`); the keyword groups with a menu of their own as an ordered list;
-    the short answers with each work and page once, an item's two quotes on two pages both, and `preprint` on a paper
-    whose PDF is one, neither without cause
+    the short answers with each work and page once, an item's two quotes on two pages both, its further passage
+    beside the first, and `preprint` on a paper whose PDF is one, neither without cause
 
 Design principles:
   - The fixture is the shared synthetic project (`graph_project`)
@@ -59,7 +59,7 @@ def test_texts_are_bare_and_every_row_names_its_evidence_item_with_its_text() ->
     data = _payloads(shared.project())["dataset"]
     items = _items(data)
     paper = next(row for row in data["papers"] if row["id"] == first)
-    assert (paper["title"], paper["bibliographyFound"]) == ("First", False)
+    assert (paper["title"], "bibliographyFound" in paper) == ("First", False)  # not identified, and the page says nothing of it
     assert [(row["d"], items[row["item"]]["status"]) for row in data["edges"]] == [("cites it", "missing")]  # no quote
     assert {row["t"]: items[row["item"]]["status"] for row in data["additionalPaperRoles"]} == {"compares": "verified", "extends": "verified"}
     rows = [*data["ideas"], *data["inheritance"], *data["componentUses"], *(link for row in data["resources"] for link in row["connections"])]
@@ -131,15 +131,28 @@ def test_answers_name_each_work_and_page_once_and_a_paper_says_when_its_pdf_is_t
     assert idea.transfer is not None
     pdf = metadata.pdf.model_copy(update={"source": "https://arxiv.org/pdf/2001.00001"})
     passage = shared.locator("verified").model_copy(update={"page": 5, "quote": "another quote", "status": "needs_review"})
-    transfer = idea.transfer.model_copy(update={"locator": passage})  # how and the relation quote page 2 alike
+    third = shared.locator("verified").model_copy(update={"page": 6, "quote": "a third quote"})
+    transfer = idea.transfer.model_copy(update={"locator": passage, "supporting": [third]})  # how and the relation quote page 2 alike
     changed = {
         "metadata": metadata.model_copy(update={"pdf": pdf, "doi": "10.1/x"}),
         "implementations": [idea.model_copy(update={"transfer": transfer})],
     }
     data = _payloads(dataclasses.replace(_work(project, first, **changed), settings=settings))["dataset"]
     assert data["papers"][0]["preprint"] is True
-    pages = [{"paper": first, "page": 2, "quotes": ["a quote"]}, {"paper": first, "page": 5, "quotes": ["another quote"]}]
+    pages = [{"paper": first, "page": 2, "quotes": ["a quote"], "supporting": [{"page": 6, "quote": "a third quote"}]}]
+    pages.append({"paper": first, "page": 5, "quotes": ["another quote"], "supporting": []})
     assert data["answers"] == [{"question": None, "name": None, "text": "Own", "status": "unverified", "sources": pages}]
+
+
+def test_an_answer_reaches_a_further_passage_of_an_item_without_a_quote_of_its_own() -> None:
+    first, project = shared.KEYS[0], shared.project()
+    idea, third = project.works[first].implementations[0], shared.locator("verified").model_copy(update={"page": 6, "quote": "a third quote"})
+    assert idea.transfer is not None
+    bare = idea.transfer.model_copy(update={"locator": shared.locator("verified").model_copy(update={"quote": None}), "supporting": [third]})
+    answer = schema.Answer(text="Own", sources=[schema.AnswerSource(work=first, item="implementations[B1].transfer")])
+    changed = _work(project, first, implementations=[idea.model_copy(update={"transfer": bare})])
+    data = _payloads(dataclasses.replace(changed, settings=project.settings.model_copy(update={"answer": answer})))["dataset"]
+    assert data["answers"][0]["sources"] == [{"paper": first, "page": None, "quotes": [], "supporting": [{"page": 6, "quote": "a third quote"}]}]
 
 
 def test_a_work_links_its_publication_page_before_its_stored_addresses() -> None:
@@ -211,7 +224,7 @@ def test_matrix_keys_contribution_and_words_follow_the_project() -> None:
     assert (paper["matrix"], paper["contribution"]) == ({"count": "B+V", "mass": graph_payloads.EMPTY_CELL}, "Procedure")
     assert payloads["dataset"]["ideas"][0]["target"]["label"] == "PDF"
     ui = payloads["ui"]
-    assert (ui["check"]["title"], ui["check"]["notFound"]) == ("Check status", "not found in OpenAlex or Crossref")
+    assert ui["check"]["title"] == "Check status"
     legend = [["B", "Balance"], ["V", "Checked"], ["B+V", "Balance + Checked"], [graph_payloads.EMPTY_CELL, "Not rated"]]
     assert ui["matrices"] == [{"label": "Matrix", "columns": [["count", "Count"], ["mass", "Mass"]], "legend": legend, "codeColours": {}}]
 

@@ -6,6 +6,8 @@ Responsibilities:
     (`script_json`), the title as escaped text (`render_page`)
   - Show what the payloads carry beside the map: the project's short answers with their sources in the start panel and
     in the panel of their guiding question, and a work's PDF link named as the preprint when its PDF is one
+  - End the help on using the network with the projection's sentence of where the works come from (`GraphData.origin`),
+    nothing without one
   - Show the architecture tab (German: «Architektur») of that page exactly when the project has an architecture extension: its payload member
     switches the tab on, and the renderer removes the tab's switch without it
   - Write the colours of the project's signal families into the page's style text (`_signal_rules`): one custom property
@@ -34,7 +36,7 @@ This module does NOT:
 
 Notes:
   Assets: `outputs_graph_page.html` (slots `@TITLE@`, `@LANG@`, `@THEME@` (the start theme without a stored choice),
-  `@CSS@`, `@JS@`, `@PAYLOAD@`), `outputs_graph_page.css`
+  `@CSS@`, `@JS@`, `@ORIGIN@`, `@PAYLOAD@`), `outputs_graph_page.css`
   and `outputs_graph_page.js`, package data of the distribution, written in
   German. For an English project every German interface text of the assets is replaced by its entry in `_ENGLISH` in
   one pass, the longest text first at each position; the status and item labels come with the payloads in the project
@@ -59,7 +61,7 @@ from . import outputs_graph_data as graph_data
 from . import outputs_graph_layout as graph_layout
 from . import outputs_graph_payloads as graph_payloads
 
-_SLOT = re.compile(r"@(TITLE|LANG|THEME|CSS|JS|PAYLOAD)@")
+_SLOT = re.compile(r"@(TITLE|LANG|THEME|CSS|JS|ORIGIN|PAYLOAD)@")
 _PDF_BASE = re.compile(r"(?:[^/\\?#:\x00-\x1f\x7f]+/)*")  # relative folder segments, each ending in '/' (module notes)
 _CLOSERS = ("</script", "</style", "<!--")
 _ASSETS = ("outputs_graph_page.html", "outputs_graph_page.css", "outputs_graph_page.js")
@@ -96,7 +98,7 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
         "Without a documented public link, it stays open whether there is code or weights.",
     ),
     (">Zurücksetzen<", ">Reset<"),
-    ("Pro Zeile genügt einer der markierten Nachweise.", "Per row, one of the marked kinds of evidence suffices."),
+    ("Innerhalb einer Zeile genügt einer der markierten Nachweise.", "Within a row, one of the marked kinds of evidence suffices."),
     ("Schlagwörter durchsuchen", "Search keywords"),
     ("Schlagwörter", "Keywords"),
     ("Begriff suchen", "Search term"),
@@ -294,6 +296,7 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("<b>Ergebnis</b>", "<b>Result</b>"),
     ("<b>Geltungsbereich</b>", "<b>Limit</b>"),
     ("Publikationsdatum <time", "Publication date <time"),
+    ("parts.slice().reverse().join('.')", "parts.join('-')"),  # 2026-12-06: day and month cannot be confused
     ("Methodisch verwendet", "Used as a method"),
     ("Arbeiten und Fundstellen", "Papers and passages"),
     ("In dieser Ansicht ist keine Arbeit direkt mit dem Baustein verbunden.", "In this view, no paper is linked directly to the block."),
@@ -486,14 +489,13 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("Blockrahmen", "Block frame"),
     ("Festes Grundgerüst", "Fixed core"),
     ("Optionale Ergänzung", "Optional addition"),
-    ("Alternative je Versuch", "Alternative per experiment"),
     ("Neu in dieser Stufe", "New in this stage"),
-    ("Symbole und Farben der Signalarten", "Symbols and colours of the signal types"),
+    ("Symbole und Farben der Flüsse", "Symbols and colours of the flows"),
     (
-        "Das Symbol im Kopf eines Blocks und die Farbe eines Pfeils zeigen die Signalart",
-        "A block's symbol and an arrow's colour show the signal type",
+        "Das Symbol im Kopf eines Blocks und die Farbe eines Pfeils zeigen die Art des Flusses",
+        "A block's symbol and an arrow's colour show the kind of flow",
     ),
-    (">Signalart<", ">Signal type<"),
+    (">Flüsse<", ">Flows<"),
     ("Entwicklungsstufen und Bausteine", "Development stages and blocks"),
     (">Entwicklungsstufe<", ">Development stage<"),
     ('aria-label="Entwicklungsstufe"', 'aria-label="Development stage"'),
@@ -524,6 +526,7 @@ _ENGLISH: tuple[tuple[str, str], ...] = (
     ("'Mit eingeblendet: '", "'Also shown: '"),
     ("'Mit ausgeblendet: '", "'Also hidden: '"),
     ("Umsetzungsvorlagen", "Implementation templates"),
+    ("geprüfte Zitate bei der Arbeit", "verified quotes with each paper"),
     ("Umsetzungsvorlage", "Implementation template"),
     ("Weitere Literatur", "Further literature"),
     ("Rolle im Baustein", "Role in the block"),
@@ -559,14 +562,12 @@ _TRANSLATE = re.compile("|".join(re.escape(german) for german, _ in sorted(_ENGL
 class PageDiagnostics:
     """Bytes of the payload and of the rest of the page, the geometry hash, status counts and the projection's diagnostics.
 
-    `not_found` counts the works whose bibliography was not found in OpenAlex or Crossref, `evidence` the evidence items by status,
-    without those that need no quote.
+    `evidence` counts the evidence items by status, without those that need no quote.
     """
 
     data_bytes: int
     asset_bytes: int
     geometry_sha256: str
-    not_found: int
     evidence: Mapping[str, int]
     self_references: tuple[str, ...]
     invalid_references: tuple[str, ...]
@@ -683,15 +684,15 @@ def render_page(  # noqa: PLR0913 - the projection, its geometry, the PDF base a
     data = script_json(payloads, sort_keys=False)  # the adapter orders
     template, css, js = _assets(graph.language)
     css += _signal_rules(architecture)
-    values = {"TITLE": html.escape(graph.title), "LANG": graph.language, "THEME": "dark" if dark else "light", "CSS": css, "JS": js, "PAYLOAD": data}
+    origin = "" if graph.origin is None else f"<p>{html.escape(graph.origin)}</p>"  # worded in the project language already
+    values = {"TITLE": html.escape(graph.title), "LANG": graph.language, "THEME": "dark" if dark else "light", "CSS": css, "JS": js}
+    values |= {"ORIGIN": origin, "PAYLOAD": data}
     text = _SLOT.sub(lambda match: values[match.group(1)], template)
-    works = [node.work for node in graph.nodes if node.work is not None]
     data_bytes = len(data.encode())
     diagnostics = PageDiagnostics(
         data_bytes=data_bytes,
         asset_bytes=len(text.encode()) - data_bytes,
         geometry_sha256=geometry.sha256,
-        not_found=sum(not work.bibliography_found for work in works),
         evidence=_counts([item.status for item in graph.evidence if item.status is not None]),
         self_references=graph.diagnostics.self_references,
         invalid_references=graph.diagnostics.invalid_references,

@@ -19,9 +19,10 @@ Responsibilities:
     implementation under each of its blocks and counted once per question, one without a block under the last heading
   - Check the column widths (short, explaining and outlying texts, a header longer than its cells) and the stored height
     of a hidden row
-  - Check the legend, that a sheet without rows is left out, that an excluded work leaves every sheet, the aspects' name
-    in the headers and the headers in German
-  - Check the marking of what is not verified, the title of a work not found, the summary's counts, no fill but the tints,
+  - Check the legend, also that it names no tier in a project without tiers, that a sheet without rows is left
+    out, that an excluded work leaves every sheet, the aspects' name in the headers and the headers in German, and that
+    the legend ends with the origin sentence only after a search
+  - Check the marking of what is not verified, no mark on the title of a work not found, the summary's counts, no fill but the tints,
     texts that look like a formula or an error value staying strings, XML-invalid characters dropped from texts and link
     targets, the refusal of a text beyond the cell limit, and equal bytes and fixed document times from two builds a day
     apart
@@ -564,6 +565,25 @@ def test_the_legend_names_every_sheet_the_tiers_the_codes_with_their_tints_and_t
     assert (sheet.auto_filter.ref, sheet.freeze_panes) == (None, "A2")
 
 
+def test_the_legend_ends_with_where_the_works_come_from_only_after_a_search(tmp_path: Path) -> None:
+    project = store.load_project(_write_project(tmp_path / "project"))
+    hit = schema.Candidate.model_validate({"id": "W1", "title": "T", "discoveries": [{"run": "r1", "route": "query", "query": "q"}]})
+    books = (load_workbook(BytesIO(xlsx.build_xlsx(project, {}, found)[0])) for found in ([hit], []))
+    searched, unsearched = (_table(book["Legend"], "Contents")[-1][0] for book in books)
+    assert searched.startswith("2 works: 0 among the hits of the OpenAlex search (1 search phrase, 1 hit)")
+    assert "quote and page" in unsearched
+
+
+def test_the_order_in_the_legend_names_no_tier_in_a_project_without_tiers(tmp_path: Path) -> None:
+    folder = _write_project(tmp_path / "project")
+    _write_settings(folder, tiers=[])
+    for key in (ALPHA, BETA):
+        _edit_work(folder, key, lambda work: work["classification"].pop("tier"))
+    texts = [text for (text,) in _table(_built(folder)[1]["Legend"], "Contents") if text]
+    assert [text for text in texts if "tier" in text.lower()] == []
+    assert any("by theme and sub-theme, the newest first" in text for text in texts)
+
+
 def test_a_sheet_without_rows_is_left_out_and_the_works_and_the_legend_stay(tmp_path: Path) -> None:
     folder = _write_project(tmp_path / "project")
     _exclude(folder, ALPHA, BETA)
@@ -579,7 +599,7 @@ def test_an_excluded_work_leaves_every_sheet(tmp_path: Path) -> None:
     assert [row[0] for row in _table(workbook["Works"], "Key")] == [ALPHA, GAMMA]
     texts = {value for sheet in workbook for row in sheet.iter_rows(values_only=True) for value in row if isinstance(value, str)}
     assert not [text for text in texts if "Beta" in text]
-    assert (summary.rows["Builds on"], summary.not_found) == (2, (GAMMA,))
+    assert summary.rows["Builds on"] == 2
 
 
 def test_the_aspects_take_the_projects_name_as_a_string_header(tmp_path: Path) -> None:
@@ -597,16 +617,14 @@ def test_statements_that_are_not_verified_are_marked(built: tuple[xlsx.XlsxSumma
     assert [_marked(_cell(sheet, "How", row)) for row in (4, 5, 8, 9)] == [False, True, True, False]  # I1, I2, I3, I1
     assert _marked(_cell(sheet, "Transfer", 5))
     assert [_marked(_cell(workbook["Works"], "Result", row)) for row in (2, 3)] == [False, True]  # Beta has none, nothing to mark
-    assert summary.marked_cells == 6  # Alpha's result on two sheets, Beta's title, three texts of implementations
+    assert summary.marked_cells == 5  # Alpha's result on two sheets, three texts of implementations
     assert (summary.unverified, summary.missing) == (1, 2)  # I3; Alpha's claim and I2, each item once
 
 
-def test_the_title_of_a_work_not_found_is_marked_with_its_label(built: tuple[xlsx.XlsxSummary, Workbook]) -> None:
-    summary, workbook = built
-    sheet = workbook["Works"]
-    assert _table(sheet, "Title") == [("Title Beta 2021 [not found in OpenAlex or Crossref]",), ("Title Alpha 2020",)]  # Alpha from OpenAlex
-    assert [_marked(_cell(sheet, "Title", row)) for row in (2, 3)] == [True, False]
-    assert summary.not_found == (BETA,)
+def test_the_title_of_a_work_not_found_is_not_marked(built: tuple[xlsx.XlsxSummary, Workbook]) -> None:
+    sheet = built[1]["Works"]
+    assert _table(sheet, "Title") == [("Title Beta 2021",), ("Title Alpha 2020",)]  # Beta is not identified
+    assert [_marked(_cell(sheet, "Title", row)) for row in (2, 3)] == [False, False]
 
 
 def test_the_look_is_plain(built: tuple[xlsx.XlsxSummary, Workbook]) -> None:

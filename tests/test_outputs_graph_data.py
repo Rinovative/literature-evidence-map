@@ -2,7 +2,7 @@
 
 Responsibilities:
   - Check the statuses on one fixture project: verified, unverified and missing items of works and of a resource, with
-    their locators, and a bibliography found and one not found
+    their locators
   - Check the structure on the same project: a new isolated work without cluster or relations, parallel and reversed
     relations kept apart, identical memberships sharing one edge, repeated hierarchy rows and assignments with their own
     ids on that edge, a self-reference and an invalid target in the diagnostics, the placement of taxonomy and resource
@@ -26,12 +26,13 @@ Responsibilities:
   - Check that the short answers are projected with their status, pages and quotes, the project's own first, and that
     the map keeps the answer of a question no work reaches
   - Check that shuffled unordered inputs give byte-identical JSON and that node ids round-trip
+  - Check that the page rendered from a projection ends its help with the origin sentence, only after a search
 
 Design principles:
   - Records are built in memory as a `project_store.Project`, so an invalid target the loader refuses can be projected
 
 This module does NOT:
-  - Test the status rule per branch (test_outputs_checks owns it) or test layout and rendering
+  - Test the status rule or the origin sentence per branch (test_outputs_checks owns them), or test layout and rendering beyond that sentence
 """
 
 import dataclasses
@@ -41,6 +42,8 @@ from typing import Any
 import pytest
 
 from literature_evidence_map.outputs import outputs_graph_data as graph_data
+from literature_evidence_map.outputs import outputs_graph_layout as graph_layout
+from literature_evidence_map.outputs import outputs_graph_page as graph_page
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
 
@@ -141,8 +144,6 @@ def test_every_item_takes_the_status_of_its_primary_locators(graph: graph_data.G
     assert statuses[f"{BETA}/relations[r1]"] == "missing"  # no quote
     claim = next(item for item in graph.evidence if item.id == f"{GAMMA}/claims.result")
     assert claim.locators == (graph_data.LocatorView(page=1, place="Sec. 1", quote="a quote", status="verified"),)
-    found = {node.id: node.work.bibliography_found for node in graph.nodes if node.work is not None}
-    assert (found[ALPHA], found[BETA]) == (True, False)  # identified from OpenAlex, not identified
 
 
 def test_relations_keep_direction_and_identity_and_memberships_share_an_edge(graph: graph_data.GraphData) -> None:
@@ -255,9 +256,9 @@ def test_the_projection_holds_the_answers_in_order_and_the_map_keeps_that_of_a_q
     quoted = graph_data.SourceView(GAMMA, "claims.result", 1, "a quote")
     cited = graph_data.SourceView(BETA, "relations[r1]", 1, "a quote")
     assert graph.answers == (
-        graph_data.AnswerView(None, None, "Own", "verified", (quoted,)),
-        graph_data.AnswerView("question:Q1", reached.name, "Reached", "unverified", (quoted, cited)),
-        graph_data.AnswerView("question:Q9", "Loose", "Loose", "verified", (quoted,)),
+        graph_data.AnswerView(None, None, "Own", "verified", (quoted,), ()),
+        graph_data.AnswerView("question:Q1", reached.name, "Reached", "unverified", (quoted, cited), ()),
+        graph_data.AnswerView("question:Q9", "Loose", "Loose", "verified", (quoted,), ()),
     )
     shown = graph_data.map_graph(graph)
     assert "question:Q9" not in {node.id for node in shown.nodes}
@@ -418,6 +419,15 @@ def test_a_matrix_colour_is_written_as_its_two_values() -> None:
     settings = project.settings.model_copy(update={"matrices": [schema.MatrixSpec(key="m", label="M", codes=[code])]})
     document = json.loads(graph_data.to_json(graph_data.project_graph(dataclasses.replace(project, settings=settings))))
     assert document["vocabulary"]["matrices"][0]["colours"] == [["R", {"light": "#176356", "dark": "#77d6bd"}]]
+
+
+def test_the_page_ends_its_help_with_where_the_works_come_from_only_after_a_search() -> None:
+    hit = schema.Candidate.model_validate({"id": "W1", "title": "T", "discoveries": [{"run": "r1", "route": "query", "query": "q"}]})
+    graphs = (graph_data.project_graph(_project(), found) for found in ([hit], []))
+    searched, unsearched = (graph_page.render_page(g, graph_layout.compute_overview(g), pdf_paths={}, dark=False).html for g in graphs)
+    sentence = "4 Arbeiten: 0 unter den Treffern der Suche in OpenAlex (1 Suchphrase, 1 Treffer), 4 weitere mitgebracht oder einzeln ergänzt."
+    assert f"unter der Karte.</p><p>{sentence}</p></details>" in searched
+    assert "unter der Karte.</p></details>" in unsearched
 
 
 def test_a_keyword_group_with_its_own_menu_leaves_the_keyword_groups() -> None:

@@ -5,6 +5,7 @@ Responsibilities:
     quote the PDF does not hold unverified, and a quote of a work without PDF `no_text`
   - Check for each section that a given field leaves every other one, what null clears and that the work's line names it,
     and the refusal of a null for a whole section, a required field and an unknown column
+  - Check that the short name follows the term of a new name unless it is given too
   - Check that relations and implementations are appended beside the stored ones, that a replacing list names what it
     removed, and the refusal of a list given both ways, a relation or implementation held already and an added item with an id
   - Check `update_relations`: only the given fields of a relation change, a new detail drops the words of its diagram, its
@@ -30,6 +31,8 @@ Responsibilities:
     found OpenAlex answer reused), one whose publication lookup times out (stored without publication data, with a
     warning), a new work no provider resolves (stored with title and year, unidentified) and one without title or
     without author refused
+  - Check a new work whose provider names are in another script: refused without given authors, else stored with them
+    and no warning
   - Check a PDF given with the key of a work without PDF (filed under `<key>.pdf` with its sha256, a statement located
     in it), its refusal for a work with a PDF, and the title warning the command prints for a PDF whose title is not on
     its first pages (none when it is)
@@ -252,6 +255,16 @@ def test_a_given_field_leaves_every_other_field_of_the_work_unchanged(
     stored = _store(full, {"works": [{"key": ALPHA, section: given}]})
     assert store.load_project(full).works[ALPHA].model_dump(mode="json") == before | {section: before[section] | changed}
     assert stored.lines == (f"stored {ALPHA}",)  # nothing removed
+
+
+def test_the_short_name_follows_the_term_of_a_new_name_unless_it_is_given_too(full: Path) -> None:
+    def short(**given: dict[str, str]) -> str | None:
+        _store(full, {"works": [{"key": ALPHA, **given}]})
+        return store.load_project(full).works[ALPHA].classification.method_short
+
+    assert short(display={"title": "Alpha 2022 \N{MIDDLE DOT} Diffusion models"}) == "Alpha 2022"
+    assert short(display={"title": "DM \N{MIDDLE DOT} Diffusion models"}, classification={"method_short": "Diffusion"}) == "Diffusion"
+    assert short(display={"title": "Diffusion models"}) == "Diffusion"  # a name without a term says nothing about it
 
 
 def test_a_changed_matrix_code_drops_the_quotes_of_the_former_one_unless_a_new_one_is_given(full: Path) -> None:
@@ -586,6 +599,7 @@ def test_an_identification_with_another_doi_drops_the_stored_openalex_id_and_nam
     work = store.load_project(project).works[BETA].metadata
     assert (work.doi, work.openalex_id) == ("10.1000/new", None)
     assert stored.lines == (f"stored {BETA} (identified from crossref): cleared metadata.openalex_id",)
+    assert "names «Image Synthesis» by Ann Kim, not «Graph networks»" in stored.warnings[-1]  # no PDF tells whether it is this work
 
 
 @pytest.mark.parametrize(
@@ -745,9 +759,9 @@ def test_a_new_work_by_doi_or_openalex_id_takes_the_provider_metadata_its_key_an
         "publication_year": 2022,
         "authorships": [{"author": {"display_name": "Ann van Kim"}}],
         "type": "article",
-        "primary_location": {"source": {"display_name": "J. Flow", "type": "journal", "host_organization_name": "Flow Press"}},
+        "primary_location": {"source": {"display_name": "Flow & Heat", "type": "journal", "host_organization_name": "Flow Press"}},
     }
-    source = {"DOI": "10.1000/new", "type": "journal-article", "container-title": ["J. Flow"], "volume": "5"}
+    source = {"DOI": "10.1000/new", "type": "journal-article", "container-title": ["Flow &amp;\n   Heat"], "volume": "5"}  # as Crossref answers
     registered = {"message": source | {"author": [{"given": "Ann", "family": "van Kim"}]}}
     entry = {"new": new, "pdf": "kim.pdf", "claims": {"result": {"text": "t", "quote": QUOTE, "page": 2}}}
     api = FakeApi({NEW_DOI: answer, NEW_ID: answer, NEW_CROSSREF: registered})
@@ -755,7 +769,12 @@ def test_a_new_work_by_doi_or_openalex_id_takes_the_provider_metadata_its_key_an
     key = "2022_Kim_Image_Synthesis"
     work = store.load_project(project).works[key]
     assert work.metadata.publication == schema.Publication(
-        providers=["crossref", "openalex"], type="journal-article", container="J. Flow", container_kind="journal", volume="5", publisher="Flow Press"
+        providers=["crossref", "openalex"],
+        type="journal-article",
+        container="Flow & Heat",
+        container_kind="journal",
+        volume="5",
+        publisher="Flow Press",
     )
     assert sum(call.startswith("https://api.openalex.org") for call in api.calls) == 1  # the found answer is reused
     assert stored.warnings == ()
@@ -773,6 +792,18 @@ def test_a_new_work_by_doi_or_openalex_id_takes_the_provider_metadata_its_key_an
     assert work.claims.result is not None
     assert work.claims.result.locator.status == "verified"
     assert stored.lines == (f"new {key} (identified from openalex)",)
+
+
+def test_a_providers_authors_in_another_script_give_way_to_the_given_ones(project: Path) -> None:
+    authors = [{"given": "آن", "family": "ألفا"}, {"given": "بو", "family": "بيتا"}]
+    message = {"DOI": "10.1000/new", "title": ["Flow Fields"], "issued": {"date-parts": [[2022]]}, "author": authors}
+    new = {"doi": "10.1000/new", "title": "Flow Fields"}
+    with pytest.raises(ValueError, match="give `authors` as the paper prints them in Latin letters"):
+        _store(project, {"works": [{"new": new}]}, {NEW_CROSSREF: {"message": message}})
+    stored = _store(project, {"works": [{"new": new | {"authors": ["Ann  Alpha", "Bo Beta"]}}]}, {NEW_CROSSREF: {"message": message}})
+    work = store.load_project(project).works["2022_Alpha_Beta_Flow_Fields"].metadata
+    assert (work.authors, work.citation_label, work.author_names) == (["Ann Alpha", "Bo Beta"], "Alpha, Beta (2022)", [])
+    assert stored.warnings == ()  # the two scripts make no doubt about the work
 
 
 def test_a_new_work_whose_publication_lookup_times_out_is_stored_without_it_and_with_a_warning(project: Path) -> None:
@@ -914,6 +945,44 @@ def test_an_id_given_with_the_title_of_another_work_is_refused_and_a_doubt_is_a_
     assert _records(project) == before
     stored = _store(project, {"works": [{"new": retitled}]}, answers)
     assert any("not «Structure from Flows» by Bo Park; look whether that is the same work" in warning for warning in stored.warnings)
+
+
+@pytest.mark.parametrize(
+    ("title", "author", "page", "line"),
+    [
+        ("Graph networks", "Jo Lee", "Graph networks", ""),
+        (
+            "Graph networks, part II",
+            "Jo Lee",
+            "Graph networks, part I",
+            "names «Graph networks, part II» by Jo Lee",
+        ),  # the PDF cannot tell the parts apart
+        ("Graph networks", "Bo Park", None, "names «Graph networks» by Bo Park"),
+        (None, "Jo Lee", "Graph networks", "names a work without a title by Jo Lee"),
+        ("Canonical Regions of Views", "Bo Park", "Canonical Regions of Views", "but its PDF shows that title"),
+        ("Canonical Regions of Views", "Bo Park", "Graph networks", "refused"),
+        ("Canonical Regions of Views", "Bo Park", None, "refused"),
+    ],
+    ids=["same", "a further part", "another author", "no title", "another, shown by the PDF", "another, not shown", "another, no PDF"],
+)
+def test_an_id_given_to_a_stored_work_is_compared_with_its_title_and_author(
+    project: Path, title: str | None, author: str, page: str | None, line: str
+) -> None:
+    _rewrite(project, {"metadata": store.load_project(project).works[BETA].metadata.model_dump(mode="json") | {"authors": ["Jo Lee"]}}, BETA)
+    found = {"id": "https://openalex.org/W5", "doi": "https://doi.org/10.1000/new", "title": title, "publication_year": 2016}
+    answers = {NEW_DOI: found | {"authorships": [{"author": {"display_name": author}}]}}
+    given = {"key": BETA, "identify": {"doi": "10.1000/new"}}
+    if page is not None:
+        (project.parent / "own.pdf").write_bytes(_pdf([page]))
+        given["pdf"] = "own.pdf"
+    if line == "refused":
+        with pytest.raises(ValueError, match=r"identify: 10\.1000/new names «Canonical Regions of Views» by Bo Park, not .*; give the work's own id"):
+            _store(project, {"works": [given]}, answers)
+        assert store.load_project(project).works[BETA].metadata.doi is None
+        return
+    warnings = [warning for warning in _store(project, {"works": [given]}, answers).warnings if "look whether" in warning]
+    assert (len(warnings), line in "".join(warnings)) == (int(bool(line)), True)
+    assert store.load_project(project).works[BETA].metadata.doi == "10.1000/new"
 
 
 def test_the_command_names_the_place_of_every_quote_it_could_not_confirm(full: Path, capsys: pytest.CaptureFixture[str]) -> None:

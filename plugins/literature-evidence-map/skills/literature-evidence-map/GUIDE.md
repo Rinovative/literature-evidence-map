@@ -60,7 +60,7 @@ You can bring:
 
 ## Settings of a project
 
-The agent names all settings once, with recommendations.
+Before it begins, the agent says what you will get, what you can choose and what uses your plan most. Say "settings" to see all settings with their choices.
 
 | You want | Say for example | What you get or can choose |
 | --- | --- | --- |
@@ -109,7 +109,7 @@ The tool downloads every openly available PDF, and the agent looks for other fre
 | Zotero searches by itself (recommended) | "Set up Zotero" | Once: program and account, a private group, a key, sync settings, a small add-on. It searches while open, best in your university network. Your own library stays closed to the tool. |
 | A stricter key | "Only that one group" | The key opens no other group. |
 | Zotero with a list | "Give me a list for Zotero" | No key: import the list, click "Find Full Text", export with files into the project's `inbox` folder. |
-| By hand (recommended for a handful or a first try) | "Which PDFs are missing?" | A page of links that opens five at once; you sign in through your institution and save one at a time. |
+| By hand (recommended for a handful or a first try) | "Which PDFs are missing?" | A page of links that opens five at once and marks the free works; for the others you sign in through your institution. Save one at a time. |
 | Leave them out | "Don't chase what isn't free" | They stay on the map without checked quotes (exception below). |
 | Hand over PDFs | "Import my inbox" | Any file names, in `inbox` or in the chat. |
 | Save from the browser | "Can I save with one click?" | Zotero's browser button saves into the project's collection. |
@@ -152,7 +152,7 @@ The agent proposes a frame from titles and abstracts. You can rename, add, split
 | Relations | "What builds on this?" | Citations are found automatically; "extends", "uses", "compares with" are judged, with a quote. |
 | Short answers | "Answer the questions" | Per question and project, with supporting papers. |
 | Architecture view | "Show my system" | An extra tab for a system you build, stage by stage, as in the [demo](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html); only on request. |
-| Short names | "Call it <model name>" | A term and what the work is: the authors' own abbreviation and its words ("FNO · Fourier Neural Operator"), else its one method and a short form of the title ("FEM · Crack growth in welded joints"), else the kind of paper ("Comparison · NeRF and photogrammetry on a church portal"); never translated. Used on map and slides; the full title stays. |
+| Short names | "Call it <model name>" | A term and what the work is: the authors' own abbreviation and its words ("FNO · Fourier Neural Operator"), else its one method and a short form of the title ("FEM · Crack growth in welded joints"), else the kind of paper ("Comparison · NeRF and photogrammetry on a church portal"); never translated, unless you wish another name. Used on map and slides; the full title stays. |
 
 ## The knowledge graph
 

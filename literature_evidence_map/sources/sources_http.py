@@ -3,7 +3,7 @@
 Responsibilities:
   - Fetch one JSON object per request URL from `api.openalex.org` or `api.crossref.org` over https with a generic user
     agent, sequentially at most 10 requests per second, with up to 3 retries and exponential backoff on 429 and 5xx; a
-    429 that remains says to run the command again later
+    429 that remains says to run the command again later, or that the free budget of the day is used up
   - Send the OpenAlex API key, when one is given, as the `api_key` query parameter of OpenAlex requests
   - Cache every answer as `<cache>/<host>/<sha256 of the URL without the key>.json`, a 404 as a miss, and serve the cache
     before any request; that URL (`request_url`) is also the one a search run records; remove the cached answer its
@@ -63,6 +63,7 @@ _BACKOFF = 1.0  # seconds before the first retry, doubled for every further one
 _TIMEOUT = 30.0
 _FOUND, _MISSING = 200, 404
 _RETRIED = 429
+_BUDGET = b'"daily_budget"'  # the reason OpenAlex gives in a 429 once the free budget of a day is used up
 _SERVER_ERROR = 500
 _MASK = "<api key>"
 
@@ -246,7 +247,7 @@ class JsonClient:
         sent = url
         if self.api_key and host == _KEY_HOST:
             sent += ("&" if urllib.parse.urlsplit(url).query else "?") + urllib.parse.urlencode({"api_key": self.api_key})
-        status = 0
+        status, body = 0, b""
         for attempt in range(_RETRIES + 1):
             if attempt:
                 self.sleep(_BACKOFF * 2 ** (attempt - 1))
@@ -263,7 +264,11 @@ class JsonClient:
             if status != _RETRIED and status < _SERVER_ERROR:
                 break
         msg = f"{url}: HTTP {status}" + (f" after {_RETRIES} retries" if status == _RETRIED or status >= _SERVER_ERROR else "")
-        if status == _RETRIED:
+        if status == _RETRIED and _BUDGET in body:
+            msg += "; the free budget of the day is used up. Without an API key everyone behind the same internet address shares"
+            msg += " one, a free key (`--env-file`) has its own. Run the same command again with a key or tomorrow: answers already"
+            msg += " received are kept"
+        elif status == _RETRIED:
             msg += "; the service limits its requests, so run the same command again later: answers already received are kept"
         raise SourceError(msg)
 

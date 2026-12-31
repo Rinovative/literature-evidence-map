@@ -15,8 +15,9 @@ Design principles:
   - OpenAlex alone supplies the data on a confirmed Crossref miss (404) or for a work without DOI by its exact OpenAlex id
   - A failed request, a Crossref answer for another DOI and an OpenAlex answer for another DOI or id where OpenAlex alone
     would supply the data are failures (`http.SourceError`), never a miss: the work gets no publication data
-  - The values are the providers' strings, stripped, never derived or checked against the PDF; the work type is the
-    first provider's (OpenAlex never supplements it); only the work's year is corrected by them (module Notes)
+  - The values are the providers' strings, HTML entities unescaped and spaces cleaned, never derived or checked against the
+    PDF; the work type is the first provider's (OpenAlex never supplements it); only the work's year is corrected by
+    them (module Notes)
 
 This module does NOT:
   - Write records, search by title or hold a lock (`project_bib_refresh`, `project_update`, `sources_import`)
@@ -46,6 +47,7 @@ Notes:
 
 """
 
+import html
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -85,7 +87,7 @@ def _normalised(text: str | None) -> str:
 
 
 def _values(work: openalex.SourceWork) -> dict[str, str]:
-    """Return the publication values the work gives, stripped, without empty ones."""
+    """Return the publication values the work gives, HTML entities unescaped (Crossref's `&amp;`), runs of spaces as one, without empty ones."""
     values = {
         "type": work.type,
         "container": work.venue,
@@ -96,7 +98,7 @@ def _values(work: openalex.SourceWork) -> dict[str, str]:
         "article_number": work.article_number,
         "publisher": work.publisher,
     }
-    return {name: value.strip() for name, value in values.items() if value and value.strip()}
+    return {name: text for name, value in values.items() if (text := " ".join(html.unescape(value or "").split()))}
 
 
 def _agrees(registered: openalex.SourceWork, supplement: openalex.SourceWork) -> bool:

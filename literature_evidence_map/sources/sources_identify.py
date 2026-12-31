@@ -11,7 +11,8 @@ Responsibilities:
   - Decide whether a work's title counts for a PDF (`title_counts`, of the work's `title_key` and the PDF's
     `title_words`): the one title rule of these further DOIs and of the import's title route
   - Compare a found work with the title and the authors a list or an agent gives for its id (`compared`), by the letters
-    of the titles (`title_letters`) and the first author's surname (`surname`, `written_by`)
+    of the titles (`title_letters`) and the first author's surname (`surname`, `written_by`), found names in
+    a script the key rule does not know aside
   - Give the metadata a first identification by a found work sets on an empty record (`identified_metadata`): the
     values as the provider gives them, title and author names typographically cleaned (sources_typography), and the
     source in `identified_from`
@@ -42,9 +43,10 @@ Design principles:
     line end is read as the stamped one is. The metadata is read only where the stamp gives no work; what cannot be read
     of it is none
   - arXiv prints no DOI on its PDFs, but its stamp `arXiv:<id>` with an optional version, the new or the old form of the
-    id: opening a line of the first page with text before the references it gives the DOI `10.48550/arxiv.<id>`, tried
-    last, so it never stands against a DOI the PDF prints. A number within a line or in a reference list is another
-    paper's, and two different stamps give none
+    id: opening a line of the first page with text before the references (PDFium's mark U+FFFE of a hyphenated line end
+    directly before it counts as one) it gives the DOI `10.48550/arxiv.<id>`, tried last, so it never stands against a
+    DOI the PDF prints. A number within a line or in a reference list is another paper's, and two different stamps give
+    none
   - The title block of the first page with text ends at its first line opening with an abstract or section heading, or
     earlier at its first heading-like line; a page without such an opening has none. The title text is the title block,
     else the first `_HEAD_LETTERS` letters of that page before the references and its first heading-like line, so it
@@ -72,6 +74,7 @@ import contextlib
 import html
 import itertools
 import re
+import sys
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -112,6 +115,7 @@ _DOI_RUN = rf"10\.\d{{4,9}}/\S+{_WRAP}"
 _DOI_ANY = re.compile(rf"(?<![\w.]){_DOI_RUN}")  # a DOI with or without a label, anywhere (`_further_groups`)
 # the stamp of arXiv opening a line: its id in the new or the old form, then its version or nothing (`arxiv_stamp`)
 _ARXIV_STAMP = re.compile(r"^[^\S\n]*arXiv:(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?(?![\w/])", re.MULTILINE)
+_GLUED_STAMP = re.compile(r"\ufffe(?=arXiv:\S+\s+\[)")  # PDFium's mark of a hyphenated line end right before a stamp with its category
 _MARKUP = re.compile(r"[<>\"']")  # what delimits the tags and attribute values of an XMP packet
 _XMP = re.compile(rb"<x:xmpmeta.*?</x:xmpmeta>", re.DOTALL)  # an uncompressed XMP packet in a PDF's bytes
 # a reference heading at a line's start, optionally numbered or behind the square ACS prints, any case: no text from the
@@ -252,7 +256,8 @@ def arxiv_stamp(texts: Sequence[str]) -> tuple[str, str] | None:
 
     None without a stamp or with stamps of two different ids.
     """
-    found = dict(_ARXIV_STAMP.findall(_first_page(texts)))  # the version by id
+    lined = [_GLUED_STAMP.sub("\n", text) for text in texts]  # before the joining of wraps removes the mark
+    found = dict(_ARXIV_STAMP.findall(_first_page(lined)))  # the version by id
     return found.popitem() if len(found) == 1 else None
 
 
@@ -351,20 +356,41 @@ def written_by(authors: Sequence[str], names: Iterable[str]) -> bool:
     return surname(authors) in {title_letters(word) for name in names for word in name.split()}
 
 
+def _latin(names: Sequence[str]) -> list[str]:
+    """Return the names as the key rule transliterates them, without those whose surname is in a script it does not know."""
+    found = []
+    for name, family in zip(names, keys.display_families(names), strict=True):
+        with contextlib.suppress(ValueError):
+            keys.folder_name(family)  # refuses such a surname, which the whole name would only leave out
+            found.append(keys.folder_name(name, limit=sys.maxsize).replace("_", " "))
+    return found
+
+
+def _author_fits(authors: Sequence[str], names: Sequence[str]) -> bool | None:
+    """Return whether the first of the authors is among the names (`written_by`), as written or transliterated.
+
+    None when that cannot be told: one side names nobody, or only surnames in a script the key rule does not know.
+    """
+    if written_by(authors, names):
+        return True
+    mine, theirs = _latin(authors[:1]), _latin(names)
+    return written_by(mine, theirs) if mine and theirs else None
+
+
 def compared(found: openalex.SourceWork, title: str, authors: Sequence[str]) -> Literal["same", "doubt", "another"]:
     """Return whether a found work is the one of a given title and its authors, `doubt` when that is not certain.
 
-    `same` needs titles of the same letters and fitting authors: the surname of the first given one stands among the found
-    ones, or either side names none. A title that only stands in the other is a doubt, since a correction, a further part
-    and a short form all look like that; so is a similar one (`pdf_title_score`), and one of title and author alone. A
-    found work without a title says nothing against the given one.
+    `same` needs titles of the same letters and fitting authors: the first given one stands among the found ones, or that
+    cannot be told (`_author_fits`). A title that only stands in the other is a doubt, since a correction, a further part
+    and a short form all look like that; so is a similar one (`pdf_title_score`), one of title and author alone, another
+    title whose authors cannot be compared, and a found work without a title. `another` needs both to speak against it.
     """
     if not found.title:
+        return "doubt"
+    fits = _author_fits(authors, found.authors)
+    if fits is not False and title_letters(found.title) == title_letters(title):
         return "same"
-    written = not authors or not found.authors or written_by(authors, found.authors)
-    if written and title_letters(found.title) == title_letters(title):
-        return "same"
-    return "doubt" if written or pdf_title_score(found.title, [title]) >= PDF_TITLE_SIMILARITY else "another"
+    return "doubt" if fits is not False or pdf_title_score(found.title, [title]) >= PDF_TITLE_SIMILARITY else "another"
 
 
 def work_by_doi(client: http.JsonClient, doi: str) -> openalex.SourceWork | None:

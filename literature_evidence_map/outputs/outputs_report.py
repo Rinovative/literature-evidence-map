@@ -59,6 +59,7 @@ _WORDS: Mapping[str, tuple[str, str]] = MappingProxyType(  # key: (German, Engli
         "resources": ("Ressourcen", "resources"),
         "evidence": ("Evidenzpunkte", "evidence items"),
         "refused": ("Klassifikation unvollständig", "classification incomplete"),
+        "not_found": ("nicht in OpenAlex oder Crossref gefunden", "not found in OpenAlex or Crossref"),
         "detail_slides": ("Arbeiten mit Detailfolie", "works with a detail slide"),
         "candidates": ("Kandidaten", "candidates"),
         "held": ("von einer Arbeit gehalten", "held by a work"),
@@ -197,7 +198,7 @@ def render_report(folder: Path, loaded: store.Project, stamp: str, *, bib: bib_m
     for name in checks.OPEN:
         per_work = Counter(key for key, mark in marks if mark == name)
         lines.append(f"- {labels[name]} ({len(per_work)}): {_keys([f'{key} ({count})' for key, count in sorted(per_work.items())], words['none'])}")
-    lines.append(f"- {checks.BIBLIOGRAPHY_LABELS[language]} ({len(state.not_found)}): {_keys(list(state.not_found), words['none'])}")
+    lines.append(f"- {words['not_found']} ({len(state.not_found)}): {_keys(list(state.not_found), words['none'])}")
     lines.append(f"- {words['refused']} ({len(refused)}): {_keys(refused, words['none'])}")
     lines += ["", f"## {words['hints']}"]
     for hint in state.hints:

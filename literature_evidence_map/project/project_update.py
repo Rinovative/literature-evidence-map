@@ -12,7 +12,7 @@ Responsibilities:
     name it by `project_keys.assign_names` next to the project's keys, legacy ids and PDF names, and file its given PDF
     under that name with its sha256 and its source (`sources_import.pdf_source`); a resolved new work first gets its
     publication data and, a conference paper, the year of its conference (`sources_publication.enrich`), a failed
-    lookup only a warning
+    lookup only a warning; provider names that give no key authors (another script) give way to the entry's `authors`
   - Give a stored work no provider identified yet its bibliography (`identify`): the provider's record of a DOI, OpenAlex id
     or arXiv id with its publication data, looked up as for a new work, or the given authors, year and title of a work no
     provider knows
@@ -34,8 +34,9 @@ Responsibilities:
   - Return a warning for each given assignment whose block and question share no method group although a group names one
     of them; the assignment is stored anyway
   - Merge the given fields of a work (classification, display, claims, matrix, links, slide) and of a resource into the
-    stored ones, replace or extend their lists (implementations, relations, work links), allocating the ids of items
-    without one (`project_ids`), and change the given fields of stored relations by their id (`update_relations`)
+    stored ones, the term of a new name also into `classification.method_short`; replace or extend their lists
+    (implementations, relations, work links), allocating the ids of items without one (`project_ids`), and change the
+    given fields of stored relations by their id (`update_relations`)
   - Name a new resource by `project_ids.resource_key`, a key already taken refused
   - Return one line per work and resource that names what the call removed (list items, fields and entries cleared by
     null) or corrected (author names, publication data)
@@ -84,8 +85,10 @@ Notes:
   is the agent's given place (non-blank), else for a located quote its page (`page <n>`). A new work's key surnames are the last words of its authors
   (`project_keys.display_families`), so a work needs at least one author; one that no provider resolves is stored only
   with `title` and `year` and without `identified_from`, and reported as unidentified.
-  Identification: `identify` is refused for a work whose `identified_from` names a provider, for an id no provider resolves and for one
-  another work of the project or the call holds. A field the provider omits keeps its stored value, but a DOI or OpenAlex
+  Identification: `identify` is refused for a work whose `identified_from` names a provider, for an id no provider resolves, for one
+  another work of the project or the call holds and for one that names another work by title and first author
+  (`sources_identify.compared`), unless the work's PDF shows the found title, which is a warning. A doubt is a warning in any case, as for a
+  new work. A field the provider omits keeps its stored value, but a DOI or OpenAlex
   id beside a new, different other one, the publication date of another year and the split names of other authors go, each
   named in the work's line, as are corrections of the publication data that the provider's data replace. The stored title
   stays where the first pages of the work's PDF hold it, unless `identify` gives one; a display title equal to the old
@@ -127,6 +130,7 @@ from . import project_pdfs as pdfs
 from . import project_schema as schema
 from . import project_store as store
 
+_TERM_END = " \N{MIDDLE DOT} "  # what separates the term of a work's name from the rest
 _PAGES = "pages"  # the page-text folder of the cache folder, as `sources_identify` keeps it
 _HELD = "another writer of the project runs"
 _EXCLUDED = "excluded by the operating agent (store)"  # the reason of an exclusion given without one
@@ -395,6 +399,7 @@ class _Entry:
     line: str = ""
     gone: list[str] = field(default_factory=list)  # what the call removes from or corrects in the stored record, for the line
     lookup: str = ""  # the warnings of its lookup: publication data or split names that failed, a found work that may be another
+    another: str = ""  # why the id of its identification names another work, unless its PDF shows the found title
 
 
 def _reasons(error: Exception) -> list[str]:
@@ -562,6 +567,9 @@ def _apply_sections(entry: _Entry, quotes: _Quotes) -> list[str]:
         ("links", schema.WorkLinks, given.links),
     ):
         data[name] = _merged(model, data.get(name, {}), fields, f"{name}.", gone)
+    term, separator, _ = str(given.display.get("title")).partition(_TERM_END)
+    if separator and "method_short" not in given.classification:  # one term in every output: it follows a new name
+        data["classification"]["method_short"] = term
     _apply_matrix(entry, quotes)
     if (slide := given.slide) is not None:
         filled = [name for name in _SLIDE_TEXTS if name in slide.model_fields_set]
@@ -684,8 +692,19 @@ def _found(client: http.JsonClient, new: _New) -> openalex.SourceWork | None:
     return None if doi is None else identify.work_by_doi(client, doi)
 
 
+def _key_authors(authors: Sequence[str]) -> keys.CitationAuthors:
+    """Return the key authors of a work's names (`keys.citation_authors`), its refusal saying which names to give."""
+    try:
+        return keys.citation_authors(keys.display_families(authors))
+    except ValueError as error:
+        msg = f"{error}; give `authors` as the paper prints them in Latin letters"
+        raise ValueError(msg) from error
+
+
 def _new_metadata(found: openalex.SourceWork | None, new: _New) -> dict[str, Any]:
     """Return the metadata of a new work but its citation label: the provider's values (the given ones where it has none), else the given ones.
+
+    Provider names that give no key authors (`_key_authors`) give way to the given ones.
 
     Raises
     ------
@@ -703,6 +722,11 @@ def _new_metadata(found: openalex.SourceWork | None, new: _New) -> dict[str, Any
     else:
         title = typography.clean_title(found.title) if found.title else new.title
         authors = [typography.clean_name(name) for name in found.authors] or new.authors
+        if new.authors:
+            try:
+                _key_authors(authors)
+            except ValueError:
+                authors = [typography.clean_name(name) for name in new.authors]
         year, doi = found.year if found.year is not None else new.year, found.doi
     if not title:
         msg = "the provider gives no title and none is given"
@@ -803,6 +827,14 @@ def _identities(metadata: Mapping[str, Any], given: _New) -> list[str]:
     return list(dict.fromkeys(value for value in values if value))
 
 
+def _compared(found: openalex.SourceWork | None, given: _New, metadata: Mapping[str, Any]) -> tuple[str, str]:
+    """Return how the found work fits the given title and authors (`identify.compared`), and the sentence that names both."""
+    fit = identify.compared(found, given.title, given.authors) if found is not None and given.title else "same"
+    by = f" by {given.authors[0]}" if given.authors else ""
+    named = f"«{metadata['title']}»" if found is not None and found.title else "a work without a title"
+    return fit, f"{given.openalex or given.given_doi()} names {named} by {metadata['authors'][0]}, not «{given.title}»{by}"
+
+
 def _identify(entry: _Entry, given: _Identify, client: http.JsonClient, held: dict[str, str]) -> list[str]:
     """Give a stored work the bibliography of its identification (module Notes) and return the problems; its title is settled with its PDF's texts."""
     key, stored = entry.data["key"], entry.data["metadata"]
@@ -822,6 +854,10 @@ def _identify(entry: _Entry, given: _Identify, client: http.JsonClient, held: di
             metadata, entry.lookup = publication.enrich(client, found, metadata)
             if metadata.get("publication") is None and stored["doi"] and schema.normalize_doi(stored["doi"]) == metadata["doi"]:
                 metadata["publication"] = stored["publication"]  # of the same work, looked up before
+            fit, named_other = _compared(found, known, metadata)
+            entry.another = named_other if fit == "another" else ""
+            if fit == "doubt":  # also with a PDF, which shows the title of a further part or of a work of the same name, too
+                entry.lookup = "; ".join(filter(None, [entry.lookup, f"{named_other}; look whether that is the same work"]))
         metadata["citation_label"] = keys.citation_label(keys.label_families(metadata), metadata["year"])
     except ValueError as error:
         return [f"identify: {error}"]
@@ -868,11 +904,22 @@ def _correct_publication(entry: _Entry) -> None:
 def _settle_title(entry: _Entry, stored: schema.Work, given: _Identify) -> list[str]:
     """Keep the stored title of an identified work where its PDF's first pages hold it and none is given; a display title equal to it follows.
 
-    Return a warning when the PDF does not show the title of the provider's record: the id may be another work's.
+    Return a warning when the PDF does not show the title of the provider's record: the id may be another work's. An id whose title
+    and first author both name another work is refused, unless the PDF shows that title: then a warning says so.
+
+    Raises
+    ------
+    ValueError
+        With this refusal.
+
     """
     metadata, display, title = entry.data["metadata"], entry.data["display"], stored.metadata.title
     problem = importer.title_problem(metadata["title"], entry.texts[1]) if entry.texts is not None else ""
+    if entry.another and (problem or entry.texts is None):
+        msg = f"identify: {entry.another}; give the work's own id"
+        raise ValueError(msg)
     warnings = [f"{stored.key}: its PDF's {problem}; look whether the identity is this work's"] if problem else []
+    warnings += [f"{stored.key}: {entry.another}, but its PDF shows that title; look whether that is the same work"] if entry.another else []
     if not given.title and entry.texts is not None and not importer.title_problem(title, entry.texts[1]):
         metadata["title"] = title
     if display["title"] == title:
@@ -903,7 +950,7 @@ def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, c
         found = _found(client, new)
         try:
             metadata = _new_metadata(found, new)
-            authors = keys.citation_authors(keys.display_families(metadata["authors"]))
+            authors = _key_authors(metadata["authors"])
             if found is not None:  # before the key and the label, which take a conference paper's year from its publication data
                 metadata, entry.lookup = publication.enrich(client, found, metadata)
             metadata["citation_label"] = keys.citation_label(keys.label_families(metadata), metadata["year"])
@@ -911,9 +958,7 @@ def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, c
         except ValueError as error:
             errors.append(f"{entry.where}: {error}")
             continue
-        fit = identify.compared(found, new.title, new.authors) if found is not None and new.title else "same"
-        named_other = f"{new.openalex or new.given_doi()} names «{metadata['title']}» by {metadata['authors'][0]}, not «{new.title}»"
-        named_other += f" by {new.authors[0]}" if new.authors else ""
+        fit, named_other = _compared(found, new, metadata)
         if fit == "another":
             errors.append(f"{entry.where}: {named_other}; give the work's own id, or none")
             continue

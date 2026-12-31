@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prüfbericht: Literaturliste und Entwurf zu LC3</title>
+<style>
+  body { font: 16px/1.55 system-ui, sans-serif; color: #1f2328; background: #fff; max-width: 1000px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.6rem; line-height: 1.25; } h2 { font-size: 1.2rem; margin-top: 2.2rem; } h3 { font-size: 1rem; margin: 1.4rem 0 .3rem; }
+  table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #d0d7de; padding: .5rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; } code { background: #f6f8fa; padding: .1rem .3rem; border-radius: 4px; }
+  .ok { color: #1a7f37; font-weight: 600; } .fix { color: #9a6700; font-weight: 600; } .no { color: #cf222e; font-weight: 600; }
+  blockquote { margin: .4rem 0 .8rem; padding: .2rem .9rem; border-left: 3px solid #d0d7de; color: #424a53; }
+  .en { font-style: italic; } .wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>Prüfbericht: Literaturliste und Entwurf «Low-clinker cement in reinforced concrete: is LC3 ready for our structures?»</h1>
+<p>Stand 30. Dezember 2026. Geprüft gegen Crossref und OpenAlex, die Inhalte an den PDFs. Seitenzahlen meinen die Seite im PDF. <code>literatur.bib</code> und <code>artikel.tex</code> sind unverändert. <b>Berichtigt am selben Tag:</b> die Zeile zum Chlorid in Abschnitt 3 samt englischem Vorschlag und die Belege [11] und [12]; die erste Fassung nannte den Gewinn mit 18 bis 20 % Kaolinit pauschal klein. Später ergänzt: der Hinweis auf gleiches w/b in Abschnitt 3 und Beleg [13].</p>
+
+<h2>1. Die Liste, Eintrag für Eintrag</h2>
+<div class="wrap"><table>
+<tr><th>Schlüssel</th><th>Befund</th><th>Was zu ändern ist</th></tr>
+<tr><td><code>scrivener18</code></td><td class="ok">stimmt</td><td>Seiten 49–56 ergänzt.</td></tr>
+<tr><td><code>dhandapani22</code></td><td class="fix">echt, Angaben falsch</td><td>Erschienen 2024, nicht 2022. 15 Autorinnen und Autoren, nicht 2. Der Titel geht weiter: «… a review by TC-282 CCL». Es ist also eine Übersicht der RILEM, keine eigene Messung.</td></tr>
+<tr><td><code>ram_kaolinit</code></td><td class="ok">stimmt</td><td>Artikelnummer 374 ergänzt. (Online seit 30. Dezember 2022, deshalb steht die Arbeit in der Karte unter 2022; im Heft 2023.)</td></tr>
+<tr><td><code>serdar23</code></td><td class="no">doppelt</td><td>Unter diesem Titel gibt es keine Arbeit. Gemeint ist sehr wahrscheinlich <code>ram_kaolinit</code>: gleiches Thema, gleiches Jahr, Serdar steht dort an dritter Stelle. Gestrichen; der Entwurf zitiert den Eintrag nicht.</td></tr>
+<tr><td><code>li25</code></td><td class="fix">echt, DOI falsch</td><td>Zwei Ziffern vertauscht: richtig ist 10.3390/ma18112<b>546</b>. Die DOI der Liste (…2<b>564</b>) führt zu einer Übersicht über Mikroplastik aus Zahnschienen.</td></tr>
+<tr><td><code>yu24</code></td><td class="fix">echt, Angaben falsch</td><td>Erschienen 2025, nicht 2024. Vier Autoren (Yu, Yang, Wan, Lin), nicht zwei.</td></tr>
+<tr><td><code>bautista26</code></td><td class="fix">echt, unvollständig</td><td>Der Titel geht weiter: «… A Critical Review». Band, Artikelnummer und DOI ergänzt.</td></tr>
+<tr><td><code>brunner21</code></td><td class="no">nicht auffindbar</td><td>Siehe Abschnitt 2. Gestrichen.</td></tr>
+</table></div>
+<p>Die korrigierte Liste liegt daneben: <code>literatur_korrigiert.bib</code>, mit deinen Zitierschlüsseln. Neu darin sind <code>dhandapani25</code> und <code>martirena19</code>.</p>
+
+<h2>2. Wie sicher ist, dass es <code>brunner21</code> nicht gibt?</h2>
+<p>Sehr sicher, aber ein Fehlen lässt sich nie ganz beweisen. Dafür spricht:</p>
+<ul>
+<li><b>Die Zeitschrift selbst.</b> Die Artikel von «Cement and Concrete Research» haben eine DOI und stehen in Crossref. Für Band 147 führt Crossref 29 Fachartikel. Keiner trägt diesen Titel, keiner ist von Brunner oder Halloran, keiner behandelt Langzeitversuche im Freien. Auch in den Bänden 146 und 148 kommen die beiden Namen nicht vor.</li>
+<li><b>Andere Verzeichnisse.</b> OpenAlex kennt keine Arbeit dieses Titels, eine Suche nach den Titelwörtern und eine Websuche fanden sie ebenso wenig.</li>
+<li><b>Die Zeitrechnung.</b> Für zehn Jahre im Freien bis 2021 hätte man 2011 betonieren müssen. Der früheste Beton im Freien, den ich gefunden habe, stammt aus einem Werksversuch von 2013 in Kuba und wurde ab 2015 beprobt (<code>martirena19</code>).</li>
+</ul>
+<p>Offen bleibt nur, ob der Chatbot etwas Echtes entstellt hat. Am nächsten kommen zwei Arbeiten, die aber beide nicht sagen, was im Entwurf steht:</p>
+<ul>
+<li>Rathnakumar, Zunino, Scrivener (2026): «Long-term natural carbonation of blended cements», gleiche Zeitschrift, Band 207, bis 12 Jahre natürliche Karbonatisierung von Mischzementen. Ob LC3 dabei ist, sagt die Zusammenfassung nicht. Frei lesbar: <a href="https://doi.org/10.1016/j.cemconres.2026.108279">doi.org/10.1016/j.cemconres.2026.108279</a></li>
+<li>Hule u. a. (2024): zehn Jahre Karbonatisierung im Freien in Indien, laut Zusammenfassung mit Kalkstein, Flugasche, vulkanischer Asche und Hüttensand; kalzinierter Ton wird nicht genannt. <a href="https://doi.org/10.1016/j.dib.2024.111006">doi.org/10.1016/j.dib.2024.111006</a></li>
+</ul>
+
+<h2>3. Die Sätze im Entwurf</h2>
+<div class="wrap"><table>
+<tr><th>Satz</th><th>Trägt die Quelle?</th><th>Vorschlag</th></tr>
+<tr>
+<td class="en">In LC3, calcined clay and limestone replace about half of it [scrivener18].</td>
+<td><span class="ok">Ja,</span> soweit die Zusammenfassung zeigt (Klinkeranteil bis rund 50 %). Das PDF ist nicht frei. <code>bautista26</code> zitiert dieselbe Arbeit für die Mischung LC3-50: 30 % Ton, 15 % Kalkstein, 5 % Gips [1].</td>
+<td>Kann bleiben.</td>
+</tr>
+<tr>
+<td class="en">Compressive strength reaches that of ordinary Portland cement within a week [yu24].</td>
+<td><span class="no">Nein.</span> Nach 7 Tagen waren es 21.4 statt 23.4 MPa, von 3 bis 14 Tagen 4 bis 16 % weniger; gleichauf war der Beton erst nach 28 Tagen (37.6 statt 38.4 MPa) [2]. Verwendet wurden Metakaolin und Kalksteinmehl (2:1). Mit den Tonen aus <code>ram_kaolinit</code> waren es nach 28 Tagen nur 82 % (42 % Kaolinit) und 69 % (18 % Kaolinit) [3].</td>
+<td class="en">With metakaolin and limestone (2:1) replacing half of the Portland cement, concrete was 4–16 % weaker up to 14 days and level with the reference of the same w/b at 28 days [yu24]; with clays of 42 and 18 % kaolinite, LC3 concrete reached 82 and 69 % of the reference strength at 28 days, again at equal w/b [ram_kaolinit].</td>
+</tr>
+<tr>
+<td class="en">… the resistance to chloride ingress is clearly better [dhandapani22, ram_kaolinit].</td>
+<td><span class="ok">Ja,</span> laut der Übersicht gesichert für Tone ab etwa 40 bis 50 % Kaolinit [4]. Darunter liegen die Werte weit auseinander, in zwei Studien mit verschiedenem w/b: Nach 28 Tagen war der Migrationskoeffizient mit 18 % Kaolinit 25 % tiefer als bei CEM I, im Diffusionsversuch derselben Arbeit nur rund 10 % [5][12]; in <code>dhandapani25</code> war er mit 20 % Kaolinit 45 % tiefer [11].</td>
+<td class="en">… the resistance to chloride ingress is better, and how much depends on the clay: in migration tests at 28 days, the coefficient of LC3 concrete was 50 and 25 % lower than that of CEM I concrete with clays of 42 and 18 % kaolinite (w/b 0.40; in the diffusion test, the 18 % clay was only about 10 % lower) [ram_kaolinit], and 45 to 92 % lower with clays of 20 to 70 % kaolinite (w/b 0.50) [dhandapani25]. A review finds chloride resistance clearly improved with clays of about 40–50 % kaolinite or more, and too little literature below 30 % to draw conclusions [dhandapani22].</td>
+</tr>
+<tr>
+<td class="en">Carbonation is no concern either: after ten years in the field its depth was the same as in Portland cement concrete [brunner21].</td>
+<td><span class="no">Nein.</span> Die Quelle ist nicht auffindbar, und die anderen Arbeiten sagen das Gegenteil: Im Schnelltest karbonatisiert LC3 schneller [6][7][10]. Bei normaler Luft hielt nach 650 Tagen nur der Beton mit dem 70-%-Ton mit [8].</td>
+<td class="en">Carbonation needs attention: LC3 mortar and concrete carbonated faster than Portland cement in accelerated tests [li25, bautista26, dhandapani25]. In air of normal CO2 content (650 days, 57 % relative humidity), only concrete with a clay of 70 % kaolinite performed similarly to CEM I [dhandapani25]. The comparisons in [li25] and [dhandapani25] were made at equal w/b, not at equal strength; for clays of low metakaolin content, a lower w/b and more binder are recommended in exposure classes XC3 to XC5 [dhandapani25].</td>
+</tr>
+</table></div>
+
+<h3>Zum TODO in der Diskussion</h3>
+<p>«Does the good result for chloride also hold for carbonation, and at which kaolinite content?» Nein. Beim Chlorid ist der Vorteil ab rund 40 bis 50 % Kaolinit gesichert [4]. Bei der Karbonatisierung hielt an normaler Luft von drei Tonen mit 20, 50 und 70 % nur jener mit 70 % mit Portlandzement mit [8], im Schnelltest keiner [10]. Aus den 650-Tage-Werten rechnen die Autoren auf 50 Jahre hoch: Beton mit dem 20-%-Ton brauchte rund 13 mm mehr Betondeckung als jener mit CEM I, mit dem 50-%-Ton rund 20 mm [9]. Beim 70-%-Ton sind es nach ihrer Tabelle rund 5 mm [10].</p>
+<p><b>Wie belastbar das ist:</b> Es ist eine einzige Arbeit, mit w/b 0.50, geschützt bei 20 °C und 57 % Luftfeuchte gelagert, nicht im Freien. Für die Lagerung bei normaler Luft nennt sie zwei Probekörper. Die Tiefen nach 650 Tagen streuen um 1.5 bis 1.9 mm bei 6.8 bis 10.6 mm [10], einzelne Unterschiede liegen also innerhalb der Streuung, auch jener zwischen dem 20- und dem 50-%-Ton.</p>
+<p><b>Gleiches w/b, nicht gleiche Festigkeit:</b> <code>dhandapani25</code>, <code>li25</code>, <code>ram_kaolinit</code> und <code>yu24</code> vergleichen LC3 und Portlandzement bei gleichem w/b. Die Karbonatisierung bei gleicher Festigkeit hat keine der gelesenen Arbeiten gemessen. <code>dhandapani25</code> empfiehlt ein tieferes w/b und mehr Bindemittel, hat es aber nicht geprüft [13].</p>
+
+<h2>4. Belege im Wortlaut</h2>
+<h3>[1] Bautista u. a. 2026, S. 14, Abschnitt 5.1 · <a href="https://doi.org/10.3390/ma19163521">doi.org/10.3390/ma19163521</a></h3>
+<blockquote>LC3-50 has 30% calcined clay, 15% limestone and 5% gypsum [141].</blockquote>
+<h3>[2] Yu u. a. 2025, S. 8 · <a href="https://doi.org/10.1038/s41598-025-97539-6">doi.org/10.1038/s41598-025-97539-6</a></h3>
+<blockquote>In M2, where 50% of the mass was replaced with OPC, the compressive strength at 3, 7, 14, 28, 60, 90, 180 and 360 days was 13.6, 21.4, 29.8, 37.6, 45.7, 51.6, 56.3 and 57.8 MPa, respectively, compared to 16.1, 23.4, 31.1, 38.4, 46.1, 51.1, 53.8 and 55.7 MPa for M1. From 3 to 14 days, M2’s compressive strength was 4.2-15.7% lower than M1, but after 28 days, it began to converge with M1 and was 1.0-4.7% higher at 90 to 360 days.</blockquote>
+<h3>[3] Ram u. a. 2023, S. 8, Abschnitt 3.2 · <a href="https://doi.org/10.3390/ma16010374">doi.org/10.3390/ma16010374</a></h3>
+<blockquote>The LC3-A mixture achieved 82% of compressive strength compared to the CEM I mixture after 28 days of curing and 75% of compressive strength compared to the CEM I mixture after seven days. The strength of LC3-B was found to be 69% of the compressive strength of CEM I mix after 28 days of curing.</blockquote>
+<p>Die Autorinnen und Autoren schreiben selbst, dass die Festigkeit etwas tiefer liegt als in anderen Arbeiten, und nennen den hohen Alkaligehalt des Klinkers als möglichen Grund (S. 13–14).</p>
+<h3>[4] Dhandapani u. a. 2024, S. 25, Abschnitt 6 · <a href="https://doi.org/10.1617/s11527-024-02426-7">doi.org/10.1617/s11527-024-02426-7</a></h3>
+<blockquote>In general, the performance of calcined kaolinite clay with about 40–50% kaolinite content is certainly improved compared to OPC, for calcined clay made with kaolinitic clay 50–70% kaolinite content, the performance is significantly improved and at lower kaolinite content below 30% availability of literature is limited to make conclusive recommendations.</blockquote>
+<h3>[5] Ram u. a. 2023, S. 10, Abschnitt 3.5</h3>
+<blockquote>Furthermore, even the LC3-B mix, regardless of a low kaolinite content, performed slightly better than the CEM I mix.</blockquote>
+<h3>[6] Li u. a. 2025, S. 8, Abschnitt 3.2 (Mörtel, 20 % CO2, bis 28 Tage) · <a href="https://doi.org/10.3390/ma18112546">doi.org/10.3390/ma18112546</a></h3>
+<blockquote>It is clear that the carbonation depth of the OPC mortar was lower than that of the LC3 mortars at any given carbonation age.</blockquote>
+<h3>[7] Bautista u. a. 2026, S. 15, Abschnitt 5.2</h3>
+<blockquote>This poorer carbonation resistance of LC3-50 (vs. PC) has been identified for mortars carbonated with 1% [165], 3% [167], 5% [165] and 20% CO2 [166].</blockquote>
+<h3>[8] Dhandapani u. a. 2025, S. 12, Abschnitt 2.5.3.2 · <a href="https://doi.org/10.1016/j.cemconres.2025.107922">doi.org/10.1016/j.cemconres.2025.107922</a></h3>
+<blockquote>Concrete prepared with lower-grade calcined clays, i.e., K20 and K50, had higher carbonation rates (determined by dividing the carbonation depth by the square root of exposure duration), in both binary and ternary concrete mixes, than either CEM I or the K70 blended concrete. This is consistent with the observation upon exposure to accelerated carbonation. However, both CC30-K70 and CCL45-K70 showed similar performance to CEM I, which is unlike the accelerated carbonation results.</blockquote>
+<h3>[9] Dhandapani u. a. 2025, S. 12, Abschnitt 2.5.3.2</h3>
+<blockquote>For ternary mixes with limestone, a required cover depth increase from 13 mm for K20 to ~20 mm for K50 concrete will be required, this estimated considering the carbonation coefficient obtained from 650 days.</blockquote>
+<h3>[10] Dhandapani u. a. 2025, S. 11–12, Tabellen 8, 9 und 10 (LC3-Beton: 30 % Ton und 15 % Kalkstein)</h3>
+<div class="wrap"><table>
+<tr><th>Beton</th><th>Schnelltest, 3 % CO2: Geschwindigkeit</th><th>normale Luft: Tiefe nach 650 Tagen</th><th>daraus hochgerechnet auf 50 Jahre</th></tr>
+<tr><td>CEM I</td><td>0.92 mm/√d</td><td>6.77 ± 1.46 mm</td><td>35.9 mm</td></tr>
+<tr><td>LC3, Ton mit 70 % Kaolinit</td><td>1.63 mm/√d</td><td>7.68 ± 1.85 mm</td><td>40.7 mm</td></tr>
+<tr><td>LC3, Ton mit 50 % Kaolinit</td><td>2.49 mm/√d</td><td>10.62 ± 1.57 mm</td><td>56.3 mm</td></tr>
+<tr><td>LC3, Ton mit 20 % Kaolinit</td><td>2.10 mm/√d</td><td>9.26 ± 1.66 mm</td><td>48.6 mm</td></tr>
+</table></div>
+<h3>[11] Chloridmigration nach NT BUILD 492: Prüfalter und Werte</h3>
+<p>Migrationskoeffizient in 10⁻¹² m²/s, Mittelwert ± Standardabweichung, in Klammern der Anteil am Wert von CEM I im gleichen Alter. Dhandapani u. a. 2025, Beton mit w/b 0.50, Fig. 7, S. 9; Zahlen aus den offenen Daten der Autoren (<a href="https://doi.org/10.5518/1675">doi.org/10.5518/1675</a>). Wie viele Probekörper hinter einem Wert stehen, sagt die Arbeit nicht.</p>
+<div class="wrap"><table>
+<tr><th>Beton</th><th>28 Tage</th><th>90 Tage</th><th>180 Tage</th></tr>
+<tr><td>CEM I</td><td>9.16 ± 1.33</td><td>7.16 ± 0.43</td><td>7.46 ± 0.43</td></tr>
+<tr><td>LC3, Ton mit 20 % Kaolinit</td><td>5.00 ± 0.36 (55 %)</td><td>3.23 ± 0.30 (45 %)</td><td>2.42 ± 0.47 (32 %)</td></tr>
+<tr><td>LC3, Ton mit 50 % Kaolinit</td><td>3.02 ± 0.12 (33 %)</td><td>1.72 ± 0.17 (24 %)</td><td>0.60 ± 0.06 (8 %)</td></tr>
+<tr><td>LC3, Ton mit 70 % Kaolinit</td><td>0.77 ± 0.24 (8 %)</td><td>0.43 ± 0.05 (6 %)</td><td>0.38 ± 0.03 (5 %)</td></tr>
+</table></div>
+<blockquote>For CEM I, this reduction was modest, falling by about 20 % from 28 days to 180 days. Conversely, the binary and ternary blends showed substantially reduced chloride migration coefficients with curing time beyond 28 days. (S. 8)</blockquote>
+<p>Das Fazit der Arbeit (S. 14) nennt für die Tonbetone gegenüber CEM I pauschal «by about 50 %», unabhängig vom Kaolinitgehalt, und schreibt, der Ton mit 20 % Kaolinit bringe erst nach 28 Tagen deutliche Verbesserungen. Zu den Werten passt beides schlecht: Schon nach 28 Tagen liegt dieser Beton 45 % unter CEM I. Zitiere deshalb die Werte, nicht das Fazit.</p>
+<h3>[12] Chloridmigration in den anderen beiden Arbeiten, nur nach 28 Tagen geprüft</h3>
+<ul>
+<li>Ram u. a. 2023, Beton mit w/b 0.40, NT BUILD 492, aus Fig. 10a (S. 10) abgelesen, auf etwa 0.1 genau: CEM I 12.3, LC3 mit 42 % Kaolinit 6.2 (50 %), mit 18 % Kaolinit 9.2 (75 %). Im Diffusionsversuch nach NT BUILD 443 (Fig. 10b): 6.1, 2.2 und 5.5, mit 18 % Kaolinit also kaum besser als CEM I.</li>
+<li>Li u. a. 2025, Mörtel mit w/b 0.40, Fig. 5, S. 8: Portlandzement 13.32, LC3 mit drei Tonen 1.00, 1.19 und 1.37 (8 bis 10 %).</li>
+</ul>
+
+<h3>[13] Dhandapani u. a. 2025, S. 10, Abschnitt 2.5.3.2</h3>
+<blockquote>For ternary concrete mixes with limestone and low meta-kaolinite containing clays additional concrete mix design optimisation strategies (lowering w/b and increasing binder content) will need to be implemented to ensure their suitability for carbonation exposure conditions (XC3, XC4 and XC5).</blockquote>
+
+<h2>5. Was ausserhalb der Karte dafür oder dagegen spricht</h2>
+<p>Ich habe in den Zusammenfassungen der Treffer, die ich nicht geöffnet habe, nach dem Gegenteil gesucht. Drei Funde sind für den Artikel nützlich; gelesen habe ich davon nur die Zusammenfassung:</p>
+<ul>
+<li><b>Festigkeit, dagegen:</b> Avet (Dissertation EPFL 2017) erreicht mit Mörtel schon bei 40 % kalziniertem Kaolinit eine ähnliche Festigkeit wie Portlandzement, Antoni (Dissertation EPFL 2013) mit Tonen von rund 50 % ohne wesentliche Einbusse. Die Festigkeit kann also höher liegen als in <code>yu24</code> und <code>ram_kaolinit</code>. <a href="https://doi.org/10.5075/epfl-thesis-8143">doi.org/10.5075/epfl-thesis-8143</a>, <a href="https://doi.org/10.5075/epfl-thesis-6001">doi.org/10.5075/epfl-thesis-6001</a></li>
+<li><b>Karbonatisierung, dagegen:</b> Jan u. a. (2024) finden bei Mörtel mit 70 % Klinker, also mit weniger Ersatz, einen besseren Karbonatisierungswiderstand als bei CEM II. <a href="https://doi.org/10.1016/j.conbuildmat.2024.139337">doi.org/10.1016/j.conbuildmat.2024.139337</a></li>
+<li><b>In dieselbe Richtung wie die Karte:</b> Eine Metaanalyse von 25 Arbeiten zu kalziniertem Ton und Metakaolin (Singh 2026, Vorabdruck) findet im Schnelltest rund die doppelte Karbonatisierungstiefe (5 Arbeiten) und beim Chlorid einen um rund 60 % kleineren Migrationskoeffizienten (12 Arbeiten). <a href="https://doi.org/10.31224/8566">doi.org/10.31224/8566</a></li>
+</ul>
+</body>
+</html>

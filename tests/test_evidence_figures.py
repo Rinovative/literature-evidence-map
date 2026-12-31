@@ -476,6 +476,7 @@ def test_the_listed_captions_start_a_line_with_a_label_and_are_found_again() -> 
         "Fig. 4.\r\nMeasured pressure along the wall.\r\nBody text.\r\nAbb. 5: Measured temperature along the lower chan-\r\nnel wall.",
         "Figure 6\nFigure 3: Velocity profile in the whole channel.\nFigure 3: Velocity profile in the whole channel.",
         "Fig. 7: Map.\nKey\nof the measured channel section.",
+        "F I G U R E 10 Pressure at the end of the channel.",
     )
     listed = figures.list_captions(pages)
     assert listed == (
@@ -487,6 +488,7 @@ def test_the_listed_captions_start_a_line_with_a_label_and_are_found_again() -> 
         (3, "Figure 6 Figure 3: Velocity profile in the whole channel."),
         (3, "Figure 3: Velocity profile in the whole channel."),
         (4, "Fig. 7: Map. Key of the measured channel section."),
+        (5, "F I G U R E 10 Pressure at the end of the channel."),
     )
     assert all(quotes.locate_quote(quote, pages[page - 1], document=pages) for page, quote in listed)
 

@@ -1,12 +1,13 @@
-"""Refresh and check what the README and GitHub Pages show of the demo: the three pictures, and the notice behind its PDF links.
+"""Refresh and check what the README and GitHub Pages show of the published projects: the pictures and the notice behind PDF links.
 
 Responsibilities:
   - `pictures`: open the demo page in headless Chromium and write `network-overview.png` (the whole map, cut to its
-    content), `network-paper.png` (a selected paper, light theme) and `network-quotes.png` (its statements with their
-    quotes) into `docs/images/`
-  - `check`: follow every PDF link of the demo and four other missing paths, by default on a fake host that serves `docs/`
-    as GitHub Pages does, with `--live` on the published site, and compare each notice with `docs/404.html`'s task: the
-    place of the PDF, its page and the paper on arXiv, or the generic text
+    content), `network-paper.png` (a selected paper, light theme), `network-quotes.png` (its statements with their
+    quotes), `architecture-drawing.png` (the last stage with a chosen block, light theme) and `architecture-block.png`
+    (the explanation of that block) into `docs/images/`
+  - `check`: follow every PDF link of the demo and the examples and four other missing paths, by default on a fake host that
+    serves `docs/` as GitHub Pages does, with `--live` on the published site, and compare each notice with `docs/404.html`'s
+    task: the place of the PDF, its page and the free copy, or the generic text
 
 Design principles:
   - A page error or a failed expectation exits with status 1, so a broken page never becomes a picture
@@ -14,7 +15,7 @@ Design principles:
   - Without `--live` nothing leaves the machine: every request to the fake host is answered from the checkout
 
 This module does NOT:
-  - Build the demo or copy its outputs into `docs/demo/` (`docs/development.md`, section Demo)
+  - Build the demo or the examples, or copy their outputs into `docs/` (`docs/development.md`, section Demo and examples)
 
 Notes:
   Usage (from the checkout, with the development dependencies and playwright's Chromium):
@@ -25,6 +26,7 @@ Notes:
 
 import argparse
 import io
+import json
 import re
 import sys
 from pathlib import Path
@@ -37,7 +39,7 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 SITE = "/literature-evidence-map/"
 LIVE, FAKE = f"https://rinovative.github.io{SITE}", f"https://pages.invalid{SITE}"
 DEMO, PAPER = "demo/diffusion.html", "#paper=2020_Ho_Jain_etal_Denoising_Diffusion"
-OTHERS = ("other/pdfs/x.pdf", "pdfs/x.pdf", "pdfs/toString", "nothing-here.html")  # missing paths that are no PDF of the demo
+OTHERS = ("other/pdfs/x.pdf", "pdfs/x.pdf", "pdfs/toString", "nothing-here.html")  # missing paths that are no PDF of a project
 _SETTLE_MS = 3000  # the page lays out its map after loading
 _MARGIN = 80  # pixels of background kept around the map
 
@@ -78,8 +80,20 @@ def _first_card(image: Image.Image) -> Image.Image:
     return image.crop((0, 0, image.width, int(borders[borders > image.height // 2].min()) + 7))
 
 
+def _architecture(browser: Browser, errors: list[str], url: str, width: int) -> Page:
+    """Return the page on the architecture tab in the light theme, its last stage and the denoising network chosen."""
+    page = _open(browser, errors, url, width, 1000)
+    page.add_style_tag(content=".mapCorner{display:none!important}")
+    page.click("#themeToggle")
+    page.click('[data-map-layout="architecture"]')
+    page.select_option("#archStageSelect", "S4")
+    page.click('[data-block="network"]')
+    page.evaluate("document.activeElement?.blur()")
+    return page
+
+
 def pictures() -> int:
-    """Write the three pictures of the README; return 1 on a page error, before anything is written."""
+    """Write the pictures of the README; return 1 on a page error, before anything is written."""
     url, errors = (DOCS / DEMO).as_uri(), list[str]()
     result = '#info [data-check-item$="claims.result"] .moreLocators summary'
     opened = ("#themeToggle", "#info .checkPanel > summary", "#info [data-check-group=statements] > summary", result)
@@ -91,6 +105,8 @@ def pictures() -> int:
             "network-overview.png": _around_content(_shot(overview, "#visual")),
             "network-paper.png": _shot(_open(browser, errors, url + PAPER, 1440, 1000), None, ("#themeToggle",)),
             "network-quotes.png": _first_card(_shot(_open(browser, errors, url + PAPER, 1100, 1000), "#info", opened)),
+            "architecture-drawing.png": _around_content(_shot(_architecture(browser, errors, url, 1440), "#visual")),
+            "architecture-block.png": _shot(_architecture(browser, errors, url, 1100), "#info"),
         }
         browser.close()
     if not errors:
@@ -112,8 +128,13 @@ def _serve(route: Route) -> None:
 def check(*, live: bool) -> int:
     """Follow the links and print one line per case; return 1 when a notice is wrong or a page has a script error."""
     host, errors = LIVE if live else FAKE, list[str]()
-    filed = sorted(set(re.findall(r"pdfs/([\w/]+\.pdf)", (DOCS / DEMO).read_text(encoding="utf-8"))))
-    papers = dict(re.findall(r'"([\w/]+\.pdf)": "([\d.]+)"', (DOCS / "404.html").read_text(encoding="utf-8")))
+    listed = (DOCS / "404.html").read_text(encoding="utf-8").split('id="sites">')[1].split("</script>")[0]
+    copies = dict[str, str]()  # the path of each PDF on the site, and its free copy
+    for folder, site in json.loads(listed).items():
+        filed = set(re.findall(r"pdfs/([\w/]+\.pdf)", (DOCS / site["page"]).read_text(encoding="utf-8")))
+        if filed != set(site["pdfs"]):
+            errors.append(f"{site['page']}: 404.html does not list the PDFs {sorted(filed ^ set(site['pdfs']))}")
+        copies |= {f"{folder}pdfs/{name}": copy for name, copy in site["pdfs"].items()}
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
@@ -122,16 +143,17 @@ def check(*, live: bool) -> int:
             page.route(FAKE + "**", _serve)
         page.goto(host + DEMO + PAPER, wait_until="load")
         page.wait_for_timeout(_SETTLE_MS)
-        shown = {link.split("#")[0].removeprefix(f"{host}pdfs/") for link in page.eval_on_selector_all("a[href*='pdfs/']", "n => n.map(a => a.href)")}
-        if not shown or not shown <= set(filed):
+        shown = {link.split("#")[0].removeprefix(host) for link in page.eval_on_selector_all("a[href*='pdfs/']", "n => n.map(a => a.href)")}
+        if not shown or not shown <= set(copies):
             errors.append(f"PDF links of the selected paper: {sorted(shown)}")
-        for path in (*(f"pdfs/{name}" for name in filed), *OTHERS):
+        for path in (*copies, *OTHERS):
             page.goto(f"{host}{path}#page=3", wait_until="load")
             text = page.inner_text("main")
-            links = page.eval_on_selector_all("main a", "n => n.map(a => a.href)")
-            arxiv = [link for link in links if link.startswith("https://arxiv.org/")]
-            expected = [f"https://arxiv.org/pdf/{papers.get(path.removeprefix('pdfs/'))}#page=3"]
-            good = arxiv == expected and path in text and "page 3" in text if path not in OTHERS else "Page not found" in text and not arxiv
+            away = [link for link in page.eval_on_selector_all("main a", "n => n.map(a => a.href)") if not link.startswith(host)]
+            place = path[path.find("pdfs/") :]
+            good = (
+                "Page not found" in text and not away if path in OTHERS else away == [f"{copies[path]}#page=3"] and place in text and "page 3" in text
+            )
             print("ok  " if good else "FAIL", path)
             errors += [] if good else [f"{path}: {' '.join(text.split())}"]
         browser.close()
@@ -146,10 +168,12 @@ def _end(errors: list[str]) -> int:
 
 def main() -> int:
     """Run the command the arguments name."""
-    parser = argparse.ArgumentParser(description="Pictures and link check of the published demo.")
+    parser = argparse.ArgumentParser(description="Pictures and link check of the published projects.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("pictures", help="write the README's three pictures into docs/images/")
-    commands.add_parser("check", help="follow the demo's PDF links").add_argument("--live", action="store_true", help="on the published site")
+    commands.add_parser("pictures", help="write the README's pictures into docs/images/")
+    commands.add_parser("check", help="follow the PDF links of the demo and the examples").add_argument(
+        "--live", action="store_true", help="on the published site"
+    )
     args = parser.parse_args()
     return pictures() if args.command == "pictures" else check(live=args.live)
 

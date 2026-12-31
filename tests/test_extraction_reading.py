@@ -89,7 +89,7 @@ def project(tmp_path: Path) -> Path:
     for name, entries in TAXONOMY.items():
         _taxonomy(folder, name, entries)
     for key, pages in ((ALPHA, ["Alpha title page", "Alpha second page"]), (BETA, ["Beta title page"]), (SCAN, [" "]), (BARE, [])):
-        metadata: dict[str, Any] = {"title": key.split("_")[2], "citation_label": f"Kim ({key[:4]})"}
+        metadata: dict[str, Any] = {"title": key.split("_")[2], "citation_label": f"Kim ({key[:4]})", "authors": ["Ann Kim", "Bo Park"]}
         if pages:
             data = _pdf(pages)
             (paths.pdfs(folder) / f"{key}.pdf").write_bytes(data)
@@ -114,7 +114,7 @@ def test_the_command_writes_the_readable_works_without_a_claim_and_names_the_oth
     folder = project / "records/reading"
     assert {path.name for path in folder.iterdir()} == {f"{ALPHA}.txt", f"{BETA}.txt", "works.md", "brief.md", "targets.md"}
     text = (folder / f"{ALPHA}.txt").read_text(encoding="utf-8")
-    assert text.startswith("Alpha\nKim (2020)\n\n=== page 1 ===\nAlpha title page")
+    assert text.startswith("Alpha\nKim (2020)\nAuthors: Ann Kim, Bo Park\n\n=== page 1 ===\nAlpha title page")
     assert "\n=== page 2 ===\nAlpha second page" in text
     assert f"| {ALPHA} | Alpha | 2 |" in (folder / "works.md").read_text(encoding="utf-8")
     printed = capsys.readouterr().out
@@ -180,7 +180,8 @@ def test_a_filed_classification_stands_in_the_page_file_and_stays(project: Path)
     _store(project, {"works": [{"key": ALPHA, "classification": filed}]})
     folder = reading.write_texts(project, project.parent / "cache").path
     text = (folder / f"{ALPHA}.txt").read_text(encoding="utf-8")
-    assert text.startswith("Alpha\nKim (2020)\nFiled: tier T1, cluster s1, area Fluids, contribution theory, core true\n\n=== page 1 ===\n")
+    filed_line = "Filed: tier T1, cluster s1, area Fluids, contribution theory, core true"
+    assert text.startswith(f"Alpha\nKim (2020)\nAuthors: Ann Kim, Bo Park\n{filed_line}\n\n=== page 1 ===\n")
     assert "Filed:" not in (folder / f"{BETA}.txt").read_text(encoding="utf-8")
     assert "`Filed:`" in _brief(project)
     assert reading._filed(store.load_project(project).works[BETA], tiers=False) == "Filed: core true\n"  # nothing decides it later
@@ -203,8 +204,8 @@ def test_the_page_file_of_a_work_read_again_names_its_claims_cells_implementatio
     _store(project, {"works": [entry], "exclude": [BETA]})
     folder = reading.write_texts(project, project.parent / "cache", [ALPHA]).path
     head = (folder / f"{ALPHA}.txt").read_text(encoding="utf-8").partition("\n\n=== page 1 ===\n")[0]
-    assert head.splitlines()[2:] == [
-        "Filed: display.title, display.description, claims.result, matrix.mass, matrix.scope, slide.core",
+    assert head.splitlines()[3:] == [
+        "Filed: method_short ALN, display.title, display.description, claims.result, matrix.mass, matrix.scope, slide.core",
         "Filed: implementation Fast step (blocks B1)",
         "Filed: implementation Slow step (no block)",
         f"Filed: relations cites {BARE}, uses {SCAN}",
@@ -225,6 +226,8 @@ def test_the_page_file_names_the_code_addresses_of_the_text_joined_over_a_line_e
 def test_the_example_of_the_reading_order_has_the_shape_store_takes(project: Path) -> None:
     earlier = {"name": "Filed before", "question": "Speed", "task": "t", "how": {"text": "h"}}
     _store(project, {"works": [{"key": ALPHA, "implementations": [earlier]}]})
+    settings = store.load_project(project).settings.model_copy(update={"outputs": ["pptx"]})  # a correction then shows slide texts, too
+    store.write_record(project / "records" / "project.yaml", settings)
     reading.write_texts(project, project.parent / "cache")
     block = re.search(r"```yaml\n(.*?)```", _brief(project), re.DOTALL)
     assert block is not None
@@ -255,6 +258,13 @@ def test_a_code_that_yaml_reads_as_no_text_stands_in_quotes(project: Path) -> No
     _taxonomy(project, "method_families", [{"code": "NO", "label": "Neural operator"}, {"code": "F1", "label": "Learned"}])
     lines = reading.render_brief(store.load_project(project)).splitlines()
     assert {"- `'NO'`: Neural operator", "- `F1`: Learned"} <= set(lines)
+
+
+def test_only_a_project_that_builds_a_deck_has_its_works_read_for_slide_texts(project: Path) -> None:
+    loaded = store.load_project(project)
+    settings = (loaded.settings.model_copy(update={"outputs": outputs}) for outputs in (["html"], ["html", "pptx"]))
+    page, deck = (reading.render_brief(dataclasses.replace(loaded, settings=setting)) for setting in settings)
+    assert ("slide" in page, "- `slide`" in deck) == (False, True)
 
 
 def test_the_example_rates_with_a_code_that_takes_a_quote(project: Path) -> None:

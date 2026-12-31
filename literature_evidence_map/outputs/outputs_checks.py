@@ -9,16 +9,18 @@ Responsibilities:
     (`project_checks.quote_required`), so every output shows it unmarked and counts it nowhere; `verified` when it has a
     primary locator with a quote and every primary locator is `verified` or `verified_normalized`, `missing` when no
     primary locator holds a quote, `unverified` otherwise
-  - Decide whether a work's bibliography was found in OpenAlex or Crossref (`bibliography_found`), the one rule by which
-    an output shows a title unmarked
+  - Decide whether a work's bibliography was found in OpenAlex or Crossref (`bibliography_found`), the one rule of
+    `status`, the check report, the `.bib` and the lines of a build; the page, workbook and deck show nothing of it
   - Name the statements a work's slide stores (`slide_statements`, each by its item path `slide.<name>`), which the deck
     marks by `item_status` and the check report counts and draws like every other statement
   - Give the short answers of a shown project (`shown_answers`): the project's own, then those of its guiding questions,
     each with the primary quotes of the items it rests on, of an implementation only the one of what it does (`how`),
     since what could be transferred answers no question unless the source names it, and with each confirmed further
-    passage of these items that adds a number of the answer; it is marked unless every such item is `verified`
-  - Name the words every output shows for these states (`STATUS_LABELS`, `BIBLIOGRAPHY_LABELS`) and the two
-    statuses they mark (`OPEN`)
+    passage of these items that adds a number of the answer; beside them the other confirmed further passages, which may
+    carry a part of the answer without a number; it is marked unless every such item is `verified`
+  - Name the words every output shows for the item states (`STATUS_LABELS`) and the two statuses they mark (`OPEN`)
+  - Count how the shown works got into the project and word it in the project's language (`origin_sentence`), the one
+    sentence of the page and the workbook's legend
 
 Design principles:
   - Only the stored locator statuses decide (the `store` command sets them when a quote stands in the PDF text); no PDF
@@ -37,11 +39,13 @@ from types import MappingProxyType
 from typing import Literal
 
 from literature_evidence_map import evidence
+from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_checks as checks
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
 
 Status = Literal["verified", "unverified", "missing"]
+type _Passage = tuple[schema.Work, str, schema.Locator]  # a quote with its work and the path of its item
 OPEN: tuple[Status, ...] = ("unverified", "missing")  # the statuses an output marks and lists as open
 STATUS_LABELS: Mapping[str, Mapping[Status, str]] = MappingProxyType(
     {
@@ -49,12 +53,26 @@ STATUS_LABELS: Mapping[str, Mapping[Status, str]] = MappingProxyType(
         "en": MappingProxyType({"verified": "verified", "unverified": "unverified", "missing": "missing"}),
     },
 )
-# the one label of a work whose bibliography was not found in OpenAlex or Crossref
-BIBLIOGRAPHY_LABELS: Mapping[str, str] = MappingProxyType(
-    {"de": "nicht in OpenAlex oder Crossref gefunden", "en": "not found in OpenAlex or Crossref"},
-)
 _VERIFIED = frozenset({"verified", "verified_normalized"})  # the locator statuses of a quote the code found in the PDF text
 _FOUND_IN = frozenset({"openalex", "crossref"})
+_SEARCHED = frozenset({"query", "reference", "citation"})  # the discovery routes of a search; `seed` records a work looked up by name
+_ORIGIN: Mapping[str, tuple[str, str]] = MappingProxyType(  # (German, English) words of `origin_sentence`; a plural is its noun + `s`
+    {
+        "sentence": (
+            "{works}: {held} unter den Treffern der Suche in OpenAlex ({how}, {hits}){rest}.",
+            "{works}: {held} among the hits of the OpenAlex search ({how}, {hits}){rest}.",
+        ),
+        "rest": (", {brought} weitere mitgebracht oder einzeln ergänzt", ", {brought} more brought along or added one by one"),
+        "cited": ("die Zitate bekannter Arbeiten", "the citations of known works"),
+        "and": (" und ", " and "),
+        "work": ("Arbeit", "work"),
+        "works": ("Arbeiten", "works"),
+        "phrase": ("Suchphrase", "search phrase"),
+        "phrases": ("Suchphrasen", "search phrases"),
+        "hit": ("Treffer", "hit"),
+        "hits": ("Treffer", "hits"),
+    },
+)
 
 
 def _quoted(owner: schema.Work | schema.Resource, path: str) -> list[schema.Locator]:
@@ -79,9 +97,35 @@ def item_status(owner: schema.Work | schema.Resource, path: str) -> Status | Non
 
 
 def bibliography_found(work: schema.Work) -> bool:
-    """Return whether the work's identification names OpenAlex or Crossref, so its bibliography is shown unmarked."""
+    """Return whether the work's identification names OpenAlex or Crossref."""
     source = work.metadata.identified_from
     return source is not None and source.artifact in _FOUND_IN
+
+
+def origin_sentence(works: Mapping[str, schema.Work], found: Iterable[schema.Candidate], language: schema.Language) -> str | None:
+    """Return the sentence that says how the shown works got into the project, None without a discovery of a search.
+
+    A work is among the hits when a candidate it holds (`project_candidates.holders`) has a discovery of the route `query`,
+    `reference` or `citation`, also when the user had brought it along, since no record tells the two apart; else it was
+    brought along or added one by one. Hits are the candidates of `found` with such a discovery, held or not, and phrases
+    the distinct texts of the `query` discoveries.
+    """
+    hits = [item for item in found if any(step.route in _SEARCHED for step in item.discoveries)]
+    if not hits:
+        return None
+    holders, words = candidates.holders(works), {key: pair[language == "en"] for key, pair in _ORIGIN.items()}
+    held = len({holders.of(item) for item in hits} - {None})
+    steps = [step for item in hits for step in item.discoveries if step.route in _SEARCHED]
+    phrases = len({step.query for step in steps if step.route == "query"})
+
+    def counted(number: int, noun: str) -> str:
+        return f"{number} {words[noun if number == 1 else f'{noun}s']}"
+
+    how = [counted(phrases, "phrase")] if phrases else []
+    how += [words["cited"]] if any(step.route != "query" for step in steps) else []
+    rest = words["rest"].format(brought=len(works) - held) if len(works) > held else ""
+    named = {"works": counted(len(works), "work"), "hits": counted(len(hits), "hit"), "how": words["and"].join(how)}
+    return words["sentence"].format(held=held, rest=rest, **named)
 
 
 def slide_statements(work: schema.Work) -> tuple[tuple[str, schema.Statement], ...]:
@@ -99,18 +143,23 @@ def slide_statements(work: schema.Work) -> tuple[tuple[str, schema.Statement], .
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ShownAnswer:
-    """A short answer: its question (None for the project's own), its text, and each quote it rests on as work, item path and locator."""
+    """A short answer: its question (None for the project's own), its text, and each quote it rests on as work, item path and locator.
+
+    `further` holds the confirmed further passages of the same items that are not among the `sources`.
+    """
 
     question: schema.GuidingQuestion | None
     text: str
-    sources: tuple[tuple[schema.Work, str, schema.Locator], ...]
+    sources: tuple[_Passage, ...]
+    further: tuple[_Passage, ...]
     status: Status  # verified when every item it rests on is, else unverified
 
 
-def _telling(answer: str, items: Iterable[tuple[schema.Work, str]]) -> list[tuple[schema.Work, str, schema.Locator]]:
-    """Return the quotes to show below the answer: the primary ones of its items, and after them each confirmed further passage that adds a number.
+def _telling(answer: str, items: Iterable[tuple[schema.Work, str]]) -> tuple[list[_Passage], list[_Passage]]:
+    """Return the quotes to show below the answer and the other confirmed further passages of its items.
 
-    It adds one when it holds a number of the answer that neither a primary quote nor a passage taken before holds.
+    Shown are the primary quotes, and after them each confirmed further passage that adds a number: one of the answer that
+    neither a primary quote nor a passage taken before holds.
     """
     primary = [(work, path, _quoted(work, path)) for work, path in items]
     held = [locator.quote for *_, locators in primary for locator in locators]
@@ -118,14 +167,19 @@ def _telling(answer: str, items: Iterable[tuple[schema.Work, str]]) -> list[tupl
     def open_numbers(*further: str | None) -> int:
         return len(evidence.numbers.missing_numbers(answer, [*held, *further], small=True))  # «1 of 4» is a finding too
 
-    shown: list[tuple[schema.Work, str, schema.Locator]] = []
+    shown: list[_Passage] = []
+    further: list[_Passage] = []
     for work, path, locators in primary:
         shown += [(work, path, locator) for locator in locators]
         for locator in checks.supporting_locators(work, path):
-            if locator.status in _VERIFIED and open_numbers(locator.quote) < open_numbers():
+            if locator.status not in _VERIFIED:
+                continue
+            if open_numbers(locator.quote) < open_numbers():
                 held.append(locator.quote)
                 shown.append((work, path, locator))
-    return shown
+            else:
+                further.append((work, path, locator))
+    return shown, further
 
 
 def shown_answers(project: store.Project) -> tuple[ShownAnswer, ...]:
@@ -136,7 +190,8 @@ def shown_answers(project: store.Project) -> tuple[ShownAnswer, ...]:
         if answer is not None:
             items = [(project.works[source.work], checks.answer_item(source.item)) for source in answer.sources]
             verified = all(item_status(work, path) == "verified" for work, path in items)
-            shown.append(ShownAnswer(question, answer.text, tuple(_telling(answer.text, items)), "verified" if verified else "unverified"))
+            sources, further = map(tuple, _telling(answer.text, items))
+            shown.append(ShownAnswer(question, answer.text, sources, further, "verified" if verified else "unverified"))
     return tuple(shown)
 
 

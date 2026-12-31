@@ -514,7 +514,8 @@ def _check_ids(client: http.JsonClient, named: Iterable[Entry], read: Sequence[S
             if (fit := identify.compared(found, entry.title, entry.authors)) == "same":
                 continue
             by = f" by {found.authors[0]}" if found.authors else ""
-            doubt = f"the {kind} {value} of «{entry.title}» names «{typography.clean_title(found.title or '')}»{by}"
+            title = f"«{typography.clean_title(found.title)}»" if found.title else "a work without a title"
+            doubt = f"the {kind} {value} of «{entry.title}» names {title}{by}"
             if fit == "doubt":
                 notes.append(f"{doubt}; look whether that is the same work")
             else:

@@ -669,7 +669,7 @@ function matrixTable({columns,names}){
  const codes=Object.keys(names).filter(code=>!code.includes('+')); // a combined cell matches each of its codes
  return '<table><thead><tr><th scope="col"></th>'+codes.map(code=>'<th scope="col" title="'+esc(names[code])+'">'+esc(shortCode(code))+'</th>').join('')+'</tr></thead><tbody>'+columns.map(([column,name])=>'<tr><th scope="row">'+esc(name)+'</th>'+codes.map(code=>'<td><label><input type="checkbox" data-matrix-column="'+esc(column)+'" data-name="'+esc(name+' · '+names[code])+'" value="'+esc(code)+'"></label></td>').join('')+'</tr>').join('')+'</tbody></table>';
 }
-$('#keywordDrop').insertAdjacentHTML('beforebegin',matrices.map((matrix,i)=>'<details class="drop facetDrop matrixDrop" id="matrixDrop'+i+'"'+(D.papers.some(p=>isRated(matrix,p))?'':' hidden')+'><summary></summary><div class="popover facetMenu"><strong>'+esc(matrix.label)+'</strong><p>Pro Zeile genügt einer der markierten Nachweise.</p><div class="matrixChoices">'+matrixTable(matrix)+'</div>'+keyMarkup(matrixCodes(matrix))+'<div class="facetFoot"><span data-facet-result aria-live="polite"></span><button type="button">Zurücksetzen</button></div></div></details>').join(''));
+$('#keywordDrop').insertAdjacentHTML('beforebegin',matrices.map((matrix,i)=>'<details class="drop facetDrop matrixDrop" id="matrixDrop'+i+'"'+(D.papers.some(p=>isRated(matrix,p))?'':' hidden')+'><summary></summary><div class="popover facetMenu"><strong>'+esc(matrix.label)+'</strong><p>Innerhalb einer Zeile genügt einer der markierten Nachweise.</p><div class="matrixChoices">'+matrixTable(matrix)+'</div>'+keyMarkup(matrixCodes(matrix))+'<div class="facetFoot"><span data-facet-result aria-live="polite"></span><button type="button">Zurücksetzen</button></div></div></details>').join(''));
 $('#keywordDrop').insertAdjacentHTML('beforebegin',termMenus.map(({name,words},i)=>'<details class="drop facetDrop termDrop" id="termDrop'+i+'"><summary title="'+esc(name)+'"><span></span></summary><div class="popover facetMenu"><strong>'+esc(name)+'</strong><div class="termChoices" role="group" aria-label="'+esc(name)+'">'+termOptions(words)+'</div><div class="facetFoot"><span data-facet-result aria-live="polite"></span><button type="button">Zurücksetzen</button></div></div></details>').join(''));
 for(const e of resourceEdges){
  if(!accessUsers.has(e.resourceId))accessUsers.set(e.resourceId,new Set());
@@ -938,8 +938,7 @@ function statusPanel(id){
  const counts=checkCounts(items);
  const summary='<p class="checkSummary">'+checkStates.slice(1).map(k=>'<span data-check-count="'+k+'">'+esc(U.check[k])+' '+counts[k]+'</span>').join(' · ')+'</p>';
  const values=p?[[U.check.area,p.area],[U.check.contribution,p.contribution],[U.check.method,p.method]].filter(([,v])=>v).map(([k,v])=>'<span>'+esc(k)+': '+esc(v)+'</span>').join(' · '):'';
- const bundle=p?(values?'<p class="checkBundle" data-check-classification><b>'+esc(U.check.classification)+'</b> '+values+'</p>':'')+
-  (p.bibliographyFound?'':'<p class="checkBundle" data-check-bibliography="not-found"><b>'+esc(U.check.bibliography)+'</b> <span class="checkNote">'+esc(U.check.notFound)+'</span></p>'):'';
+ const bundle=values?'<p class="checkBundle" data-check-classification><b>'+esc(U.check.classification)+'</b> '+values+'</p>':'';
  const row=i=>'<li data-check-item="'+esc(id+'/'+i.path)+'" data-status="'+esc(i.status)+'">'+statusChip(i.status)+' <b>'+esc(i.label)+'</b>'+
   (i.text&&i.text!==i.label?' <span class="checkText">'+esc(i.text)+'</span>':'')+checkLocators(i)+'</li>';
  const groups=U.evidenceGroups.map(([key,title])=>({key,title,held:items.filter(i=>i.group===key&&(i.status||i.locators.length))})).filter(g=>g.held.length);
@@ -1466,10 +1465,10 @@ function groupInfo(g){
 // A short answer, marked when it is unverified, over the works and pages it rests on, each with its quotes behind a fold.
 function answerMarkup(answer){
  if(!answer)return '';
- const rows=answer.sources.map(({paper,page,quotes})=>{
+ const rows=answer.sources.map(({paper,page,quotes,supporting})=>{
   const p=papers[paper],spot=!page?'':p.pdf?ref(p.pdf+'#page='+page,'PDF · Seite '+page):esc(U.check.page+' '+page);
   return '<li>'+btn(p.cite,'paper',paper,'byAuthor')+spot+'<details class="moreLocators"><summary>Zitat</summary>'+
-   checkLocators({status:answer.status,locators:quotes.map(quote=>({quote}))})+'</details></li>';
+   checkLocators({status:answer.status,locators:quotes.map(quote=>({quote})),supporting})+'</details></li>';
  }).join('');
  const mark=answer.status==='verified'?'':' '+statusChip(answer.status);
  return '<div class="answer"><p>'+esc(answer.text)+mark+'</p><ul class="answerSources">'+rows+'</ul></div>';
@@ -2197,7 +2196,7 @@ function applyCamera(){
  for(const sheet of mapLayer.children)sheet.setAttribute('viewBox',[view.x,view.y,view.width,view.height].join(' '));
  if(scale>=.79)lastReadingCenter={x:S.cam.x,y:S.cam.y};
  if(rescaled){syncEdgeZoom();syncNodeZoom()}
- syncMapScroll();syncClusterNav();if(drawShortNames()||rescaled)r2Labels();
+ syncMapScroll();syncClusterNav();if(drawShortNames()||rescaled||mapLayer.classList.contains('focused'))r2Labels();
 }
 // A fit first sizes the map window to the page as it stands (the first camera fills the cluster strip above the map):
 // a later resize keeps the centre and scale and would cut the edges of a frame fitted to the older window.
@@ -2790,11 +2789,13 @@ function highlight(){
   el.classList.toggle('checkDim',fails);el.classList.toggle('r2dim',dim&&halo);el.classList.toggle('further',Boolean(place?.further.has(id)));
   if(el.style.opacity!==opacity)el.style.opacity=opacity;
  }
- r2Labels();
  const named=shownPlace(),note=direct?sentence(direct):chosen?longName(chosen):named?named.label+' · '+placeCount(named):'';
  const go=Boolean(named||(S.sel||S.edge)&&(!S.hover||S.hover===S.sel)&&(!S.hoverEdge||S.hoverEdge===S.edge));
  $('#readout').innerHTML=esc(note)+(chosen&&chosen===facetOutsideId&&!direct?' · ausserhalb der Filter':'')+(chosen&&!direct?nodeDegreeMarkup(chosen):'')+(go?' <button class="jumpDetail" data-show-detail>Details</button>':'');showLegendEmphasis();
+ const regions=clusterDrawKey;
  if(mapLayoutMode==='clusters'||(S.localMode&&S.localCompact)||radialLit!==place?.key)drawClusterRegions(); // the regions lit for the selection or the chosen place
+ if(clusterDrawKey!==regions)drawShortNames(); // the bar of a selection moves a theme's name, a further place brings one
+ r2Labels();
 }
 function paintNetwork(){
  if($('#panel').classList.contains('archActive')){legendOnly();renderArchitecture();return}
@@ -3785,6 +3786,11 @@ if(typeof ResizeObserver!=='undefined'){
  const mapFrameObserver=new ResizeObserver(()=>requestAnimationFrame(refreshMapFrame));
  mapFrameObserver.observe(svg);
 }
+// Escape closes an open menu of the toolbar before anything else reads the key, wherever the focus is.
+window.addEventListener('keydown',e=>{
+ const menu=e.key==='Escape'&&$('.toolbar details.drop[open]');
+ if(menu){e.preventDefault();e.stopImmediatePropagation();menu.open=false;menu.querySelector('summary').focus()}
+},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#panel').classList.contains('immersive'))$('#full').click();else if(document.activeElement?.closest('input,details.drop')){closeSearch()}else if($('#panel').classList.contains('archActive')){revealArchBlock(null);closeSearch()}else{releaseToNetwork();closeSearch()}}});
 
 // Each node keeps its real graph identity. Only its spatial position changes.
@@ -4407,7 +4413,7 @@ function blockCard(key,choice,architecture){
  const sections=architectureSections[key]?archSections[Number(key.slice(7))].modules.filter(archStageHas).map(id=>archSemanticLabel(id)).join(' · '):'';
  const entries=[...basis].sort(([a],[b])=>orderPapers(a,b)).map(([id,reasons])=>'<li>'+nodeButton(id)+'<br>'+esc(reasons.join(' '))+'</li>');
  return '<section class="infobox"><h2>'+esc(scope.name)+'</h2><p>'+esc(scope.purpose||sections)+'</p>'+
-  settings+(project&&project!==scope.purpose?'<p>'+esc(project)+'</p>':'')+(entries.length?'<h3>'+esc(archModules[key]?.basis_title||'Umsetzungsvorlagen')+'</h3><ul>'+entries.join('')+'</ul>':'')+
+  settings+(project&&project!==scope.purpose?'<p>'+esc(project)+'</p>':'')+(entries.length?'<h3>'+esc(archModules[key]?.basis_title||'Umsetzungsvorlagen')+' <small>geprüfte Zitate bei der Arbeit</small></h3><ul>'+entries.join('')+'</ul>':'')+
   (architecture?'':'<button type="button" data-carry-back>In der Architektur anzeigen</button>')+'</section>';
 }
 function syncSelectionBadge(architecture){
@@ -5187,54 +5193,83 @@ document.head.insertAdjacentHTML('beforeend','<style>#network.r2halo .nlabel{pai
  // the works of a chosen place stand scattered over the fitted map, without an edge to each other: the rest steps back further
  '#mapLayer.placed:not([data-legend-preview]) .node.r2dim :is(circle,path,polygon,rect:not(.labelhit)){opacity:.2}'+
  '#mapLayer.placed:not([data-legend-preview]) .node.r2dim :is(.nlabel,.shortName){fill-opacity:.35}'+
- '.shortName{pointer-events:none;fill:var(--graph-paper-ink);stroke:#f7faf5;stroke-linejoin:round;paint-order:stroke}:root[data-theme="dark"] .shortName{stroke:var(--graph-bg)}<\/style>');
+ '.node:not([data-kind=paper])>.shortName{pointer-events:none}'+ // it goes while its own node is hovered
+ '.shortName{fill:var(--graph-paper-ink);stroke:#f7faf5;stroke-linejoin:round;paint-order:stroke}:root[data-theme="dark"] .shortName{stroke:var(--graph-bg)}<\/style>');
 
-// 1 + 2: halos and labels by zoom follow the topic-cluster map and the compact view.
+// 1 + 2: halos follow the topic-cluster map and the compact view, labels by zoom the radial map, too.
 // Labels follow every highlight and every drawn camera (applyCamera). A camera that keeps the scale over the same node
-// elements skips the walk; the tolerance there absorbs the rounding by which cameraTo, deriving the scale from the zoom,
-// can move an unchanged scale.
+// elements skips the walk while nothing is lit and no name drawn; the tolerance there absorbs the rounding by which cameraTo, deriving the scale
+// from the zoom, can move an unchanged scale.
 const r2Halo=()=>mapLayoutMode==='clusters'||Boolean(S.localMode&&S.localCompact);
 const unreadable=(el,px)=>Number(el.querySelector('.nlabel')?.getAttribute('font-size'))*px<r2LabelPx;
 let r2Walked=null; // node elements and scale of the last label walk
 function r2Labels(){
- const edgeFocus=S.hoverEdge||S.edge,chosen=S.hover||S.sel,lit=new Set(chosen?[chosen]:[]),px=physicalScale(),halo=r2Halo();
+ const edgeFocus=S.hoverEdge||S.edge,chosen=S.hover||S.sel,px=physicalScale(),whole=!S.localMode,byZoom=whole||r2Halo();
+ const lit=new Set([...(chosen?[chosen]:[]),...[...litPlace()?.members||[]].filter(id=>!originalWorks[id])]);
  r2Walked={els:nodeEls,px};
  const branch=edgeFocus?null:branchOf(chosen);
  for(const e of scene.edges)if(e.id===edgeFocus||(!edgeFocus&&chosen&&(e.a===chosen||e.b===chosen||branch?.has(e.id)))){lit.add(e.a);lit.add(e.b)}
+ for(const name of $('#nodes').querySelectorAll('.node:not([data-kind=paper])>.shortName'))name.remove();
+ if(whole&&lit.size){ // the bar below the map names the chosen node
+  const {nodes,taken,free,write}=nameRoom(id=>lit.has(id)&&id!==chosen&&!originalWorks[id]);taken.push(...workNames);
+  for(const n of nodes){
+   const name=longName(n.id),[slot]=free(n,name);
+   if(slot){taken.push(slot);write(n.id,name,slot)}
+  }
+ }
  for(const [id,el] of nodeEls){
   const text=el.querySelector('.nlabel'),hit=el.querySelector('.labelhit');
-  const hide=halo&&!(lit.has(id)&&!el.querySelector('.shortName'))&&unreadable(el,px);
+  const hide=byZoom&&!(lit.has(id)&&(!whole||originalWorks[id])&&!el.querySelector('.shortName'))&&unreadable(el,px);
   text?.classList.toggle('r2lodHidden',hide);if(hit)hit.style.display=hide?'none':'';
  }
 }
 
-// Short names: while the labels are too small to read, the works in view carry the term of their name at a fixed screen size, each beside its
-// disc and clear of the discs, the theme names and each other, as soon as nine of ten find room, at any zoom and in any project; before that none
-// does, so no choice of names looks like a judgement. A term several works share is followed by author and year.
+// Short names: while the labels are too small to read, the works in view carry the term of their name with author and year at a fixed screen size,
+// in both layouts of the map, each beside its disc and clear of the discs, the theme names and each other, as soon as nine of ten find room, at any
+// zoom and in any project; before that none does, so no choice of names looks like a judgement. Between them the other lit nodes get their names
+// (r2Labels) where there is room.
 const SHORT_NAME_PX=10.5,SHORT_NAME_SHARE=.9,SHORT_NAME_ROUNDS=6,SHORT_NAME_TURNS=[0,8,12,4,15,1,9,7,14,2,10,6,13,3,11,5];
-const shortNames=(()=>{
- const term=id=>{const title=D.paperLabels[id].title;return title.includes(' · ')?title.split(' · ')[0]:title.length>24?title.slice(0,23).trimEnd()+'…':title};
- const terms=D.papers.map(p=>[p.id,term(p.id)]),uses=new Map();
- for(const [,name] of terms)uses.set(name,(uses.get(name)||0)+1);
- return new Map(terms.map(([id,name])=>[id,uses.get(name)>1?name+' · '+citeName(papers[id]):name]));
-})();
-function drawShortNames(){ // whether any were or are drawn: a lit work with one needs no unreadable label
- const before=$('#nodes').querySelectorAll('.shortName');for(const name of before)name.remove();
- if(mapLayoutMode!=='clusters'||S.localMode)return before.length>0;
+const shortNames=new Map(D.papers.map(p=>{
+ const title=D.paperLabels[p.id].title,term=title.includes(' · ')?title.split(' · ')[0]:title.length>24?title.slice(0,23).trimEnd()+'…':title,cite=citeName(p);
+ const words=text=>text.split(/[^\p{L}\p{N}]+/u),held=new Set(words(term));
+ return [p.id,words(cite).every(word=>held.has(word))?term:term+' · '+cite]; // a term can hold author and year itself
+}));
+let workNames=[]; // the boxes of the works' names on the map
+function cornerBox(){ // the map's buttons, which no name goes under
+ const corner=$('.mapCorner').getBoundingClientRect(),low=world(corner.left,corner.top),high=world(corner.right,corner.bottom);
+ return {x:low.x,y:low.y,w:high.x-low.x,h:high.y-low.y};
+}
+// The wanted nodes in view with an unreadable label, the largest first, the boxes no name may cover, and how a name finds its free places and is
+// written.
+function nameRoom(wanted){
  const scale=physicalScale(),view=cameraView(),size=SHORT_NAME_PX/scale,gap=3/scale,h=size*1.15;
  const inView=scene.nodes.filter(n=>n.x>view.x&&n.x<view.x+view.width&&n.y>view.y&&n.y<view.y+view.height);
- const taken=inView.map(n=>{const r=.85*drawnR(n.id,scale);return {x:n.x-r,y:n.y-r,w:2*r,h:2*r}}); // the corners around a disc are free
- for(const text of mapLayer.querySelectorAll('[data-region]>text,[data-subregion-caption]')){const b=text.getBBox();taken.push({x:b.x,y:b.y,w:b.width,h:b.height})}
- themeTextCanvas.font='600 '+size+'px '+labelFont;
- let works=inView.filter(n=>shortNames.has(n.id)&&nodeEls.has(n.id)&&unreadable(nodeEls.get(n.id),scale)).sort((a,b)=>nodeR(b.id)-nodeR(a.id)).map(n=>{
-  const w=themeTextCanvas.measureText(shortNames.get(n.id)).width,r=drawnR(n.id,scale)+gap;
+ const frame={x:view.x,y:view.y,w:view.width,h:view.height};
+ const taken=scene.nodes.flatMap(n=>{ // of every node that reaches into view: its disc, whose corners and very edge a name may touch, and its readable label
+  const r=.85*drawnR(n.id,scale),el=nodeEls.get(n.id),label=el?.querySelector('.nlabel')&&!unreadable(el,scale)&&scene.labelMap.get(n.id)?.box;
+  return [{x:n.x-r,y:n.y-r,w:2*r,h:2*r},...(label?[label]:[])].filter(box=>intersection(box,frame)>0);
+ });
+ for(const text of mapLayer.querySelectorAll('[data-region]>text,[data-radial-title],[data-subregion-caption]')){const b=text.getBBox();taken.push({x:b.x,y:b.y,w:b.width,h:b.height})}
+ const corner=cornerBox(),open=n=>n.x<corner.x||n.y>corner.y+corner.h; // a node behind the buttons takes no part
+ taken.push(corner);themeTextCanvas.font='600 '+SHORT_NAME_PX+'px '+labelFont; // measured as it shows: some systems round the letters' widths
+ const free=(n,name)=>{
+  const w=themeTextCanvas.measureText(name).width/scale,r=drawnR(n.id,scale)+gap;
   const slots=SHORT_NAME_TURNS.map(turn=>{ // touching the disc in that direction: right, left, above, below, then between them
    const dx=Math.cos(turn*Math.PI/8),dy=Math.sin(turn*Math.PI/8);
    return {x:n.x+dx*r+(Math.abs(dx)<.1?0:Math.sign(dx)*w/2)-w/2,y:n.y+dy*(r+h/2)-h/2,w,h};
   });
   const inside=s=>s.x>=view.x&&s.x+w<=view.x+view.width&&s.y>=view.y&&s.y+h<=view.y+view.height;
-  return {id:n.id,slots:slots.filter(s=>inside(s)&&!taken.some(o=>intersection(s,o)>0))};
- });
+  return slots.filter(s=>inside(s)&&!taken.some(o=>intersection(s,o)>0));
+ };
+ const write=(id,name,box)=>nodeEls.get(id).insertAdjacentHTML('afterbegin','<text class="shortName" aria-hidden="true" x="'+box.x+'" y="'+(box.y+size*.88)+
+  '" font-family="'+esc(labelFont)+'" font-size="'+size+'" font-weight="600" stroke-width="'+size*.3+'">'+esc(name)+'</text>');
+ return {nodes:inView.filter(n=>wanted(n.id)&&open(n)&&nodeEls.has(n.id)&&unreadable(nodeEls.get(n.id),scale)).sort((a,b)=>nodeR(b.id)-nodeR(a.id)),taken,free,write};
+}
+function drawShortNames(){ // whether any were or are drawn: a lit work with one needs no unreadable label
+ const before=$('#nodes').querySelectorAll('.shortName');for(const name of before)name.remove();
+ workNames=[];if(S.localMode)return before.length>0;
+ const {nodes,free,write}=nameRoom(id=>shortNames.has(id));
+ let works=nodes.map(n=>({id:n.id,slots:free(n,shortNames.get(n.id))}));
  const spare=Math.floor(works.length*(1-SHORT_NAME_SHARE)+1e-9); // how many may stay without a name
  let names=[];
  for(let round=0;round<SHORT_NAME_ROUNDS&&works.filter(n=>!n.slots.length).length<=spare;round++){ // who found no room goes first in the next round
@@ -5245,8 +5280,7 @@ function drawShortNames(){ // whether any were or are drawn: a lit work with one
   works=[...works.filter(n=>!placed.has(n.id)),...works.filter(n=>placed.has(n.id))];
  }
  if(names.length<works.length-spare)names=[];
- for(const [id,box] of names)nodeEls.get(id).insertAdjacentHTML('afterbegin','<text class="shortName" aria-hidden="true" x="'+box.x+'" y="'+(box.y+size*.88)+
-  '" font-family="'+esc(labelFont)+'" font-size="'+size+'" font-weight="600" stroke-width="'+size*.3+'">'+esc(shortNames.get(id))+'</text>');
+ for(const [id,box] of names){workNames.push(box);write(id,shortNames.get(id),box)}
  return before.length+names.length>0;
 }
 
@@ -5292,8 +5326,7 @@ function r2Pick(cands,w,h,gap,view,inFrame,obstacles,placed,badge,extra){
 const r2Narrow=()=>viewport().w<740;
 function r2PlacedCaptions(regions,scale,view,placed){
  const size=clusterNameSize(scale),dy=size*1.12,gap=4/scale,obstacles=r2Obstacles(),n=regions.length||1;
- const corner=$('.mapCorner').getBoundingClientRect(),[low,high]=[world(corner.left,corner.top),world(corner.right,corner.bottom)];
- placed.push({x:low.x,y:low.y,w:high.x-low.x,h:high.y-low.y}); // the map's buttons, which no name goes under
+ placed.push(cornerBox());
  const gx=regions.reduce((s,c)=>s+c.x,0)/n,gy=regions.reduce((s,c)=>s+c.y,0)/n;
  const adist=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
  return c=>{

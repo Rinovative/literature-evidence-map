@@ -11,8 +11,8 @@
 A build gives, by default:
 
 - **Knowledge graph (HTML):** an interactive page that opens with a short answer to each guiding question and leads from question to method to work, with the links between the works.
-- **Workbook (xlsx):** for filtering and comparing: every work with its result and limit, a sheet per rating matrix, the works by method, which works build on which, and how each one realises a method, with page and check status.
-- **Deck (pptx):** the short answers and a table of the works by topic, followed by detail slides of the works the agent or you choose, with figures cut from their PDFs, and on request diagrams of how the works build on each other and compare, with what each one takes over and its page; a project that sorts its works into tiers (how central a work is to it) gets a chapter per tier.
+- **Workbook (xlsx):** a row per work with its result, its limit and the number of unchecked statements, and further sheets by method, by what builds on what, and for your own rating tables. The quotes and their pages are in the knowledge graph.
+- **Deck (pptx):** the short answers, a table of the works by topic and detail slides with figures from the PDFs; on request diagrams of how the works build on each other.
 - **BibTeX (`.bib`):** for biber, BibTeX, Citavi and Zotero.
 
 The project lists which of the knowledge graph, workbook and deck it wants; the `.bib` and a check report come with every build.
@@ -32,7 +32,20 @@ A project is written in English or German, and its outputs can be built in both.
   </tr>
 </table>
 
-The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its deck has no figures. Its tab "Architecture" builds up a small text-to-image system in four stages, each block with the papers it comes from; a project gets this tab only when you ask for it.
+The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its deck has no figures.
+
+**Planning a system of your own?** Ask the agent for the tab "Architecture". It draws the system block by block and says for each block which papers it comes from. The demo plans a small text-to-image system this way:
+
+![The Architecture tab of the demo at stage S4: a drawing of nine blocks joined by coloured arrows, with the block "Denoising network" chosen and its four papers beside the drawing](docs/images/architecture-drawing.png)
+
+1. **Choose a stage** above the drawing. Each stage adds something to the one before; what is new has a blue frame, optional parts a dashed one, and alternatives to choose from are orange.
+2. **Click a block.** Its papers appear beside the drawing, here four for the denoising network, and below stands what the block does and what it takes from each paper:
+
+![The explanation of the chosen block: its role, its input, what is still to decide, and four papers, each with what the block takes from it](docs/images/architecture-block.png)
+
+3. **Click a paper** to see its result, its limit and its quotes.
+
+The texts of this tab are the agent's own; the checked quotes stand with each paper.
 
 <details>
 <summary><strong>Show the demo's PDF folders</strong></summary>
@@ -54,16 +67,20 @@ pdfs/
 
 ## ⚙️ Setup
 
-You need [Claude Code](https://code.claude.com/docs/en/setup) on Linux, or on Windows inside [WSL](https://learn.microsoft.com/windows/wsl/install). macOS is not supported yet. A project uses noticeably more of your Claude plan than an ordinary chat and can take several sessions.
+You need [Claude Code](https://code.claude.com/docs/en/setup) on Linux, or on Windows inside [WSL 2](https://learn.microsoft.com/windows/wsl/install): install and start Claude Code there, and keep the folder in the Linux home, not under `/mnt/c`. macOS is not supported yet.
 
 Once, in a Linux or WSL terminal:
 
 ```bash
-mkdir ~/literature && cd ~/literature
-claude plugin marketplace add Rinovative/literature-evidence-map --scope project && claude plugin install literature-evidence-map@literature-evidence-map --scope project
+mkdir ~/literature
+cd ~/literature
+claude plugin marketplace add Rinovative/literature-evidence-map --scope project
+claude plugin install literature-evidence-map@literature-evidence-map --scope project
 ```
 
-Then start `claude` in that folder and write what you want to do. The agent sets up the rest, and updates or removes the tool when you ask.
+Then start `claude` in that folder and write what you want to do. In the first session the agent asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
+
+Reading papers in full uses most of your Claude plan: about ten fit in one session and take a quarter to half an hour, a hundred take several sessions. Ask for a small first look to begin with.
 
 Two free additions are optional. In the first session the agent explains them, lets you choose and leads you through the setup:
 
@@ -74,20 +91,29 @@ Questions, problems or ideas: [open an issue](https://github.com/Rinovative/lite
 
 ## 💬 Usage
 
-Order literature you have (folders with PDFs, `.bib` or `.ris` lists, Zotero collections, other projects of this tool), discuss an idea or a question, or go on from an earlier chat; one project or many at once. The agent names the options, recommends a setting for each, and works by itself after your confirmation. Messages could read:
+Sort the literature you already have (folders with PDFs, `.bib` or `.ris` lists, Zotero collections exported with their files, other projects of this tool), discuss an idea or a question, or go on from an earlier chat; one project or many at once. The agent recommends the settings in a few sentences, shows them all when you ask, and works by itself after your confirmation. Messages could read:
 
 ```text
 Start a new literature project on <topic>.
 Start a project from this conversation: <path to an exported chat>.
-Take my Zotero collection <name> as the literature, without searching for more.
+Take the Zotero collection I exported to <folder> as the literature, without searching for more.
 Set up Zotero, so that it looks for the missing PDFs by itself.
-Make a project of each of my collections <X>, <Y> and the folder <Z>, one after the other, without asking me in between.
+Make a project of each of the folders <X>, <Y> and <Z>, one after the other, without asking me in between.
 Import the PDFs I put into projects/<project>/inbox/.
 Continue <project>: search for more work on <direction> and fetch the open-access PDFs.
 Build the outputs.
 Build the outputs in English as well.
 Cut the .bib to the citations of my paper <paper>.aux.
 ```
+
+**See whole conversations.** Four [examples](docs/examples/README.md) show everything the user and Claude wrote, and the outputs that came of it:
+
+| Example | Field | Shows | Language |
+| --- | --- | --- | --- |
+| [Five PDFs of my own](docs/examples/batteries/README.md) | electrical engineering | which slides to make and what they cost, a technical question before a decision, changes in a new chat | German |
+| [Only a question](docs/examples/bioprinting/README.md) | bioengineering | search, free PDFs, test conditions as a table to filter, what speaks against the answer | English |
+| [Planning a plant](docs/examples/water/README.md) | chemical engineering | an idea talked through, then drawn stage by stage with the papers behind each block | English |
+| [A reference list to check](docs/examples/cement/README.md) | civil engineering | an invented paper and wrong entries, a picture for the talk, outputs in two languages, a corrected `.bib` | German |
 
 The [user guide](plugins/literature-evidence-map/skills/literature-evidence-map/GUIDE.md) lists everything else you can ask for, from the start of a project to its outputs, each with an example of what to say. Or ask the agent: it knows the guide.
 
@@ -107,9 +133,9 @@ The [user guide](plugins/literature-evidence-map/skills/literature-evidence-map/
         └── records/           # kept by the agent: settings, works, taxonomy, candidates, reports
 ```
 
-To share a project, pass on the inner `<project>/` folder as a whole: the links from the outputs to the PDFs work inside it. `records/` stays with you, since it holds your conversations with the agent. Many papers are under a licence that does not allow passing their PDFs on; then share `outputs/` alone, where the links to the PDFs lead nowhere but the quotes with their pages still stand. On Windows keep the folder at a short path such as `Downloads`.
-
 </details>
+
+**Your data.** Projects stay in your folder. Claude receives what the agent reads and your chat, as in every Claude Code session; the catalogues OpenAlex, Crossref and arXiv receive search phrases, titles and ids of papers, and the sites that offer a free PDF, such as PubMed Central, the request for it. Zotero is asked only when you set it up. To share a project, pass on its inner `<project>/` folder as a whole, where the links to the PDFs work. Many papers are under a licence that does not allow passing their PDFs on; then share `outputs/` alone, which still shows the quotes with their pages. `records/` holds your conversations with the agent and stays with you.
 
 ## 📂 Repository Structure
 
@@ -127,10 +153,11 @@ To share a project, pass on the inner `<project>/` folder as a whole: the links 
 │   └── quality.yml                   # CI: history guard, lint, format, types, tests
 ├── docs/
 │   ├── demo/                         # the demo's knowledge graph, deck and workbook (GitHub Pages)
+│   ├── examples/                     # four example projects: the whole conversation and the outputs
 │   ├── images/                       # pictures of this README
 │   ├── zotero/                       # the built Zotero plugin (GitHub Pages)
 │   ├── .nojekyll                     # GitHub Pages: serve docs/ as it is
-│   ├── 404.html                      # GitHub Pages: answers the demo's PDF links
+│   ├── 404.html                      # GitHub Pages: answers the PDF links of the demo and the examples
 │   ├── development.md                # checkout, releases, dependencies, map layout
 │   └── ice.md                        # the ICE cluster at OST (team-internal)
 ├── ice/

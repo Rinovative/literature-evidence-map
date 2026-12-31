@@ -56,7 +56,9 @@ Responsibilities:
     cluster and filter), a row unfolding to the connections it counts; the outline from the questions to the works,
     also in the boxes of a question and a group, a block's works unfolding to their passages under a text that stays
     in place, ways to one group joined, lists of works in even columns; the author groups behind a work's foreign users;
-    discs growing with incoming relations and the second tier's ring in whole dashes
+    discs growing with incoming relations and the second tier's ring in whole dashes; the works' names with author and
+    year in both map views, for nine of ten or none, and those of the other lit nodes, none covering a disc, a theme name
+    or another; Escape closing an open menu before it clears the search; a long label or code of a rating inside its cell on a phone
   - Every browser test asserts on close that the page raised no error and requested nothing but itself
 
 Design principles:
@@ -367,7 +369,6 @@ def test_renders_byte_identically_with_its_diagnostics(built: tuple[graph_data.G
     assert page.html.count("</script>") == 3  # theme, data and renderer: the hostile title stays inside its JSON string
     assert "<!-- <img" not in page.html
     assert page.diagnostics.geometry_sha256 == geometry.sha256
-    assert page.diagnostics.not_found == 2  # neither fixture work is identified
     assert page.diagnostics.data_bytes + page.diagnostics.asset_bytes == len(page.html.encode())
 
 
@@ -1103,6 +1104,20 @@ def test_search_ranks_a_title_before_every_other_hit_and_enter_opens_it(browser:
     assert [caption for find, caption in order if find in works] == ["Cite0 (2015)", "Cite1 (2024)", "Cite2 (2025) · cloud · radar"]
 
 
+def test_escape_closes_an_open_menu_first_wherever_the_focus_is_and_clears_the_search_without_one(tab: _Tab) -> None:
+    page, seen = tab.page, []
+    page.fill("#search", "a")
+    for place, keys in (("#search", ["Escape"]), ("#mapKeys [data-legend-node]", ["Tab", "Escape"])):  # a legend entry reached by key shows a preview
+        page.locator(".toolbar details.drop > summary:visible").first.click()
+        page.focus(place)
+        for key in keys:
+            page.keyboard.press(key)
+        seen.append((page.locator(".toolbar details.drop[open]").count(), page.input_value("#search")))
+    page.focus("#search")
+    page.keyboard.press("Escape")
+    assert (seen, page.input_value("#search")) == ([(0, "a"), (0, "a")], "")
+
+
 def test_an_implementation_without_an_assignment_opens_its_work(browser: "Browser", tmp_path: Path) -> None:
     opened = _Tab(browser, _write_page(_incomplete("no assignments"), tmp_path / "graph.html"))
     opened.page.fill("#search", "idea")
@@ -1385,10 +1400,20 @@ def test_a_disc_grows_with_the_works_that_use_it_and_shrinks_more_slowly_than_th
     assert all(count >= 6 and count == pytest.approx(round(count)) for view in (half, near) for count in view["dashes"])
 
 
+# The names on the map that cover a disc, a full label, a theme name, the map's buttons or each other; a box is higher than its letters.
+_COVERED = """() => { const box = (el, trim = 1.5) => { const b = el.getBoundingClientRect();
+    return {x: b.x + trim, y: b.y + trim, w: b.width - 2 * trim, h: b.height - 2 * trim}; };
+  const names = [...document.querySelectorAll('.shortName')].map(el => [el.textContent, box(el)]);
+  const others = [...[...document.querySelectorAll('.node .nshape')].map(el => box(el, .15 * el.getBoundingClientRect().width)),  // not its edge
+    ...[...document.querySelectorAll('.nlabel, #clusterBands text, #subregionCaptions text, .mapCorner')].map(el => box(el))];
+  const covers = ([, a], i) => [...others, ...names.slice(i + 1).map(([, b]) => b)].some(b => intersection(a, b) > 0);
+  return names.filter(covers).map(([name]) => name); }"""
+
+
 def test_short_names_stand_beside_the_works_only_while_nine_of_ten_have_room(browser: "Browser", tmp_path: Path) -> None:
-    shared_term = {"GNN · First": {"year": 2021}, "GNN · Second": {"year": 2022}}
-    works = {"FNO · Fourier Neural Operator": {}, "A title that gives the work no term": {}} | shared_term
-    seen = """([scale, chosen]) => { selectPaper(chosen, {force: true}); cameraTo(scale, S.cam.x, S.cam.y);
+    works = {"FNO · Fourier Neural Operator": {}, "A title that gives the work no term": {}, "GNN · First": {"year": 2021}}
+    works["Cite3, 2020: Words · More"] = {}
+    seen = """([scale, chosen, layout]) => { setMapLayout(layout); selectPaper(chosen, {force: true}); fitAll(); cameraTo(scale, S.cam.x, S.cam.y);
       const drawn = [...document.querySelectorAll('.nlabel')].filter(text => text.getBoundingClientRect().width);
       return [Object.fromEntries([...document.querySelectorAll('.shortName')].map(t => [t.parentNode.dataset.id, t.textContent])),
         drawn.map(text => text.closest('.node').dataset.id)]; }"""
@@ -1397,19 +1422,43 @@ def test_short_names_stand_beside_the_works_only_while_nine_of_ten_have_room(bro
       cameraTo(.45, work.x - view.width / 2 + 1 / physicalScale(), S.cam.y);  // a work just inside the right edge
       const map = svg.getBoundingClientRect(), drawn = [...document.querySelectorAll('.shortName')].map(text => text.getBoundingClientRect());
       return [drawn.length > 0, drawn.filter(box => box.left < map.left - .5 || box.right > map.right + .5).length]; }"""
-    found, at_the_edge = {}, {}
-    for term in ("M", "A model with a long name "):
-        others = {f"{term}{i} · Words": {} for i in range(23)}
+    beside = """() => { clearSelection(); cameraTo(.45, S.cam.x, S.cam.y);
+      const box = [...document.querySelectorAll('.shortName')].find(t => t.textContent.startsWith('FNO')).getBoundingClientRect();
+      return [box.x + box.width / 2, box.y + box.height / 2]; }"""
+    found, covered, at_the_edge, opened_by_name = {}, {}, {}, {}
+    for term, count in (("M", 9), ("A model with a long name ", 50)):  # 50 are too many in every font a computer may have
+        others = {f"{term}{i} · Words": {} for i in range(count)}
         opened = _Tab(browser, _write_page(_network(works | others), tmp_path / "graph.html"))
-        found[term] = [opened.page.evaluate(seen, [scale, "GNN · First"]) for scale in (1, 0.45)]
+        for view in ((1, "clusters"), (0.45, "clusters"), (0.45, "radial")):
+            found[term, *view] = opened.page.evaluate(seen, [view[0], "GNN · First", view[1]])
+            covered[term, *view] = opened.page.evaluate(_COVERED)
+        opened.page.evaluate("setMapLayout('clusters')")
+        if term == "M":
+            opened.page.mouse.click(*opened.page.evaluate(beside))
+            opened_by_name[term] = opened.page.evaluate("S.sel")
         at_the_edge[term] = opened.page.evaluate(cut)
         opened.close()
-    names = {"FNO · Fourier Neural Operator": "FNO", "A title that gives the work no term": "A title that gives the…"}
-    names |= {"GNN · First": "GNN · Cite2 2021", "GNN · Second": "GNN · Cite3 2022"} | {f"M{i} · Words": f"M{i}" for i in range(23)}
-    assert found["M"][1] == [names, []]  # the chosen work, too, needs no unreadable label
+    names = {"FNO · Fourier Neural Operator": "FNO · Cite0 2020", "A title that gives the work no term": "A title that gives the… · Cite1 2020"}
+    names |= {"GNN · First": "GNN · Cite2 2021", "Cite3, 2020: Words · More": "Cite3, 2020: Words"}
+    names |= {f"M{i} · Words": f"M{i} · Cite{i + 4} 2020" for i in range(9)}
+    for layout in ("clusters", "radial"):
+        assert found["M", 0.45, layout] == [names, []]  # the chosen work, too, needs no unreadable label
+        assert found["A model with a long name ", 0.45, layout] == [{}, ["GNN · First"]]  # no room for nine of ten: none, not a choice of some
+    assert set(map(tuple, covered.values())) == {()}
     assert at_the_edge["M"] == [True, 0]
-    assert found["A model with a long name "][1] == [{}, ["GNN · First"]]  # no room for nine of ten: none, not a choice of some
-    assert [short for (short, _), _ in found.values()] == [{}, {}]  # the full labels are readable
+    assert opened_by_name["M"] == "FNO · Fourier Neural Operator"  # a click on the name, not only on the disc
+    assert found["M", 1, "clusters"][0] == {}  # the full labels are readable
+
+
+def test_the_works_names_give_way_to_a_theme_name_the_bar_of_a_selection_moves(browser: "Browser", tmp_path: Path) -> None:
+    opened = _Tab(browser, _write_page(_five_regions(), tmp_path / "graph.html"), width=800)
+    click = """down => { S.sel = null; highlight(); fitAll(); cameraTo(1, S.cam.x, S.cam.y);
+      cameraTo(1, S.cam.x, S.cam.y - down * cameraView().height);
+      const names = () => [...document.querySelectorAll('#clusterBands text')].map(text => text.getBoundingClientRect().y).join(), before = names();
+      S.sel = scene.ids[0]; highlight(); return names() !== before; }"""
+    seen = [(opened.page.evaluate(click, down / 100), opened.page.evaluate(_COVERED)) for down in range(10, 22, 2)]  # themes below the bar
+    opened.close()
+    assert (any(moved for moved, _ in seen), [name for _, names in seen for name in names]) == (True, [])
 
 
 def test_an_arrow_head_ends_just_outside_the_shape_its_link_leads_to_at_every_scale(browser: "Browser", tmp_path: Path) -> None:
@@ -1527,18 +1576,33 @@ def test_a_chosen_question_group_or_block_lights_all_it_holds_down_to_the_works(
         steps = [schema.Assignment(block=block, question=question)]
         works[key] = works[key].model_copy(update={"implementations": [idea.model_copy(update={"legacy_id": key, "assignments": steps})]})
     graph = graph_data.project_graph(store.Project(project.settings, taxonomy, works, {}))
-    opened = _Tab(browser, _write_page(graph, tmp_path / "graph.html"), width=390)
-    lit = """([choose, id]) => { choose === 'question' ? chooseTopic(id) : selectApproach(id);
-        cameraTo(.45, S.cam.x, S.cam.y);
+    opened = _Tab(browser, _write_page(graph, tmp_path / "graph.html"), width=1000)  # no label is readable far out, and every name has room
+    lit = """([choose, id, scale = .3]) => { choose === 'question' ? chooseTopic(id) : selectApproach(id);
+        S.fit.w *= 2; S.fit.h *= 2; cameraTo(scale * nativeZoom(), S.cam.x, S.cam.y);  // the same scale in every font
         const lit = scene.ids.filter(id => !nodeEls.get(id).classList.contains('r2dim')).sort();
-        const named = id => [...nodeEls.get(id).querySelectorAll('.nlabel')].some(text => text.getBoundingClientRect().width);
-        return [lit, lit.filter(id => papers[id] && !named(id))]; }"""
+        const shown = (id, text) => [...nodeEls.get(id).querySelectorAll(text)].some(text => text.getBoundingClientRect().width);
+        return [lit, scene.ids.filter(id => shown(id, '.nlabel')).sort(), scene.ids.filter(id => shown(id, '.shortName')).sort()]; }"""
     chosen = ("question:T1", "question:T2", "group:G1", "group:G2", "block:A001")
+    beside = [opened.page.evaluate(lit, ["question", "question:T2"])[2], opened.page.evaluate(_COVERED)]
+    mixed = opened.page.evaluate(lit, ["question", "question:T2", 0.5])[1:], opened.page.evaluate(_COVERED)  # questions and works readable
+    opened.page.evaluate("""() => { const name = nodeEls.get('group:G2').querySelector('.shortName').getBBox();  // a readable label in its place
+        const label = nodeEls.get('question:T1').querySelector('.nlabel');
+        scene.labelMap.get('question:T1').box = {x: name.x, y: name.y, w: name.width, h: name.height};
+        label.textContent = 'Here'; label.setAttribute('x', name.x + name.width / 2); label.setAttribute('y', name.y + name.height); r2Labels(); }""")
+    beside_a_label = opened.page.evaluate(_COVERED)
     opened.page.evaluate("shortNames.clear()")  # as where they find no room
     seen = {node: opened.page.evaluate(lit, [node.partition(":")[0], node]) for node in chosen}
+    opened.page.evaluate("clearSelection(); paintNetwork()")
+    left = opened.page.locator(".shortName").count()
     opened.close()
-    found = {node: nodes for node, (nodes, _) in seen.items()}
-    assert [unnamed for _, unnamed in seen.values()] == [[]] * len(chosen)  # a lit work carries its name also far out
+    found = {node: nodes for node, (nodes, *_) in seen.items()}
+    works_of = {node: [key for key in nodes if key in works] for node, nodes in found.items()}
+    assert {node: labels for node, (_, labels, _) in seen.items()} == works_of  # a lit work carries its name also far out
+    # Every other lit node has its name at the size of the works' names, but for the chosen one, which the bar below the map names.
+    named = {node: [key for key in nodes if key not in works and key != node] for node, nodes in found.items()}
+    assert ({node: names for node, (*_, names) in seen.items()}, left) == (named, 0)
+    assert beside == [sorted([*works, *named["question:T2"]]), []]  # clear of the works' names
+    assert (mixed[0][0], "group:G2" in mixed[0][1], mixed[1], beside_a_label) == (sorted(["question:T1", "question:T2", *works]), True, [], [])
     second, both = shared.KEYS[1], ["block:A001", "block:A999"]
     assert found == {
         "question:T1": [HUB, "block:A001", "group:G1", "question:T1"],
@@ -1691,10 +1755,10 @@ def test_a_card_shows_one_block_per_matrix_with_a_cell_and_the_scope_once_below_
     assert (bare["blocks"], bare["line"]) == ([], "<b>Inputs</b> · Ohne Bewertung")
 
 
-def _rated() -> graph_data.GraphData:
-    """Return the fixture with an unverified, a verified and an open rating of the hub, an open one alone of the second work and a catalogue setup."""
+def _rated(label: str = "camera", code: str = "B") -> graph_data.GraphData:
+    """Return the fixture with an unverified (`code` under `label`), a verified and an open rating of the hub, an open one of the second, a setup."""
     project = shared.project()
-    columns = [schema.MatrixColumn(key=key, label=key) for key in ("camera", "radar", "lidar")]
+    columns = [schema.MatrixColumn(key=key, label=name) for key, name in (("camera", label), ("radar", "radar"), ("lidar", "lidar"))]
     codes = [
         schema.MatrixCode(code="B", meaning="Balance", colour=schema.Colour(light="#0b5d8c", dark="#8fd3ff")),
         schema.MatrixCode(code="V", meaning="Checked"),
@@ -1702,7 +1766,7 @@ def _rated() -> graph_data.GraphData:
     ]
     settings = project.settings.model_copy(update={"matrices": [schema.MatrixSpec(key="m", label="Matrix", columns=columns, codes=codes)]})
     review = shared.locator("verified").model_copy(update={"status": "needs_review"})
-    rated = schema.WorkMatrix(cells={"camera": "B", "radar": "V", "lidar": "?"}, locators={"camera": review, "radar": shared.locator("verified")})
+    rated = schema.WorkMatrix(cells={"camera": code, "radar": "V", "lidar": "?"}, locators={"camera": review, "radar": shared.locator("verified")})
     first, second = project.works.values()
     works = {
         first.key: first.model_copy(update={"matrix": rated}),
@@ -1726,6 +1790,16 @@ def test_a_card_marks_only_the_rating_that_is_not_confirmed(browser: "Browser", 
         ["V", "Checked", None, "normal", "rgb(83, 100, 90)"],
         ["?", "Open", None, "normal", "rgb(83, 100, 90)"],
     ]
+
+
+@pytest.mark.parametrize(("label", "code"), [("Oberflächenbeschaffenheitsmessung", "B"), ("camera", "B+V+B+V+B")])
+def test_a_long_label_or_code_stays_inside_its_cell_on_a_phone(browser: "Browser", tmp_path: Path, label: str, code: str) -> None:
+    opened = _Tab(browser, _write_page(_rated(label, code), tmp_path / "graph.html"), fragment="#paper=" + HUB, width=390)
+    outside = """() => [...document.querySelectorAll('#info .compactMatrix div')].filter(cell => [...cell.children].some(
+      part => part.scrollWidth > part.clientWidth || part.getBoundingClientRect().right > cell.getBoundingClientRect().right + .5)).length"""
+    cells, page_width = opened.page.evaluate(outside), opened.page.evaluate("document.documentElement.scrollWidth")
+    opened.close()
+    assert (cells, page_width <= 390) == (0, True)
 
 
 def test_an_item_that_needs_no_quote_has_no_badge_and_no_count_and_without_a_passage_no_line(browser: "Browser", tmp_path: Path) -> None:
@@ -1811,7 +1885,6 @@ def test_the_status_panel_counts_and_locates_every_item(tab: _Tab, built: tuple[
     assert rows == {key: expected[key] for key in _CHOICES[1:]}
     assert min(rows.values()) >= 1  # every status is present on the page
     assert panel.locator("[data-check-meaning]").inner_text().startswith("«Geprüft» heisst: Das Zitat steht wörtlich im PDF-Text.")
-    assert "nicht in OpenAlex oder Crossref gefunden" in panel.locator('[data-check-bibliography="not-found"]').inner_text()
     missing = panel.locator(f'[data-check-item="{HUB}/relations[r1]"]')
     assert not missing.is_visible()  # a group is closed at first
     heads = {key: panel.locator(f'[data-check-group="{key}"] > summary') for key in ("cites", "extends", "blocks")}

@@ -9,9 +9,9 @@ Provides:
 - build: `build_outputs`, the page, the workbook, the deck and the `.bib` of a project written into
   its `outputs/`, also in its second language once translated, with the check report in `records/reports/`, under the project lock
 - citations: `read_keys`, the keys a LaTeX `.aux` or `.tex` file or a key list cites
-- checks: `item_status` and `bibliography_found` with `STATUS_LABELS` and `BIBLIOGRAPHY_LABELS`, the one rule by which
-  the outputs mark what the code could not confirm (`unverified`, `missing`; an item that needs no quote has no status) and
-  a bibliography not found in OpenAlex or Crossref
+- checks: `item_status` with `STATUS_LABELS`, the one rule by which the outputs mark what the code could not confirm
+  (`unverified`, `missing`; an item that needs no quote has no status), `bibliography_found`, whether OpenAlex or
+  Crossref gave a work's bibliography, and `origin_sentence`, how the shown works got into the project
 - connections: `connect`, a step in which an agent gives the connections of the deck's diagrams their few words, and
   `missing`, how many still lack them
 - diagrams: `layout` and `places`, the slides of the connections at the end of the deck: boxes, arrows and texts with their places

@@ -4,7 +4,7 @@ Responsibilities:
   - Check that both files hold the works without a PDF only, one left out until its PDF among them, and that a second run
     replaces them
   - Check the page's order (largest publisher first, core works first), its links (DOI, the page of the search hit, a
-    search for the title) and that a title with markup stays text
+    search for the title), that an open-access work is marked free to read and that a title with markup stays text
   - Check in the browser that the button opens the next five pages of its group that are not ticked and ticks them, none
     when the browser blocks pop-ups, and that the ticks outlast a reload
 
@@ -64,11 +64,11 @@ def test_the_command_writes_a_list_and_a_page_of_the_works_without_a_pdf_in_plac
 def test_the_page_groups_by_publisher_with_core_works_first_and_links_each_work() -> None:
     works = [
         _work(2, "By <b>DOI</b>", "Small Press", doi="10.1000/A<b>"),
-        _work(3, "Later", "Big Press", doi="10.1000/c"),
-        _work(4, "Core", "Big Press", core=True, doi="10.1000/d"),
+        _work(3, "Later", "Big Press", doi="10.1000/c", open_access={"is_oa": True, "url": "https://example.org/free"}),
+        _work(4, "Core", "Big Press", core=True, doi="10.1000/d", open_access={"is_oa": False}),
         _work(5, "Nothing & known"),
         _work(7, "Hit only"),
-        _work(6, "Prefix", doi="10.2000/f"),
+        _work(6, "Prefix", doi="10.2000/f", open_access={"is_oa": True}),
         _work(1, "Aside", "Big Press", core=True, doi="10.1000/a"),
     ]
     pages = {"2007_Doe_Work": "https://example.org/hit", "2003_Doe_Work": "https://example.org/x"}
@@ -77,8 +77,10 @@ def test_the_page_groups_by_publisher_with_core_works_first_and_links_each_work(
     links = dict(re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', page))
     assert list(links.values())[:3] == ["Core", "Later", "Aside"]
     assert re.findall(r"<small>([^<]*left out until its PDF is there)</small>", page) == ["Doe (2001) · left out until its PDF is there"]
+    assert re.findall(r"<small>([^<]*free to read)</small>", page) == ["Doe (2003) · free to read"]
     assert links["https://doi.org/10.1000/a%3Cb%3E"] == "By &lt;b&gt;DOI&lt;/b&gt;"
-    assert (links["https://doi.org/10.1000/c"], links["https://example.org/hit"]) == ("Later", "Hit only")  # the DOI before the hit
+    assert (links["https://example.org/free"], links["https://example.org/hit"]) == ("Later", "Hit only")  # the free copy before the DOI
+    assert links["https://doi.org/10.2000/f"] == "Prefix"  # free, but no address of the free copy: the DOI, unmarked
     assert links["https://scholar.google.com/scholar?q=Nothing+%26+known"] == "Nothing &amp; known"
     assert "every work has a PDF" in missing.render_page("Demo", "demo", [], "en", {})
 

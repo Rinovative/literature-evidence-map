@@ -95,7 +95,7 @@ def test_without_a_crossref_container_a_marked_up_crossref_title_agrees_with_the
     message["title"] = ["Latent <jats:italic>Flow</jats:italic>"]
     found = _lookup(tmp_path, {f"{CROSSREF}/{DOI}": (200, {"message": message}), f"{OPENALEX}/doi:{DOI}": (200, _openalex())})
     assert found is not None
-    assert (found.providers, found.container, found.volume, found.issue) == (["crossref", "openalex"], "Journal  of FLOW", "5", "2")
+    assert (found.providers, found.container, found.volume, found.issue) == (["crossref", "openalex"], "Journal of FLOW", "5", "2")
 
 
 def test_an_openalex_answer_for_another_doi_or_id_is_refused(tmp_path: Path) -> None:
@@ -111,7 +111,7 @@ def test_openalex_alone_supplies_the_data_on_a_crossref_miss_and_for_a_work_with
     alone = schema.Publication(
         providers=["openalex"],
         type="article",
-        container="Journal  of FLOW",
+        container="Journal of FLOW",
         container_kind="journal",
         volume="6",
         issue="2",

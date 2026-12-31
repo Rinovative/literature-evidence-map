@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Demo PDF</title>
+<title>PDF of an example project</title>
 <style>
   :root { color-scheme: light dark; --bg: #f7f8f8; --fg: #1d2a2a; --muted: #5b6b6b; --accent: #1f6f5c; }
   @media (prefers-color-scheme: dark) { :root { --bg: #141a1d; --fg: #e3ebea; --muted: #9fb0ae; --accent: #7fd3bd; } }
@@ -19,43 +19,98 @@
   <h1>Page not found</h1>
   <p><a href="/literature-evidence-map/demo/diffusion.html">Open the demo</a></p>
 </main>
+<script type="application/json" id="sites">
+{
+ "": {
+  "page": "demo/diffusion.html",
+  "pdfs": {
+   "01_Foundations/2020_Ho_Jain_etal_Denoising_Diffusion_Probabilistic_Models.pdf": "https://arxiv.org/pdf/2006.11239",
+   "01_Foundations/2020_Song_SohlDickstein_etal_Score_Based_Generative_Modeling_through_Stochastic_Differential_Equations.pdf": "https://arxiv.org/pdf/2011.13456",
+   "01_Foundations/G/2015_SohlDickstein_Weiss_etal_Deep_Unsupervised_Learning_using_Nonequilibrium_Thermodynamics.pdf": "https://arxiv.org/pdf/1503.03585",
+   "01_Foundations/G/2019_Song_Ermon_Generative_Modeling_by_Estimating_Gradients_of_Data_Distribution.pdf": "https://arxiv.org/pdf/1907.05600",
+   "02_Sampling/2021_Nichol_Dhariwal_Improved_Denoising_Diffusion_Probabilistic_Models.pdf": "https://arxiv.org/pdf/2102.09672",
+   "02_Sampling/2021_Song_Meng_etal_Denoising_Diffusion_Implicit_Models.pdf": "https://arxiv.org/pdf/2010.02502",
+   "02_Sampling/2022_Karras_Aittala_etal_Elucidating_Design_Space_of_Diffusion_Based_Generative_Models.pdf": "https://arxiv.org/pdf/2206.00364",
+   "02_Sampling/2023_Song_Dhariwal_etal_Consistency_Models.pdf": "https://arxiv.org/pdf/2303.01469",
+   "03_Guidance/2021_Dhariwal_Nichol_Diffusion_Models_Beat_GANs_on_Image_Synthesis.pdf": "https://arxiv.org/pdf/2105.05233",
+   "03_Guidance/2022_Ho_Salimans_Classifier_Free_Diffusion_Guidance.pdf": "https://arxiv.org/pdf/2207.12598",
+   "04_Architectures/2022_Rombach_Blattmann_etal_High_Resolution_Image_Synthesis_with_Latent_Diffusion_Models.pdf": "https://arxiv.org/pdf/2112.10752",
+   "04_Architectures/2023_Peebles_Xie_Scalable_Diffusion_Models_with_Transformers.pdf": "https://arxiv.org/pdf/2212.09748"
+  }
+ },
+ "examples/batteries/": {
+  "page": "examples/batteries/outputs/Akku_SoH_Schaetzung.html",
+  "pdfs": {
+   "03_Impedanz/2020_Zhang_Tang_etal_Identifying_degradation_patterns_of_lithium_ion_batteries_from_impedance_spectroscopy.pdf": "https://www.nature.com/articles/s41467-020-15235-7.pdf",
+   "03_Impedanz/2022_Jones_Stimming_etal_Impedance_based_forecasting_of_lithium_ion_battery_performance_amid_uneven_usage.pdf": "https://www.nature.com/articles/s41467-022-32422-w.pdf",
+   "02_Ruhespannung/2022_Zhu_Wang_etal_Data_driven_capacity_estimation_of_commercial_lithium_ion_batteries_from_voltage.pdf": "https://www.nature.com/articles/s41467-022-29837-w.pdf",
+   "01_Ladekurve/2023_Lu_Xiong_etal_Deep_learning_to_estimate_lithium_ion_battery_state_of_health_without_additional.pdf": "https://www.nature.com/articles/s41467-023-38458-w.pdf",
+   "01_Ladekurve/2024_Wang_Zhai_etal_Physics_informed_neural_network_for_lithium_ion_battery_degradation_stable_modeling.pdf": "https://doi.org/10.1038/s41467-024-48779-z"
+  }
+ },
+ "examples/bioprinting/": {
+  "page": "examples/bioprinting/outputs/Bioprinting_Cell_Survival.html",
+  "pdfs": {
+   "02_Other_cells/2008_Nair_Sun_Multi_scale_computational_modeling_and_characterization_of_bioprinted_tissue.pdf": "https://researchdiscovery.drexel.edu/esploro/outputs/doctoral/Multi-scale-computational-modeling-and-characterization-of/991014632229304721",
+   "01_Cartilage_cells/2017_Mueller_Oeztuerk_etal_Alginate_Sulfate_Nanocellulose_Bioinks_for_Cartilage_Bioprinting.pdf": "http://hdl.handle.net/20.500.11850/119497",
+   "02_Other_cells/2020_Emmermacher_Spura_etal_Engineering_considerations_on_extrusion_based_bioprinting.pdf": "https://iopscience.iop.org/article/10.1088/1758-5090/ab7553/pdf",
+   "02_Other_cells/2022_Fischer_Nosratlo_etal_Calcium_supplementation_of_bioinks_reduces_shear_stress_induced.pdf": "https://iopscience.iop.org/article/10.1088/1758-5090/ac84af/pdf",
+   "02_Other_cells/2024_Zhang_Elvitigala_etal_Machine_learning_based_prediction_and_optimisation_framework.pdf": "https://doi.org/10.1080/17452759.2024.2400330",
+   "02_Other_cells/2025_Ketabat_Gharraei_etal_Bioprinting_and_in_vitro_characterization_of_alginate_gelatin.pdf": "https://api-journal.accscience.com/journal/IJB/11/5/ijb025280280/ijb025280280.pdf",
+   "01_Cartilage_cells/2026_Jovic_Roberts_etal_Biological_Impact_of_Extrusion_Bioprinting_Nasoseptal_Chondrocytes.pdf": "https://www.mdpi.com/2079-4983/17/4/163/pdf?version=1775008141",
+   "02_Other_cells/2026_Lu_Steinert_etal_Screening_ADA_GEL_based_hydrogel_formulations_and_bioprinting_conditions.pdf": "https://www.sciencedirect.com/science/article/pii/S2405886626000424/pdf"
+  }
+ },
+ "examples/water/": {
+  "page": "examples/water/outputs/PFAS_Well_Treatment.html",
+  "pdfs": {
+   "01_Carbon_and_resin/2023_Riegel_HaistGulde_etal_Sorptive_removal_of_short_chain_perfluoroalkyl_substances_PFAS_during_drinking.pdf": "https://enveurope.springeropen.com/counter/pdf/10.1186/s12302-023-00716-5",
+   "01_Carbon_and_resin/2024_Kempisty_Gordon_etal_treatment_of_PFAS_impacted_groundwater_using_novel_regenerable_ion_exchange.pdf": "https://info.awa.asn.au/hubfs/Water%20e-journal/2024/Water_E-journal_August_2024_006.pdf",
+   "03_Loaded_material/2024_Potter_Crone_etal_Pilot_scale_thermal_treatment_of_PFAS_laden_materials.pdf": "https://clu-in.org/download/contaminantfocus/pfas/PILOT-SCALE_THERMAL_TREATMENT_OF_PFAS-LADEN_MATERIALS.pdf",
+   "03_Loaded_material/2025_Ling_Stegner_etal_Spent_Media_Management_Pathways_for_PFAS_Treatment_Applications.pdf": "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/wer.70130",
+   "03_Loaded_material/2026_Blotevogel_Lu_etal_Full_scale_Hazardous_Waste_Incineration_of_PFAS_in_Fluorotelomer_Based_Aqueous.pdf": "https://chemrxiv.org/doi/pdf/10.26434/chemrxiv.15008894/v2",
+   "02_Membrane/2026_Griffin_Elbers_etal_Combining_Nanofiltration_and_Adsorbents_to_Achieve_Effective_PFAS_Removal.pdf": "https://pubs.acs.org/doi/pdf/10.1021/acs.est.5c17011?ref=article_openPDF"
+  }
+ },
+ "examples/cement/": {
+  "page": "examples/cement/outputs/LC3_Stahlbeton_Eignung.html",
+  "pdfs": {
+   "02_Chlorid/2022_Ram_Flegar_etal_Influence_of_Low_to.pdf": "https://www.mdpi.com/1996-1944/16/1/374/pdf?version=1672816380",
+   "02_Chlorid/2024_Dhandapani_Machner_etal_Performance_of_cementitious.pdf": "https://link.springer.com/content/pdf/10.1617/s11527-024-02426-7.pdf",
+   "03_Karbonatisierung/2025_Dhandapani_Subramanian_etal_meta_kaolinite_content_of_calcined_clay_source_impacts_mechanical.pdf": "https://doi.org/10.1016/j.cemconres.2025.107922",
+   "02_Chlorid/2025_Li_Miao_etal_Carbonation_and_Chloride.pdf": "https://www.mdpi.com/1996-1944/18/11/2546/pdf?version=1748443409",
+   "01_Festigkeit/2025_Yu_Yang_etal_Mechanical_workability.pdf": "https://www.nature.com/articles/s41598-025-97539-6.pdf",
+   "02_Chlorid/2026_Bautista_Blanco_etal_Corrosion_of_Embedded.pdf": "https://doi.org/10.3390/ma19163521"
+  }
+ }
+}
+</script>
 <script>
-  // The demo page links each PDF where a project files it (../pdfs/...); the demo ships no PDFs, because most
-  // of the papers' licences do not allow redistribution. GitHub Pages answers those links with this page; any other
-  // missing path keeps the generic text above.
-  const PDFS = "/literature-evidence-map/pdfs/";
-  const ARXIV = {
-    "01_Foundations/2020_Ho_Jain_etal_Denoising_Diffusion_Probabilistic_Models.pdf": "2006.11239",
-    "01_Foundations/2020_Song_SohlDickstein_etal_Score_Based_Generative_Modeling_through_Stochastic_Differential_Equations.pdf": "2011.13456",
-    "01_Foundations/G/2015_SohlDickstein_Weiss_etal_Deep_Unsupervised_Learning_using_Nonequilibrium_Thermodynamics.pdf": "1503.03585",
-    "01_Foundations/G/2019_Song_Ermon_Generative_Modeling_by_Estimating_Gradients_of_Data_Distribution.pdf": "1907.05600",
-    "02_Sampling/2021_Nichol_Dhariwal_Improved_Denoising_Diffusion_Probabilistic_Models.pdf": "2102.09672",
-    "02_Sampling/2021_Song_Meng_etal_Denoising_Diffusion_Implicit_Models.pdf": "2010.02502",
-    "02_Sampling/2022_Karras_Aittala_etal_Elucidating_Design_Space_of_Diffusion_Based_Generative_Models.pdf": "2206.00364",
-    "02_Sampling/2023_Song_Dhariwal_etal_Consistency_Models.pdf": "2303.01469",
-    "03_Guidance/2021_Dhariwal_Nichol_Diffusion_Models_Beat_GANs_on_Image_Synthesis.pdf": "2105.05233",
-    "03_Guidance/2022_Ho_Salimans_Classifier_Free_Diffusion_Guidance.pdf": "2207.12598",
-    "04_Architectures/2022_Rombach_Blattmann_etal_High_Resolution_Image_Synthesis_with_Latent_Diffusion_Models.pdf": "2112.10752",
-    "04_Architectures/2023_Peebles_Xie_Scalable_Diffusion_Models_with_Transformers.pdf": "2212.09748",
-  };
-  const relative = location.pathname.startsWith(PDFS) ? location.pathname.slice(PDFS.length) : "";
-  if (Object.hasOwn(ARXIV, relative)) {
-    const filed = "pdfs/" + relative;
-    const id = ARXIV[relative];
+  // The published projects link each PDF where a project files it (../pdfs/...) but ship none, because most of the papers'
+  // licences do not allow redistribution. GitHub Pages answers those links with this page; any other missing path keeps the
+  // generic text above. The list names per project its folder on this site, its page and the free copy behind each PDF.
+  const ROOT = "/literature-evidence-map/";
+  const path = location.pathname.startsWith(ROOT) ? location.pathname.slice(ROOT.length) : "";
+  const at = path.indexOf("pdfs/");
+  const site = JSON.parse(document.getElementById("sites").textContent)[path.slice(0, Math.max(at, 0))];
+  const filed = path.slice(at);
+  const name = filed.slice("pdfs/".length);
+  if (at >= 0 && site && Object.hasOwn(site.pdfs, name)) {
+    const copy = site.pdfs[name];
     const page = (location.hash.match(/page=(\d+)/) || [])[1];
     const main = document.getElementById("main");
     main.replaceChildren();
     const add = (tag, text) => { const node = document.createElement(tag); if (text) node.textContent = text; main.append(node); return node; };
-    add("h1", "A PDF of the demo");
+    add("h1", "A PDF of an example project");
     const where = add("p", "In a literature project this PDF lies at ");
     where.append(Object.assign(document.createElement("code"), { textContent: filed }));
     where.append(document.createTextNode(page ? ", and the link opens it at page " + page + "." : "."));
-    add("p", "The demo does not ship the PDFs, because most of the papers' licences do not allow redistribution. In your own projects the links open the PDFs the tool filed.").className = "muted";
-    const read = add("p", "Read the paper on arXiv: ");
-    const href = "https://arxiv.org/pdf/" + id + (page ? "#page=" + page : "");
-    read.append(Object.assign(document.createElement("a"), { href, textContent: "arXiv:" + id }));
+    add("p", "The PDFs are not shipped here, because most of the papers' licences do not allow redistribution. In your own projects the links open the PDFs the tool filed.").className = "muted";
+    const read = add("p", "Read the paper: ");
+    const href = copy + (page ? "#page=" + page : "");
+    read.append(Object.assign(document.createElement("a"), { href, textContent: copy.replace("https://", "") }));
     const back = add("p");
-    back.append(Object.assign(document.createElement("a"), { href: "/literature-evidence-map/demo/diffusion.html", textContent: "Back to the demo" }));
+    back.append(Object.assign(document.createElement("a"), { href: ROOT + site.page, textContent: "Back to the project" }));
   }
 </script>
 </body>

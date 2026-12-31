@@ -47,8 +47,6 @@ Responsibilities:
     shown unmarked) in italic grey followed by its status word (`outputs_checks.STATUS_LABELS`), and such a matrix cell
     with a code in italic grey alone (the word would push the code out of its narrow cell); a missing field shows the
     `missing` word in italic grey, a cell without a code (not rated) its label alone in plain grey
-  - Mark the overview citation and the detail title of a work whose bibliography was not found
-    (`outputs_checks.bibliography_found`) the same way, followed by the label of `outputs_checks.BIBLIOGRAPHY_LABELS`
   - Resolve each figure group, a figure with its stated region, on the work's filed PDF and its page texts
     (`evidence_figures.resolve_figures`, `sources_identify.load_texts`) before the layout, so every slide number is
     known: a pair stands side by side or stacked, whichever shows the two larger together (`_beside`), each under its own
@@ -57,7 +55,7 @@ Responsibilities:
     figure is left out and named in the summary, each figure of a work without a filed PDF (none of its file in
     `pdf_paths`) as `no_pdf`
   - Caption a figure with its page and the first sentence of its caption on the page (`_first_sentence`), the quoted
-    beginning where the page gave no caption block
+    beginning where the page gave no caption block or that sentence holds a sign its font maps to no letter
   - Shrink a text that does not fit its box down to a floor size, then cut it with an ellipsis and name it in the summary
   - Return the deck's bytes with the slide count, the number of works with a detail slide (`has_texts`, the one test of
     slide texts), the refused figures and the cut texts
@@ -542,6 +540,12 @@ def _title(text: str) -> texts.Text:
     return texts.Text(text, 24, 16, bold=True, color="accent")
 
 
+def _shown_caption(printed: str | None, quoted: str) -> str:
+    """Return the first sentence of the printed caption, the quoted one without it or when a glyph in it stands for no known letter."""
+    sentence = quoted if printed is None else _first_sentence(printed)
+    return quoted if evidence.text.UNMAPPED.search(sentence) else sentence
+
+
 def _first_sentence(caption: str) -> str:
     """Return a figure caption up to the end of its first sentence after the label («Fig. 3.»), all of it without one."""
     label = _CAPTION_LABEL.match(caption)
@@ -815,12 +819,6 @@ class _Deck:
         self.text(slide, (_LEFT, _HEADER_LINE[0], _WIDTH, _HEADER_LINE[1]), crumb, f"{what}: header")
         self.text(slide, (_LEFT, _TITLE[0], _WIDTH, height), title, f"{what}: title")
 
-    def bibliographic(self, work: schema.Work, text: texts.Text) -> texts.Text:
-        """Return a citation or title of the work as given when its bibliography was found, else marked with the label (`outputs_checks`)."""
-        if checks.bibliography_found(work):
-            return text
-        return dataclasses.replace(text, marked=True, suffix=f" [{checks.BIBLIOGRAPHY_LABELS[self.project.settings.language]}]")
-
     def table(self, slide: Slide, columns: Sequence[_Column], rows: Sequence[_Row]) -> float:
         """Add a table with a header row and the rows at their heights (`_Row.height`), each cell fitted and linked by its runs; return its end in cm.
 
@@ -1054,13 +1052,13 @@ class _Deck:
         """Return a work's overview cells in the named columns (`_cell`).
 
         A missing tier is marked, another missing value stays empty (a mechanism is the first sentence of the work's description), the
-        citation is marked by its bibliography and links to the work's PDF.
+        citation links to the work's PDF.
         """
         cells = []
         for name in names:
             text = _cell(self.project, work, name)
             if name == "citation":
-                cells.append(self.bibliographic(work, texts.Text(text or "", _ENTRY, link=self.pdf(work))))
+                cells.append(texts.Text(text or "", _ENTRY, link=self.pdf(work)))
             else:
                 cells.append(
                     texts.Text(self.statuses["missing"], _ENTRY, marked=True) if not text and name == "tier" else texts.Text(text or "", _ENTRY)
@@ -1131,10 +1129,10 @@ class _Deck:
             self.textbox(slide, box, texts.Text(shown, size, color=color, marked=marked), shown, wrap=False)
 
     def detail(self, work: schema.Work, crumb: texts.Text) -> None:
-        """Add the detail slide of a work with slide texts (module notes); its title marked when its bibliography was not found."""
+        """Add the detail slide of a work with slide texts (module notes)."""
         slide = self.slide()
         self.strip(slide, work)
-        self.head(slide, crumb, self.bibliographic(work, _title(work.display.title)), work.key)
+        self.head(slide, crumb, _title(work.display.title), work.key)
         for name, left, top, width, height in _FIELDS:
             self.text(slide, (left, top, width, 0.8), texts.Text(self.words[name], 18, 14, bold=True, color="accent"), f"{work.key}: label")
             rule = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Cm(left), Cm(top + 0.86), Cm(width), Cm(0.03))
@@ -1189,8 +1187,7 @@ class _Deck:
             assert image is not None  # noqa: S101 - only rendered crops are shown
             assert pixels is not None  # noqa: S101
             left, top, width, height = item.cell
-            caption = item.crop.request.caption if item.crop.text is None else _first_sentence(item.crop.text)
-            caption = f"{self.words['page']} {page}: {caption}"
+            caption = f"{self.words['page']} {page}: {_shown_caption(item.crop.text, item.crop.request.caption)}"
             self.text(slide, (left, top, width, _CAPTION), texts.Text(caption, 11, 9, color="grey"), f"{work.key}: caption on page {page}")
             top, height = top + _CAPTION, height - _CAPTION
             scale = min(width / pixels[0], height / pixels[1], evidence.figures.MAX_UPSCALE * 2.54 / _DISPLAY_DPI)  # cm per pixel

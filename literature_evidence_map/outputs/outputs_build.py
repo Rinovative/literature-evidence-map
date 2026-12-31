@@ -12,6 +12,7 @@ Responsibilities:
     (`outputs_slides.build_slides`), page and deck dark unless `settings.light_outputs` names them, the deck on the
     project's slide template of its theme when one is set; and on every build, whatever `settings.outputs` lists, the
     `.bib` of the shown works (`outputs_bib.render`)
+  - Pass page and workbook the project's search candidates (`project_candidates.load`), from which they say how the works were found
   - Once the project has translations (`outputs_translation.second_set`), build the same page, workbook and deck in its
     second language too; while a text has none, leave the last such files and return the number of these texts
   - Render the check report (`outputs_report.render_report`) from the same load, with the `.bib` diagnostics
@@ -52,6 +53,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from literature_evidence_map import common
+from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_pdfs as pdfs
 from literature_evidence_map.project import project_store as store
 
@@ -84,7 +86,8 @@ class BuildState(BaseModel):
 class BuildResult:
     """The written outputs in order, the check report, the path each changed output is kept at, and the output summaries.
 
-    `files` holds the outputs in the project's language with the `.bib` last, then those in the second one. `untranslated`
+    `files` holds the outputs in the project's language with the `.bib` last, then those in the second one. `not_found`
+    holds the keys of the shown works whose bibliography was not found (`outputs_checks.bibliography_found`). `untranslated`
     is None for a project without translations, 0 when the second set was built and else the number of texts that kept it
     from being built; `second_cut` names the texts the second deck cut. `wordless` counts the
     connections without their words in a project whose deck has diagrams.
@@ -96,6 +99,7 @@ class BuildResult:
     page: graph_page.PageDiagnostics | None
     xlsx: xlsx.XlsxSummary | None
     slides: slides.SlidesSummary | None
+    not_found: tuple[str, ...]
     untranslated: int | None
     second_cut: tuple[str, ...]
     wordless: int
@@ -196,15 +200,16 @@ def _render(project: store.Project, folder: Path, cache: Path, pdf_paths: Mappin
     settings, data = project.settings, dict[str, bytes]()
     page = workbook = deck = None
     dark = {kind: kind not in settings.light_outputs for kind in ("html", "pptx")}
+    found = candidates.load(folder, project.exclusions).candidates.values()
     if "html" in settings.outputs:
-        graph = graph_data.map_graph(graph_data.project_graph(project))
+        graph = graph_data.map_graph(graph_data.project_graph(project, found))
         geometry = graph_layout.compute_overview(graph)
         rendered = graph_page.render_page(
             graph, geometry, pdf_base=_PDF_BASE, pdf_paths=pdf_paths, dark=dark["html"], architecture=project.architecture
         )
         data["html"], page = rendered.html.encode("utf-8"), rendered.diagnostics
     if "xlsx" in settings.outputs:
-        data["xlsx"], workbook = xlsx.build_xlsx(project, pdf_paths)
+        data["xlsx"], workbook = xlsx.build_xlsx(project, pdf_paths, found)
     if "pptx" in settings.outputs:
         template = _template(folder, settings.slide_templates.get("dark" if dark["pptx"] else "light"))
         data["pptx"], deck = slides.build_slides(project, folder, cache, pdf_paths, date=date, dark=dark["pptx"], template=template)
@@ -228,8 +233,8 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
     Returns
     -------
     BuildResult
-        The written files, the written check report, the kept files, the summary of each built output and the state of
-        the second language.
+        The written files, the written check report, the kept files, the summary of each built output, the works whose
+        bibliography was not found and the state of the second language.
 
     Raises
     ------
@@ -259,7 +264,8 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
         second = translation.second_set(folder, loaded)
         first = _render(loaded, folder, cache, pdf_paths, date)
         built = {paths[kind]: data for kind, data in first.data.items()}
-        built[paths["bib"]], diagnostics = bib.render(checks.shown_project(loaded).works, settings.language)
+        works = checks.shown_project(loaded).works
+        built[paths["bib"]], diagnostics = bib.render(works, settings.language)
         other = None
         if second is not None and second.project is not None:
             other = _render(second.project, folder, cache, pdf_paths, date)
@@ -271,6 +277,6 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
         state.works = report_module.record_hashes(loaded)
         _write_state(folder, state)
     cut = other.slides.cut if other and other.slides else ()
-    return BuildResult(
-        tuple(built), report, kept, first.page, first.xlsx, first.slides, second.open if second else None, cut, connections.missing(loaded)
-    )
+    not_found = tuple(key for key, work in works.items() if not checks.bibliography_found(work))
+    untranslated = second.open if second else None
+    return BuildResult(tuple(built), report, kept, first.page, first.xlsx, first.slides, not_found, untranslated, cut, connections.missing(loaded))

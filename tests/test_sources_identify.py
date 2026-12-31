@@ -10,8 +10,9 @@ Responsibilities:
     an undecodable value), or beside a cited one whose title is not on the page count; two works raise, and more than five
     DOIs (named also after a rejected stamp), one after the reference heading, one of a work without title or authors and
     one holding an e-mail address in the metadata give none; none of the many nor the address is requested
-  - Check the arXiv stamp of the first page, in the new and the old form of the id: not the same number in the references,
-    none for two different stamps, and never against the work of a DOI the PDF prints
+  - Check the arXiv stamp of the first page, in the new and the old form of the id and after PDFium's mark of a hyphenated
+    line end: not the same number in the references or in running text, none for two different stamps, and never against
+    the work of a DOI the PDF prints
   - Check the title rule through such a DOI: its work's first author must follow the title as a whole word of the text
     within 40 letters; and that the title text ends before the abstract or with the word of the 1200th letter
   - Check the outcomes of `identify_by_pdf_doi`: a DOI whose work's title is not in the title block of the first page
@@ -20,7 +21,8 @@ Responsibilities:
     the work found is the provider's answer as given, its year included: OpenAlex's without a Crossref request,
     Crossref's where OpenAlex does not know the DOI (its publication data as given), and for an answer under another
     DOI that OpenAlex confirms (an alias) the answer of that DOI
-  - Check when a found work is the one of a given title and author (`compared`)
+  - Check when a found work is the one of a given title and author (`compared`), also with names in another script
+  - Check that Crossref's placeholder pages `1-1` are none and a lone first page stays
   - Check the metadata of a first identification (`identified_metadata`): title and author names cleaned, an empty or
     blank source value left out, a blank open-access URL as None, and the source in `identified_from`
   - Check that a cache folder inside a project is refused before its `pages/` is created, and the code span of `literal`
@@ -46,6 +48,7 @@ import pytest
 
 from literature_evidence_map import common
 from literature_evidence_map.project import project_schema as schema
+from literature_evidence_map.sources import sources_crossref as crossref
 from literature_evidence_map.sources import sources_http as http
 from literature_evidence_map.sources import sources_identify as identify
 from literature_evidence_map.sources import sources_openalex as openalex
@@ -301,8 +304,10 @@ def test_a_further_doi_counts_when_exactly_one_works_title_stands_in_the_title_t
         (f"{TOP}\narXiv:hep-th/9901001v1 1 Jan 1999", "10.48550/arxiv.hep-th/9901001"),
         (f"{TOP}\nReferences\n[1] A work.\narXiv:2101.00001v2", None),
         (f"{TOP}\narXiv:2101.00001v2\narXiv:2101.00002v1", None),
+        (f"{TOP}\nback\ufffearXiv:2101.00001v2 [cs.LG]", "10.48550/arxiv.2101.00001"),  # PDFium's hyphen at a line end
+        (f"{TOP}\nsee arXiv:2101.00001v2", None),
     ],
-    ids=["new-form", "old-form", "only-in-the-references", "two-stamps"],
+    ids=["new-form", "old-form", "only-in-the-references", "two-stamps", "after-a-hyphenated-line-end", "in-running-text"],
 )
 def test_the_arxiv_stamp_of_the_first_page_identifies_a_pdf(cache: Path, page: str, doi: str | None) -> None:
     work = oa_work(2, "Beta Method", 2021, ("Cy Brown",))
@@ -471,6 +476,32 @@ def test_a_pdf_doi_openalex_does_not_know_identifies_the_work_as_crossref_gives_
 def test_a_found_work_is_the_given_one_only_with_its_title_and_its_author(title: str, authors: list[str], fit: str) -> None:
     found = openalex.SourceWork("openalex", "W1", "10.1000/one", "Flow Fields: Part I", ("Ann Smith",), 2020, None, None, ())
     assert identify.compared(found, title, authors) == fit
+
+
+@pytest.mark.parametrize(
+    ("names", "title", "given", "fit"),
+    [
+        (("آن ألفا",), "Flow Fields", "Flow Fields", "same"),  # a script the key rule does not know says nothing
+        (("آن ألفا",), "Flow Fields", "Structure from Motion", "doubt"),  # so only the title speaks against it
+        (("Иван Смит",), "Flow Fields", "Structure from Motion", "doubt"),  # the author fits, transliterated
+        (("Иван Петров",), "Flow Fields", "Flow Fields", "doubt"),  # another author
+        (("Иван Петров",), "Flow Fields", "Structure from Motion", "another"),
+        (("Alexandra Elisabeth Marie Смит",), "Flow Fields", "Flow Fields", "same"),  # however long the name is
+        (("A. 李",), "Flow Fields", "Flow Fields", "same"),  # a Latin initial tells nothing of the surname
+        (("Bo Park",), None, "Flow Fields", "doubt"),  # no title, another author
+    ],
+)
+def test_names_in_another_script_are_transliterated_or_say_nothing(names: tuple[str, ...], title: str | None, given: str, fit: str) -> None:
+    found = openalex.SourceWork("crossref", None, "10.1000/one", title, names, 2020, None, None, ())
+    assert identify.compared(found, given, ["Ann Smit"]) == fit
+
+
+@pytest.mark.parametrize(("page", "pages"), [("1-1", None), ("1", "1")], ids=["placeholder", "a-lone-first-page"])
+def test_crossrefs_placeholder_pages_are_no_pages(cache: Path, page: str, pages: str | None) -> None:
+    api = FakeApi({f"{CROSSREF}/10.1000/beta": (200, {"message": {"DOI": "10.1000/beta", "page": page}})})
+    work = crossref.work_by_doi(identify.cache_client(cache, {}, api), "10.1000/beta")
+    assert work is not None
+    assert work.pages == pages
 
 
 def test_a_crossref_answer_for_another_doi_is_refused(cache: Path) -> None:

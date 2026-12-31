@@ -5,7 +5,8 @@ Responsibilities:
   - Write `outputs/<name>-without-pdf.html` beside it: the works by publisher, so that one login serves a group, the
     largest group first and those without a publisher last, in each the works that stay in the project without their PDF
     before those left out until it is there, which say so, and the core works first, each with a link to its page
-    and a box to tick; a button opens the next `_AT_ONCE` pages of a group that are not ticked yet and ticks them
+    and a box to tick; a work with a free copy links to that copy and is marked free to read; a button opens the next
+    `_AT_ONCE` pages of a group that are not ticked yet and ticks them
   - Publish both under the project lock like the outputs of a build (`outputs_build.publish`)
 
 Design principles:
@@ -43,21 +44,26 @@ _TEXTS = MappingProxyType(
     {
         "de": {
             "heading": "PDFs zu holen",
-            "intro": "Pro Verlag einmal anmelden, dann die Seiten öffnen und auf jeder das Zotero-Symbol im Browser anklicken oder das PDF "
-            "herunterladen. Öffnet sich nur eine Seite, erlaube Pop-ups für diese Datei.",
+            "intro": "Arbeiten mit «frei zugänglich» öffnen ohne Anmeldung; für die anderen einmal pro Verlag anmelden. Die Seiten öffnen und "
+            "jedes PDF in den Ordner «inbox» des Projekts speichern. Wer das Projekt in Zotero sammelt, wählt dort dessen Sammlung und klickt "
+            "stattdessen auf das Zotero-Symbol im Browser. Danach nimmt der Agent die PDFs auf. Öffnet sich nur eine Seite, müssen Pop-ups für "
+            "diese Datei erlaubt sein.",
             "next": "Nächste {} öffnen",
             "search": "ohne DOI: Suche nach dem Titel",
             "aside": "aussortiert, bis das PDF da ist",
+            "free": "frei zugänglich",
             "done": "alle Arbeiten haben ein PDF",
             "other": "Ohne Verlagsangabe",
         },
         "en": {
             "heading": "PDFs to obtain",
-            "intro": "Sign in once per publisher, then open the pages and click the Zotero button of your browser on each, or download the PDF. "
-            "If only one page opens, allow pop-ups for this file.",
+            "intro": "Works marked «free to read» open without signing in; for the others sign in once per publisher. Open the pages and save "
+            "each PDF into the project's folder «inbox». If the project is collected in Zotero, select its collection there and click the "
+            "Zotero button of the browser instead. Then the agent takes the PDFs in. If only one page opens, allow pop-ups for this file.",
             "next": "Open the next {}",
             "search": "no DOI: search for the title",
             "aside": "left out until its PDF is there",
+            "free": "free to read",
             "done": "every work has a PDF",
             "other": "Publisher not known",
         },
@@ -119,9 +125,12 @@ def render_page(  # noqa: PLR0913 - the project's names and language, its works,
     for publisher, group in sorted(groups.items(), key=lambda item: (item[0] == texts["other"], -len(item[1]), item[0])):
         rows = []
         for work in sorted(group, key=lambda work: (work.key in aside, not work.classification.core, work.metadata.citation_label, work.key)):
-            page = candidates.address(work, pages)
+            access = work.metadata.open_access
+            free = access.url if access is not None and access.is_oa else None  # the free copy, which the DOI need not lead to
+            page = free or candidates.address(work, pages)
             link = page or f"{_SEARCH}{urllib.parse.quote_plus(work.metadata.title)}"
             note = ("" if page else f" · {texts['search']}") + (f" · {texts['aside']}" if work.key in aside else "")
+            note += f" · {texts['free']}" if free else ""
             rows.append(
                 f'<li><input type="checkbox" value="{html.escape(work.key)}" aria-label="{html.escape(work.metadata.title)}"><div>'
                 f'<a href="{html.escape(link)}" target="_blank" rel="noopener">{html.escape(work.metadata.title)}</a>'

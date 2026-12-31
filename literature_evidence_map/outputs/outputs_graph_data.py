@@ -26,8 +26,7 @@ Responsibilities:
     own place and its own theme as a whole
   - Give every shown item its evidence status (`outputs_checks.item_status`: verified, unverified or missing, none for an
     item that needs no quote) with its primary locators and its further passages
-    (`project_checks.supporting_locators`), every work whether its bibliography was found
-    (`outputs_checks.bibliography_found`), and order the works chronologically
+    (`project_checks.supporting_locators`), and order the works chronologically
   - Carry the record values the page shows beside them: a work's contribution, keywords, links and method tags (its own and
     the family of its method, `schema.MethodEntry`, each once) and whether its PDF is the preprint of the published
     version (`schema.Metadata.holds_preprint`), a resource's
@@ -35,7 +34,10 @@ Responsibilities:
     project's vocabulary (method families, keyword groups, tiers, the matrices with columns and codes)
     with the colouring the page starts with (`presentation.graph_colours`)
   - Carry the short answers the project gives (`outputs_checks.shown_answers`), the project's own first, each with the
-    node id of its guiding question, its status and every primary quote of the items it rests on with its page
+    node id of its guiding question, its status, every primary quote of the items it rests on with its page and their
+    further passages
+  - Carry the sentence that says how the shown works got into the project (`outputs_checks.origin_sentence`), from the
+    candidates the caller passes
   - Serialise the projection as canonical JSON (`to_json`)
 
 Design principles:
@@ -71,7 +73,7 @@ import dataclasses
 import json
 import math
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args
 from urllib.parse import quote, unquote
@@ -136,7 +138,7 @@ class LinkView:
 
 @dataclass(frozen=True, slots=True)
 class WorkFacts:
-    """Bibliography, whether it was found in OpenAlex or Crossref, classification facets, display terms and links of a work node."""
+    """Bibliography, classification facets, display terms and links of a work node."""
 
     title: str
     citation_label: str
@@ -145,7 +147,6 @@ class WorkFacts:
     date: str | None
     doi: str | None
     pdf: str | None
-    bibliography_found: bool
     tier: str | None
     core: bool
     area: str | None
@@ -308,7 +309,7 @@ class Vocabulary:
 
 @dataclass(frozen=True, slots=True)
 class SourceView:
-    """A primary quote of an item a short answer rests on: the work's key, the item's path on it, and the quote with its page."""
+    """A quote of an item a short answer rests on: the work's key, the item's path on it, and the quote with its page."""
 
     work: str
     path: str
@@ -318,13 +319,14 @@ class SourceView:
 
 @dataclass(frozen=True, slots=True)
 class AnswerView:
-    """A short answer with the node id and name of its guiding question (None: the project's own), its status and its sources."""
+    """A short answer with the node id and name of its guiding question (None: the project's own), its status, its sources and further passages."""
 
     question: str | None
     name: str | None
     text: str
     status: Status
     sources: tuple[SourceView, ...]
+    further: tuple[SourceView, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,6 +347,7 @@ class GraphData:
     implementations: tuple[ImplementationFacts, ...] = ()
     vocabulary: Vocabulary = Vocabulary()
     answers: tuple[AnswerView, ...] = ()
+    origin: str | None = None  # how the works got into the project (`outputs_checks.origin_sentence`)
 
 
 def node_id(kind: NodeKind, key: str) -> str:
@@ -421,7 +424,6 @@ def _work_node(work: schema.Work, clusters: Mapping[str, schema.TopicCluster], f
         date=metadata.publication_date,
         doi=metadata.doi,
         pdf=metadata.pdf.name if metadata.pdf is not None else None,
-        bibliography_found=checks.bibliography_found(work),
         tier=classification.tier,
         core=classification.core,
         area=classification.area,
@@ -682,13 +684,18 @@ def _vocabulary(project: store.Project) -> Vocabulary:
 
 def _answers(project: store.Project) -> tuple[AnswerView, ...]:
     """Return the short answers of a shown project in their order (`outputs_checks.shown_answers`)."""
+
+    def views(quotes: Iterable[tuple[schema.Work, str, schema.Locator]]) -> tuple[SourceView, ...]:
+        return tuple(SourceView(work.key, path, locator.page, locator.quote) for work, path, locator in quotes)
+
     return tuple(
         AnswerView(
             None if answer.question is None else node_id("question", answer.question.id),
             None if answer.question is None else answer.question.name,
             answer.text,
             answer.status,
-            tuple(SourceView(work.key, path, locator.page, locator.quote) for work, path, locator in answer.sources),
+            views(answer.sources),
+            views(answer.further),
         )
         for answer in checks.shown_answers(project)
     )
@@ -701,13 +708,15 @@ def _chronology(work: schema.Work) -> tuple[bool, str, str]:
     return date is None, date or "", work.key
 
 
-def project_graph(project: store.Project) -> GraphData:
+def project_graph(project: store.Project, found: Iterable[schema.Candidate] = ()) -> GraphData:
     """Project a loaded project onto its graph and details model.
 
     Parameters
     ----------
     project : store.Project
         The validated project (`project_store.load_project`).
+    found : Iterable[schema.Candidate]
+        The candidates of its ledger (`project_candidates.load`); without one of a search the projection has no `origin`.
 
     Returns
     -------
@@ -753,6 +762,7 @@ def project_graph(project: store.Project) -> GraphData:
         ),
         vocabulary=_vocabulary(project),
         answers=_answers(project),
+        origin=checks.origin_sentence(works, found, settings.language),
     )
 
 

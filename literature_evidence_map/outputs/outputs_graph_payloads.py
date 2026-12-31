@@ -25,11 +25,11 @@ Notes:
       `group:`, `block:` plus the encoded key), not the record's `legacy_id`; assignment (`comparisons`) and component-use
       rows carry their block's node id in `block`, its name only for display. `blocks` lists every block of the
       projection (id and name), also one that no row names, so each node of the geometry has a page kind.
-    2. Texts and titles are bare, without a status marker (` [unverified]`, the bibliography label); the status fields
-      of `outputs_checks` carry the state: `bibliographyFound` and `contribution` on a
-      paper, `item` (the evidence item id) on every relation, idea, use and resource connection row (`workItem` for a
-      resource's describing work), and `evidence` (owner -> items with path, group, label, text, status (null for an item
-      that needs no quote), locators and further passages `supporting`, each passage with its stored status).
+    2. Texts and titles are bare, without a status marker (` [unverified]`); the status fields
+      of `outputs_checks` carry the state: `contribution` on a paper, `item` (the evidence item id) on every relation, idea,
+      use and resource connection row (`workItem` for a resource's describing work), and `evidence` (owner -> items with
+      path, group, label, text, status (null for an item that needs no quote), locators and further passages `supporting`,
+      each passage with its stored status).
       `ui.evidenceGroups` lists the groups as [key, title] in the panel's order: statements (claims and a product's
       setup), one per matrix (its cells, the scope with the first), building blocks (implementations
       and used blocks), one per role of a relation to a work, and the links to and from resources;
@@ -59,7 +59,8 @@ Notes:
     10. A paper has `preprint` (true) only when its PDF is the preprint of the published version. `answers` exists only
       with a short answer, the project's own first (`question` and `name` null), then the questions' in their order, also
       of a question that is not on the map; `sources`
-      holds each work and page of an answer once, with the distinct quotes of its items there.
+      holds each work and page of an answer once, with the distinct quotes of its items there; the first page of a
+      work also holds in `supporting` the further passages of its items, each with its page.
   Atlas: `groups` holds one entry per region of the geometry (page key: the cluster key, the Unassigned region under
   `outputs_graph_layout.unassigned_key`) with its centre (`x`, `y`, where the page moves its camera), its `outline`
   (list of [x, y]), its caption (lines and box; the page paints it at a fixed screen size) and the colour of its index
@@ -124,8 +125,6 @@ _WORDS: Mapping[str, Mapping[str, Any]] = {
             },
             "meaning": "«Geprüft» heisst: Das Zitat steht wörtlich im PDF-Text. Ob die Aussage daraus folgt, ist damit nicht geprüft.",
             "classification": "Einordnung",
-            "bibliography": "Bibliografie",
-            "notFound": checks.BIBLIOGRAPHY_LABELS["de"],
             "page": "Seite",
             "noQuote": "Zitat fehlt",
             "furtherOne": "+1 weitere Stelle",  # the summary of an item's further passages; `{n}` is their count
@@ -175,8 +174,6 @@ _WORDS: Mapping[str, Mapping[str, Any]] = {
             },
             "meaning": "“Verified” means that the quote stands verbatim in the PDF text. Whether the statement follows from it is not checked.",
             "classification": "Classification",
-            "bibliography": "Bibliography",
-            "notFound": checks.BIBLIOGRAPHY_LABELS["en"],
             "page": "page",
             "noQuote": "quote missing",
             "furtherOne": "+1 further passage",
@@ -308,7 +305,6 @@ class _Adapter:
             "publicationDate": work.date or "",
             "dateKey": _date_key(work),
             "dateRank": rank,
-            "bibliographyFound": work.bibliography_found,
             "authors": list(work.authors),
         } | ({"preprint": True} if work.preprint else {})
 
@@ -435,7 +431,14 @@ class _Adapter:
             places: defaultdict[tuple[str, int | None], dict[str | None, None]] = defaultdict(dict)  # quotes in order, once
             for source in answer.sources:
                 places[source.work, source.page][source.quote] = None
-            sources = [{"paper": work, "page": page, "quotes": list(quotes)} for (work, page), quotes in places.items()]
+            further: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+            for source in answer.further:
+                further[source.work].append({"page": source.page, "quote": source.quote})
+                if source.work not in {work for work, _ in places}:  # nothing to show of its own, only a passage to unfold
+                    places[source.work, None] = {}
+            sources = [
+                {"paper": work, "page": page, "quotes": list(quotes), "supporting": further.pop(work, [])} for (work, page), quotes in places.items()
+            ]
             found.append({"question": answer.question, "name": answer.name, "text": answer.text, "status": answer.status, "sources": sources})
         return found
 

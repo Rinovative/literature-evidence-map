@@ -183,9 +183,7 @@ def test_a_work_label_is_the_block_of_title_citation_and_keywords() -> None:
     empty: dict[str, Any] = dict.fromkeys(("authors", "method_tags", "specific_terms", "code", "weights", "access"), ())
     empty |= dict.fromkeys(("year", "date", "doi", "pdf", "tier", "area", "contribution", "method", "method_short", "links_note"))
     citation = "Rubanova, Sanchez-Gonzalez et al. (2022)"
-    facts = graph_data.WorkFacts(
-        title="Title", citation_label=citation, bibliography_found=True, core=False, keywords=(*terms, "Graphs"), display_keywords=terms, **empty
-    )
+    facts = graph_data.WorkFacts(title="Title", citation_label=citation, core=False, keywords=(*terms, "Graphs"), display_keywords=terms, **empty)
     node = dataclasses.replace(graph.nodes[0], label="Constraint-based Graph Network Simulator", work=facts)
     published = graph_layout.compute_overview(dataclasses.replace(graph, nodes=(node,))).nodes["w0"]
     assert list(zip(published.roles, published.lines, strict=True)) == [  # as the page breaks it

@@ -125,7 +125,7 @@ _HYPHEN_MARK = "\x02"  # PDFium's code of a hyphen that splits a word, which its
 _UNSPACED = re.compile(
     "[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3000-\u30ff\u31f0-\u31ff\u3400-\u9fff\uf900-\ufaff\uff66-\uff9d\U00020000-\U0003ffff]"
 )
-_UNMAPPED = re.compile("[\ue000-\uf8ff\ufffd]")  # private use area and replacement character
+UNMAPPED = re.compile("[\ue000-\uf8ff\ufffd]")  # private use area and replacement character
 _LAST_BMP = 0xFFFF  # the text range loses every character above the Basic Multilingual Plane
 
 type Recovery = Literal["repaired", "recovered", "has_text", "nothing_recognised"]
@@ -308,7 +308,7 @@ def _garbled(pages: Sequence[str]) -> bool:
     if _long_share(pages) > GARBLED_SHARE:
         return True
     text = "".join("".join(page.split()) for page in pages)
-    return len(_UNMAPPED.findall(text)) > UNMAPPED_SHARE * len(text)
+    return len(UNMAPPED.findall(text)) > UNMAPPED_SHARE * len(text)
 
 
 def _validated(cache_file: Path, sha256: str) -> PageTexts | None:

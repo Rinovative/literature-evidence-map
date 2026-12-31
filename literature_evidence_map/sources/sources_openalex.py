@@ -8,6 +8,7 @@ Design principles:
   - Ids are kept in their short form (`W` and digits); a work id of another form is refused, a reference of another
     form skipped
   - A field the answer lacks or holds in another type is empty, never guessed
+  - First and last page both `1` are no pages: a publisher's placeholder `1-1` for a work without final pages
   - A repository source (arXiv, an institutional repository) keeps its container and kind but names no publisher: its
     host organisation runs the repository and publishes nothing
   - A work with an arXiv DOI whose venue is a repository was published in arXiv, also where OpenAlex names an
@@ -144,7 +145,9 @@ def author_name(authorship: object) -> str | None:
 
 
 def _pages(first: str | None, last: str | None) -> str | None:
-    """Return `first-last`, a lone first page when the last is missing or the same, None without a first page."""
+    """Return `first-last`, a lone first page when the last is missing or the same, None without a first page or for `1` to `1`."""
+    if first == last == "1":  # the placeholder `1-1` as OpenAlex splits it
+        return None
     return first if first is None or last is None or last == first else f"{first}-{last}"
 
 

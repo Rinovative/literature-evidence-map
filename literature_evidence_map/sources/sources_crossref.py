@@ -11,6 +11,8 @@ Design principles:
     when it has a month
   - A field the answer lacks or holds in another type is empty, never guessed: a date counts only as an object whose
     `date-parts` starts with a list that starts with an integer (no boolean)
+  - A `page` of `1-1` is empty: IEEE registers it for a work without final pages; a lone `1` stays, as some journals give
+    only the first page
 
 This module does NOT:
   - Search by title, read reference lists or send requests itself (sources_http)
@@ -31,6 +33,7 @@ from . import sources_openalex as openalex
 
 HOST = "api.crossref.org"
 _TEXTS = ("type", "volume", "issue", "page", "article-number", "publisher")  # the string fields of a message read as given
+_PLACEHOLDER_PAGES = "1-1"  # the `page` IEEE registers for a work without final pages
 
 
 def _numbers(date: object) -> list[int]:
@@ -117,7 +120,7 @@ def _work(message: dict[str, Any], normalized: str) -> openalex.SourceWork:
         locations=(url,) if isinstance(url, str) else (),
         volume=text.get("volume"),
         issue=text.get("issue"),
-        pages=text.get("page"),
+        pages=None if text.get("page") == _PLACEHOLDER_PAGES else text.get("page"),
         article_number=text.get("article-number"),
         publisher=text.get("publisher"),
         families=tuple(family for _, family in authors),

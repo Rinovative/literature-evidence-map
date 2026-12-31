@@ -10,8 +10,8 @@ Responsibilities:
   - Check that an OpenAlex work object becomes a `SourceWork` with short ids, a normalised DOI, authors and open access,
     and that a lookup by id answers that record, None for an id OpenAlex does not know
   - Check the publication data of an OpenAlex work: venue, its kind (another source type none), volume, publisher and
-    pages as a range, a lone first page or none without a first page; a repository source with its venue and kind but
-    without publisher, its venue arXiv for a work with an arXiv DOI
+    pages as a range, a lone first page, or none without a first page or for the placeholder `1` to `1`; a repository
+    source with its venue and kind but without publisher, its venue arXiv for a work with an arXiv DOI
 
 Design principles:
   - The fake transport answers from a dictionary by URL and records every URL it receives; sleep and clock are fakes too
@@ -106,9 +106,13 @@ def test_a_429_is_retried_with_backoff(tmp_path: Path) -> None:
     assert [wait for wait in sleeps if wait >= 1] == [1.0, 2.0]
 
 
-def test_a_429_that_remains_after_the_retries_says_to_run_the_command_again_later(tmp_path: Path) -> None:
-    transport = FakeTransport({DOI_URL: [(429, "slow down")] * 4})
-    with pytest.raises(http.SourceError, match=r"HTTP 429 after 3 retries; .*run the same command again later"):
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [("slow down", "run the same command again later"), ({"reason": "daily_budget"}, "budget of the day is used up.*with a key or tomorrow")],
+)
+def test_a_429_that_remains_after_the_retries_says_when_to_run_the_command_again(tmp_path: Path, body: object, said: str) -> None:
+    transport = FakeTransport({DOI_URL: [(429, body)] * 4})
+    with pytest.raises(http.SourceError, match=rf"HTTP 429 after 3 retries; .*{said}"):
         client(tmp_path, transport).get(openalex.HOST, "/works/doi:10.1000/alpha")
 
 
@@ -202,8 +206,13 @@ def test_an_openalex_work_becomes_a_source_work(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("source_type", "given", "kind", "pages"),
-    [("journal", ("12", "30"), "journal", "12-30"), ("conference", ("e7", None), "proceedings", "e7"), ("ebook platform", (None, "9"), None, None)],
-    ids=["journal-range", "conference-lone-page", "other-kind-no-first-page"],
+    [
+        ("journal", ("12", "30"), "journal", "12-30"),
+        ("conference", ("e7", None), "proceedings", "e7"),
+        ("ebook platform", (None, "9"), None, None),
+        ("journal", ("1", "1"), "journal", None),
+    ],
+    ids=["journal-range", "conference-lone-page", "other-kind-no-first-page", "placeholder"],
 )
 def test_an_openalex_work_gives_its_publication_data_as_strings(
     tmp_path: Path, source_type: str, given: tuple[str | None, str | None], kind: str | None, pages: str | None
