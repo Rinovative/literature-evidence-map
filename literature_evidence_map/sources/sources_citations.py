@@ -739,7 +739,7 @@ def propose(folder: Path, cache: Path, keys: Sequence[str], *, env: Mapping[str,
     Parameters
     ----------
     folder : Path
-        Project folder; it must lie on a local file system.
+        Project folder; it must lie on a supported file system.
     cache : Path
         Existing cache folder outside every project (API answers and `pages/`).
     keys : Sequence[str]
@@ -759,7 +759,7 @@ def propose(folder: Path, cache: Path, keys: Sequence[str], *, env: Mapping[str,
         If a request fails; nothing is written.
 
     """
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     client = identify.cache_client(cache, env, transport)
     with common.locks.hold_project(folder, _HELD):
         project = store.load_project(folder)

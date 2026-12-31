@@ -19,7 +19,7 @@ Responsibilities:
 
 Design principles:
   - The projects are written by `write_record`, the PDFs built by the helper of test_project_update; all content is invented
-  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
+  - Every folder counts as lying on a supported file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the request client, the store's own checks or the import

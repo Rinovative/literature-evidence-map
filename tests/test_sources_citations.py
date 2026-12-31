@@ -19,7 +19,7 @@ Responsibilities:
 
 Design principles:
   - `match` is tested on page texts given as strings; the run on a small project whose page texts lie in the cache
-  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
+  - Every folder counts as lying on a supported file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the quote check, the title letters or the heading rule themselves (their own tests)

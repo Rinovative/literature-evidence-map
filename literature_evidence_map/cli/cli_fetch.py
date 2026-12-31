@@ -10,7 +10,7 @@ Responsibilities:
 Design principles:
   - Thin orchestration: the choice of candidates, the lookups of works without one, downloads, checks, receipts and
     report live in `literature_evidence_map.sources.fetch`
-  - A refusal for the project (lock held, no local file system, project, ledger or a receipt that does not load, a name
+  - A refusal for the project (lock held, no supported file system, project, ledger or a receipt that does not load, a name
     that is no candidate or work, another file under a PDF's name, a `records/fetched/` or `records/reports/` that is a symbolic link or
     no folder, an environment file that cannot be read or holds a line that is not `NAME=value`) exits with status 1 and
     the error on stderr; a failed or rejected download is an outcome in the report and exits with status 0; the key is

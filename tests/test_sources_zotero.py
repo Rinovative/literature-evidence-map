@@ -466,7 +466,7 @@ def test_the_setting_names_a_collection_and_a_failed_download_leaves_only_what_a
     env_file = tmp_path / "api.env"
     env_file.write_text(f"{zotero.KEY_VARIABLE}={KEY}\n", encoding="utf-8")
     call = ["collect", "--project", str(project), "--cache", str(tmp_path / "cache"), "--env-file", str(env_file)]
-    before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file() and path.name != ".lock"}
+    before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file() and path != project / paths.LOCK}
     original = zotero.Library.download
 
     def failing(self: zotero.Library, attachment: zotero.Attachment) -> bytes | str:
@@ -479,7 +479,7 @@ def test_the_setting_names_a_collection_and_a_failed_download_leaves_only_what_a
         broken.setattr(zotero.Library, "download", failing)
         with pytest.raises(SystemExit):
             cli.main(call)
-    after = {path: path.read_bytes() for path in project.rglob("*") if path.is_file() and path.name != ".lock"}
+    after = {path: path.read_bytes() for path in project.rglob("*") if path.is_file() and path != project / paths.LOCK}
     first = project / "inbox/zotero/FILE0001.pdf"
     assert after == before | {first: server.files["FILE0001"]}
     assert cli.main(call) == 0

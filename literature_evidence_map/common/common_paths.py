@@ -46,7 +46,7 @@ REPORTS = RECORDS / "reports"
 BUILD_STATE = RECORDS / "build_state.json"  # what the next build compares: the checksums of the written outputs and of the works' records
 ARCHITECTURE_FILE = RECORDS / "architecture.json"  # optional
 ARCHITECTURE = RECORDS / "architecture"  # optional: the lane diagram and the figures
-LOCK = RECORDS / ".lock"  # the project lock: every writer holds it through `common.locks.hold_project`
+LOCK = RECORDS / "project.lock"  # every writer holds it through `common.locks.hold_project`; OneDrive allows no file named `.lock`
 SLOT = RECORDS / ".write.tmp"  # the temporary file of every live write into the project
 # the folders below `RECORDS` the writers write into: real folders, never a link
 WRITE_FOLDERS = (WORKS, RESOURCES, TAXONOMY, REPORTS, FETCHED, CANDIDATES, READING, TRANSLATIONS)

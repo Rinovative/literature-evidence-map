@@ -571,7 +571,7 @@ def translate(project: Path) -> Translation:
     Parameters
     ----------
     project : Path
-        Project folder on a local file system.
+        Project folder on a supported file system.
 
     Returns
     -------
@@ -584,11 +584,11 @@ def translate(project: Path) -> Translation:
     ValueError
         If the project does not load, or the table or a file of `open/` is unreadable; nothing is changed then.
     common.locks.LockError
-        If another writer holds the project lock or the project lies on no local file system.
+        If another writer holds the project lock or the project lies on no supported file system.
 
     """
     folder = Path(os.path.realpath(project))
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, _HELD):
         loaded = store.load_project(folder)
         strings = _Stored(loaded)

@@ -1,4 +1,4 @@
-"""Tests of the locks of permanent lock files and of the local file system check.
+"""Tests of the locks of permanent lock files and of the supported file system check.
 
 Responsibilities:
   - Check `hold`: it creates the lock file, yields its status and holds the lock until the block ends, leaving the file;
@@ -15,7 +15,7 @@ Responsibilities:
   - Check `temporary_folder`: the process temporary folder as `tempfile` gives it (TMPDIR), refused with `LockError` when
     it resolves into a project folder, through a symbolic link too; a set `TMPDIR`, `TEMP` or `TMP` inside a project
     refuses before `tempfile`, its folder not chosen yet, writes its probe file there
-  - Check that `require_local` refuses a file system outside `LOCAL_TYPES` with `LockError`, naming folder, type and mount
+  - Check that `require_supported` refuses a file system outside `SUPPORTED_TYPES` with `LockError`, naming folder, type and mount
   - Offer `held`, a lock held by another process, to the tests of the lock's callers
 
 Design principles:
@@ -237,7 +237,9 @@ def test_enclosing_project_finds_the_nearest_project_folder_through_symbolic_lin
     assert found == [project.resolve(), project.resolve(), project.resolve(), None]
 
 
-def test_require_local_names_the_folder_the_type_and_the_mount_of_a_refused_file_system(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_require_supported_names_the_folder_the_type_and_the_mount_of_a_refused_file_system(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(system, "file_system", lambda _folder: ("/export", "nfs4"))
-    with pytest.raises(locks.LockError, match=re.escape(f"{tmp_path} lies on nfs4 file system at /export; a project lies on a local disk")):
-        locks.require_local(tmp_path)
+    with pytest.raises(
+        locks.LockError, match=re.escape(f"{tmp_path} lies on nfs4 file system at /export; a project lies on a disk of this computer")
+    ):
+        locks.require_supported(tmp_path)

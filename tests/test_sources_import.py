@@ -30,7 +30,7 @@ Responsibilities:
 Design principles:
   - The PDFs are built from page texts (the builder of test_sources_identify) and the project is written by
     `write_record` from small dictionaries, so no fixture file and no real content is versioned
-  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
+  - Every folder counts as lying on a supported file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the DOI identification rules themselves (test_sources_identify) or the text recovery (test_evidence_text)
@@ -147,6 +147,15 @@ def test_a_pdf_of_a_new_work_is_filed_under_names_from_its_record(project: Path)
     assert metadata.publication == schema.Publication(providers=["crossref"], type="journal-article", container="J. Flow", volume="5")
     assert result.reason == ""
     assert (paths.pdfs(project) / NEW_PDF).read_bytes() == _pdf(INBOX["new.pdf"])  # no cluster: directly in pdfs/
+
+
+def test_a_new_pdf_gets_a_shorter_name_in_a_deep_folder_of_windows(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    title = "Diffusion Models for Image Restoration of Weathered Concrete Surfaces"
+    (project / "inbox" / "long.pdf").write_bytes(_pdf([f"{title}\nAnnabelle Lin\nAbstract, doi: 10.1000/long."]))
+    api = FakeApi({f"{OPENALEX}/doi:10.1000/long": _answer(9, title, 2023, ("Annabelle Lin",), "10.1000/long")})
+    monkeypatch.setattr(common.system, "above", lambda _folder: 100)
+    (result,) = importer.import_pdfs(project, [project / "inbox" / "long.pdf"], project.parent / "cache", env={}, transport=api).pdfs
+    assert result.pdf_name == "2023_Lin_Diffusion_Models_for_Image_Restoration_of_Weathered_Concrete.pdf"
 
 
 def test_a_new_conference_paper_is_filed_under_the_year_of_its_proceedings(project: Path) -> None:

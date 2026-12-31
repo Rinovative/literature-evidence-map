@@ -59,7 +59,7 @@ Responsibilities:
 Design principles:
   - The project folder is written by `write_record` from small dictionaries and the PDFs are built in the test, so no
     fixture file and no real content is versioned
-  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
+  - Every folder counts as lying on a supported file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the quote check, the key rule, the lookups' parsing or the store's validators themselves (their own tests)
@@ -67,7 +67,6 @@ This module does NOT:
 
 import hashlib
 import json
-import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -183,8 +182,8 @@ def _store(project: Path, data: dict[str, Any], answers: dict[str, Any] | None =
 
 
 def _records(project: Path) -> dict[str, bytes]:
-    """Return every file of the project but the lock file (`records/.lock`), which a writer creates once."""
-    files = [path for path in project.rglob("*") if path.is_file() and not path.name.startswith(".")]
+    """Return every file of the project but the lock file, which a writer creates once."""
+    files = [path for path in project.rglob("*") if path.is_file() and path != project / paths.LOCK]
     return {path.relative_to(project).as_posix(): path.read_bytes() for path in files}
 
 
@@ -838,18 +837,18 @@ def test_a_failed_publication_of_a_pdf_leaves_neither_the_pdf_nor_the_slot_file(
     (project.parent / "lee.pdf").write_bytes(_pdf(["Graph networks by J. Lee", f"{QUOTE}."]))
     before = _records(project)
 
-    link = os.link
+    name_new = common.system.name_new
     sources: list[Path] = []
 
-    def failing(source: str, target: str | Path) -> None:
-        if Path(target).parent == paths.pdfs(project):  # the cache and the records link as usual
+    def failing(source: str, target: Path) -> None:
+        if target.parent == paths.pdfs(project):  # the cache is written as usual
             sources.append(Path(source))
-            msg = f"cannot link {source} to {target}"
+            msg = f"cannot name {source} {target}"
             raise OSError(msg)
-        link(source, target)
+        name_new(source, target)
 
-    monkeypatch.setattr(common.files.os, "link", failing)  # after the bytes are staged at the slot
-    with pytest.raises(OSError, match="cannot link"):
+    monkeypatch.setattr(common.system, "name_new", failing)  # after the bytes are staged at the slot
+    with pytest.raises(OSError, match="cannot name"):
         _store(project, {"works": [{"key": BETA, "pdf": "lee.pdf"}]})
     assert sources == [project / common.paths.SLOT]  # staged at the project's reserved slot, not at a random sibling file
     assert not (paths.pdfs(project) / f"{BETA}.pdf").exists()

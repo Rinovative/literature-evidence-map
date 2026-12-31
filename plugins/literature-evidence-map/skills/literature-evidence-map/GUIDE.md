@@ -269,11 +269,14 @@ Keep the agent's records to yourself: they hold your conversations. From a remot
 | Update | "Update the literature tool" | Takes effect in a new session. |
 | Remove | "Remove the tool" | Asks once; deleting your projects too needs a second yes. |
 
-Reading in full uses most of your plan. About ten papers fit in one session; a hundred take several.
+Reading in full is what uses your plan most. How many papers fit depends on the plan, the model and the length of the papers. At the plan's limit the work stops; later "continue" goes on where it stood.
 
 ## Limits
 
-- Windows, macOS or Linux, on the computer's own disk: not on a network drive, a USB stick or in a folder that OneDrive or iCloud syncs. Tested with Claude Code.
+- Windows, macOS or Linux. Tested with Claude Code.
+- The folder lies on a disk of your computer, also where OneDrive or iCloud syncs it, or on Windows on a network drive. Not on a network drive on macOS or Linux, nor on a USB stick.
+- In a synced folder work on a project from one computer at a time, and let the sync finish before you go on at another; otherwise it can keep two versions of a file. It copies your keys in `.secrets/` too. OneDrive and iCloud themselves are untested.
+- On Windows keep project names short and the folder's path to about 60 characters, such as `C:\Users\kim\OneDrive - Company\literature`: Windows opens no path beyond 259, and projects and PDFs need the rest.
 - On Windows close a workbook or deck before you build it again: Windows does not let an open file be replaced.
 - Projects and outputs in English or German only.
 - No logins or interface keys at publishers.

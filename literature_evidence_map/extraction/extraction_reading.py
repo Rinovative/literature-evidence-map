@@ -384,7 +384,7 @@ def write_texts(folder: Path, cache: Path, keys: Sequence[str] = ()) -> Reading:
     Parameters
     ----------
     folder : Path
-        Project folder on a local file system.
+        Project folder on a supported file system.
     cache : Path
         Existing cache folder outside every project, whose `pages/` holds the page texts; a PDF without an entry there is
         extracted into it.
@@ -404,10 +404,10 @@ def write_texts(folder: Path, cache: Path, keys: Sequence[str] = ()) -> Reading:
     FileNotFoundError
         If the cache folder has no `pages/`.
     common.locks.LockError
-        If the project lock is held, the project lies on no local file system or the cache inside a project.
+        If the project lock is held, the project lies on no supported file system or the cache inside a project.
 
     """
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     pages_folder, target = cache / _PAGES, folder / common.paths.READING
     common.locks.require_outside(cache, pages_folder)
     if not pages_folder.is_dir():

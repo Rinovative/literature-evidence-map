@@ -975,7 +975,7 @@ def _plan_new(entries: Sequence[_Entry], project: store.Project, folder: Path, c
         named.append((entry, (metadata["year"], authors, metadata["title"])))
     existing: dict[str, str | None] = {work.legacy_id: None for work in project.works.values()}  # a new legacy id is its key
     existing |= {key: work.metadata.pdf.name if work.metadata.pdf else None for key, work in project.works.items()}
-    limit = keys.pdf_name_limit(common.paths.shared(folder).name)
+    limit = keys.pdf_name_limit(common.paths.shared(folder).name, common.system.above(folder))
     for (entry, _), names in zip(named, keys.assign_names([values for _, values in named], existing, files=files, limit=limit), strict=True):
         entry.data |= {"key": names.key, "legacy_id": names.key}
         if entry.pdf is not None:
@@ -1099,7 +1099,7 @@ def store_files(folder: Path, cache: Path, paths: Sequence[Path], *, env: Mappin
     Parameters
     ----------
     folder : Path
-        The project folder, on a local file system.
+        The project folder, on a supported file system.
     cache : Path
         Existing cache folder outside every project (API answers and `pages/`, `sources_identify.cache_client`).
     paths : Sequence[Path]
@@ -1131,7 +1131,7 @@ def store_files(folder: Path, cache: Path, paths: Sequence[Path], *, env: Mappin
     files = _read(paths, errors)
     if errors:
         raise _refusal(errors)
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     client = identify.cache_client(cache, env, transport)
     with common.locks.hold_project(folder, _HELD):
         project = store.load_project(folder)

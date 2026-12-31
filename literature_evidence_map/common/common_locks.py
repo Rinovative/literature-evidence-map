@@ -1,9 +1,10 @@
-"""Locks of permanent lock files (`common_system.lock`) and the check for a local file system they rely on.
+"""Locks of permanent lock files (`common_system.lock`) and the check for a supported file system they rely on.
 
 Responsibilities:
   - Hold the exclusive lock of a permanent lock file through a descriptor of its own for a block and yield
     the file's status (`hold`); a lock another holder has, in this process or another, refuses
-  - Refuse a folder on no file system of `LOCAL_TYPES` (`require_local`), where the locks and hard links are known to work
+  - Refuse a folder on no file system of `SUPPORTED_TYPES` (`require_supported`), where the locks are known to exclude every
+    other writer
   - Hold the project lock file `paths.LOCK`, the mutex of every writer of a project folder (`hold_project`), after
     `paths.require_records` refused a folder that is no project folder of this version (the layout of version 0.1.0, a
     `records/` that is a symbolic link, no `records/project.yaml`), so no lock file is created and no slot cleared there
@@ -22,7 +23,7 @@ Design principles:
     holder, a nested `hold` or another thread of the same process included, and closing any other descriptor of the
     file, under its own name or a link, keeps it; the descriptor is not inheritable, so no program a holder starts
     keeps the lock
-  - Fail closed: a held lock, a lock path that is no regular file, a file system type outside `LOCAL_TYPES` and a
+  - Fail closed: a held lock, a lock path that is no regular file, a file system type outside `SUPPORTED_TYPES` and a
     folder of `require_outside` inside a project refuse with `LockError` (a RuntimeError, so a caller can report exactly
     these refusals in one line); any other error of the lock call propagates; an entry at
     `paths.SLOT` that is no regular file (a symbolic link, a folder) refuses the same way and stays
@@ -48,27 +49,30 @@ from pathlib import Path
 from . import common_paths as paths
 from . import common_system as system
 
-# Local file systems with reliable locks and hard links: those of Linux, then macOS and Windows; any other type refuses.
-LOCAL_TYPES = frozenset({"zfs", "ext4", "xfs", "btrfs", "tmpfs", "apfs", "hfs", "NTFS"})
+# File systems whose locks are reliable: the local ones of Linux, those of macOS and those of Windows; any other type refuses. A
+# network drive reports the type of its share: on Windows NTFS or ReFS, whose server holds the locks of all its computers, on
+# Linux and macOS a type of its own (nfs4, cifs, smbfs), whose locks may hold on one computer only.
+SUPPORTED_TYPES = frozenset({"zfs", "ext4", "xfs", "btrfs", "tmpfs", "apfs", "hfs", "NTFS", "ReFS"})
 
 
 class LockError(RuntimeError):
     """A lock the caller cannot take: held, no regular file, in a folder whose locks are not relied on, or inside a project it does not lock."""
 
 
-def require_local(folder: Path) -> None:
-    """Refuse a folder that lies on no file system of `LOCAL_TYPES`.
+def require_supported(folder: Path) -> None:
+    """Refuse a folder that lies on no file system of `SUPPORTED_TYPES`.
 
     Raises
     ------
     LockError
-        If the type of its file system (`common_system.file_system`) is outside `LOCAL_TYPES` or unknown.
+        If the type of its file system (`common_system.file_system`) is outside `SUPPORTED_TYPES` or unknown.
 
     """
     mount, kind = system.file_system(folder)
-    if kind not in LOCAL_TYPES:
-        allowed = ", ".join(sorted(LOCAL_TYPES, key=str.casefold))
-        msg = f"{folder} lies on {kind or 'no known'} file system at {mount or '?'}; a project lies on a local disk ({allowed})"
+    if kind not in SUPPORTED_TYPES:
+        allowed = ", ".join(sorted(SUPPORTED_TYPES, key=str.casefold))
+        places = "a disk of this computer or, on Windows, a network drive"
+        msg = f"{folder} lies on {kind or 'no known'} file system at {mount or '?'}; a project lies on {places} ({allowed})"
         raise LockError(msg)
 
 

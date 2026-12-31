@@ -2,7 +2,7 @@
 
 Responsibilities:
   - Write a text (UTF-8) or bytes through a temporary file and publish it in one step: `write_new_text` and
-    `write_new_bytes` link it to a path that does not exist yet, `replace_text` and `replace_bytes` rename it over a path
+    `write_new_bytes` give it a name that does not exist yet, `replace_text` and `replace_bytes` rename it over a path
     that may exist, through a temporary file of a random name in the target folder or at the path its caller gives (a project's
     reserved slot `common_paths.SLOT`, on the target's file system)
   - Flush a folder's entries to disk (`sync_folder`), for callers that order several publications against a crash; flush
@@ -14,7 +14,7 @@ Responsibilities:
     the clock (the workbook's, the deck's) has the same bytes for the same content
 
 Design principles:
-  - `write_new_text` and `write_new_bytes` never overwrite: the hard link fails when the path exists, unlike a rename
+  - `write_new_text` and `write_new_bytes` never overwrite: their step fails when the path exists (`common_system.name_new`)
   - A reader sees the old or the new content of the path, never a partial text
   - Durable on return: the temporary file is fsynced before its publication and the target's folder after it, so a
     crash after the call never loses the new name or finds it with partial content; the folder of a temporary path the
@@ -25,8 +25,8 @@ Design principles:
   - Leaves no temporary file behind: SIGTERM and SIGINT (a Slurm cancellation or time limit, an interrupt) are deferred
     while one exists, and a deferred signal ends the process after the cleanup also when the write or the publication
     failed, whose traceback then goes to stderr (`deferred_signals`); a temporary path the caller gives is created
-    exclusively, so an existing file or symbolic link there is never written; after a link only its name is removed,
-    the published file keeps the inode
+    exclusively, so an existing file or symbolic link there is never written; when the step was a link (Linux), only the
+    temporary name is removed, and the published file keeps the inode
 
 This module does NOT:
   - Choose paths, check where they lie (the callers' `common_locks` checks) or keep a backup of the replaced file
@@ -170,7 +170,7 @@ def deferred_signals() -> Iterator[None]:
 
 
 def _publish(path: Path, data: str | bytes, publish: Callable[[str, Path], object], temporary: Path | None) -> None:
-    """Write the text (UTF-8) or bytes to a fsynced temporary file, publish it (a link or a rename), fsync the path's folder.
+    """Write the text (UTF-8) or bytes to a fsynced temporary file, publish it (`system.name_new` or a rename), fsync the path's folder.
 
     The temporary file is the given path, created exclusively, else a fresh random name next to the path. SIGTERM and
     SIGINT are deferred from before it exists until it is removed again.
@@ -210,7 +210,7 @@ def write_new_text(path: Path, text: str, *, temporary: Path | None = None) -> N
         If the path exists, or an entry at `temporary` does; that stays untouched.
     SystemExit
         With 128 plus the signal number when SIGTERM or SIGINT arrived during the write, after the temporary file is gone;
-        also when the write or the link failed, then chained from that error, whose traceback goes to stderr first.
+        also when the write or the publication failed, then chained from that error, whose traceback goes to stderr first.
 
     Notes
     -----
@@ -219,7 +219,7 @@ def write_new_text(path: Path, text: str, *, temporary: Path | None = None) -> N
     the main thread only.
 
     """
-    _publish(path, text, os.link, temporary)  # fails if the path exists, unlike a rename
+    _publish(path, text, system.name_new, temporary)
 
 
 def write_new_bytes(path: Path, data: bytes, *, temporary: Path | None = None) -> None:
@@ -246,7 +246,7 @@ def write_new_bytes(path: Path, data: bytes, *, temporary: Path | None = None) -
     The signal handling is that of `write_new_text`; call it from the main thread only.
 
     """
-    _publish(path, data, os.link, temporary)
+    _publish(path, data, system.name_new, temporary)
 
 
 def replace_text(path: Path, text: str, *, temporary: Path | None = None) -> None:

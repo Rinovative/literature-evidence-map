@@ -9,7 +9,7 @@ Responsibilities:
 Design principles:
   - The repository files are read where they stand; the project of the command tests is written by `write_record` from
     the settings of test_sources_identify, so no fixture file is versioned
-  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
+  - Every folder counts as lying on a supported file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the vocabulary merge itself (test_project_vocabulary) or the other commands (their source tests)

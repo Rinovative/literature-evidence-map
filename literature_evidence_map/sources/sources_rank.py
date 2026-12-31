@@ -190,13 +190,13 @@ def run_candidates(folder: Path, top: int = DEFAULT_TOP) -> Ranking:
     FileNotFoundError
         If the folder is no project folder.
     common.locks.LockError
-        If the project lock is held (`common.locks.hold_project`) or the folder lies on no local file system.
+        If the project lock is held (`common.locks.hold_project`) or the folder lies on no supported file system.
 
     """
     if top < 1:
         msg = f"top {top}: at least one candidate is listed"
         raise ValueError(msg)
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, _HELD):
         project = store.load_project(folder)
         return write_report(folder, project, candidates.load(folder, project.exclusions), top)

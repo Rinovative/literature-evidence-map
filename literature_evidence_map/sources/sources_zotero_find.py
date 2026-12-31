@@ -368,7 +368,7 @@ def find(  # noqa: PLR0913 - the project, the cache, the bound, the keys' enviro
     Parameters
     ----------
     folder : Path
-        Project folder on a local file system.
+        Project folder on a supported file system.
     cache : Path
         Existing cache folder outside every project folder, for the page texts of the filed PDFs.
     at_once : int
@@ -389,7 +389,7 @@ def find(  # noqa: PLR0913 - the project, the cache, the bound, the keys' enviro
         was filed, deleted and added before stays, and a further call goes on from there.
 
     """
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     identify.cache_client(cache, env, transport)  # makes the folder of the page texts, or refuses the cache before a PDF is taken
     with common.locks.hold_project(folder, _HELD):
         project = store.load_project(folder)

@@ -80,7 +80,7 @@ def install(folder: Path, vocabulary: Path) -> Installed:
     Parameters
     ----------
     folder : Path
-        The project folder, on a local file system.
+        The project folder, on a supported file system.
     vocabulary : Path
         A YAML file of `VocabularyFile`.
 
@@ -99,7 +99,7 @@ def install(folder: Path, vocabulary: Path) -> Installed:
 
     """
     approved = VocabularyFile.model_validate(store.read_yaml(vocabulary))
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, _HELD):
         loaded = store.load_project(folder)  # refuses a `taxonomy/` that is a symbolic link, which may lead into another project
         areas = merged(schema.VocabularyEntry, loaded.taxonomy.areas, approved.areas)

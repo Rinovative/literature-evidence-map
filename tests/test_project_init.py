@@ -11,7 +11,7 @@ Responsibilities:
   - Check that the staging folder a killed run left goes with the next creation of the same name, and only that one
   - Check that a name that is no plain word chain or too long refuses before anything is written, a name starting with
     a dot, which could look like a staging folder, among them
-  - Check that a parent on a file system outside `common.locks.LOCAL_TYPES` refuses through the command line with the
+  - Check that a parent on a file system outside `common.locks.SUPPORTED_TYPES` refuses through the command line with the
     writers' `LockError` text and creates nothing
 
 Design principles:
@@ -94,12 +94,12 @@ def test_init_refuses_an_existing_path(tmp_path: Path) -> None:
     assert (list(folder.iterdir()), [path.name for path in tmp_path.iterdir()]) == ([], ["demo"])
 
 
-def test_init_refuses_a_parent_on_no_local_file_system_before_anything_is_created(
+def test_init_refuses_a_parent_on_no_supported_file_system_before_anything_is_created(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(common.system, "file_system", lambda _folder: ("/export", "nfs4"))
     with pytest.raises(common.locks.LockError) as refused:
-        common.locks.require_local(tmp_path)  # the refusal every writer of the project would give
+        common.locks.require_supported(tmp_path)  # the refusal every writer of the project would give
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["init", "--project", str(tmp_path / "demo"), "--title", "Demo", "--language", "en"])
     assert exit_info.value.code == 1

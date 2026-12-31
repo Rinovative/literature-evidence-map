@@ -13,7 +13,7 @@ Responsibilities:
   - Return one outcome line per work key in key order (module Notes)
 
 Design principles:
-  - One writer per project: the refresh holds the project lock (`common.locks.hold_project`) on a project on a local
+  - One writer per project: the refresh holds the project lock (`common.locks.hold_project`) on a project on a supported
     file system and writes through the project's slot (`common.paths.SLOT`), like `store` and `import`
   - A record changes only in its publication data, where the lookup found data that differs, in its split author names,
     where it has none, in the year of its issue, in its label and in its PDF's source, where that is a bare file name; its
@@ -99,7 +99,7 @@ def refresh(folder: Path, cache: Path, *, env: Mapping[str, str] = os.environ, t
     Parameters
     ----------
     folder : Path
-        The project folder, on a local file system.
+        The project folder, on a supported file system.
     cache : Path
         Existing cache folder outside every project (`sources_identify.cache_client`).
     env : Mapping[str, str]
@@ -112,11 +112,11 @@ def refresh(folder: Path, cache: Path, *, env: Mapping[str, str] = os.environ, t
     ValueError
         If the project does not load, a cache file is refused or two files below `pdfs/` share a name.
     common.locks.LockError
-        If the project lies on no local file system, another writer holds its lock, or the cache folder lies inside a
+        If the project lies on no supported file system, another writer holds its lock, or the cache folder lies inside a
         project.
 
     """
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     client = identify.cache_client(cache, env, transport)
     lines: list[str] = []
     with common.locks.hold_project(folder, _HELD):

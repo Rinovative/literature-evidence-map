@@ -1,8 +1,8 @@
-"""Shared fixtures: a local file system for every test, and one small synthetic literature graph and its layout.
+"""Shared fixtures: a supported file system for every test, and one small synthetic literature graph and its layout.
 
 Responsibilities:
-  - Take every folder of every test as lying on a local file system (`common_system.file_system`), so the locks are
-    taken on any machine
+  - Take every folder of every test as lying on a supported file system (`common_system.file_system`), so the locks are
+    taken on any machine, and as no part of a PDF's path (`common_system.above`), so the names are the same on any machine
   - Build the synthetic graph document: four clusters (one with a single node), 30 nodes, one node without
     edges, one reverse pair, one pair with two edge types and edges inside and between clusters
   - Compute the layout of that graph once per session for the tests that only read it
@@ -74,10 +74,11 @@ def build_synthetic_document() -> dict[str, Any]:
 
 
 @pytest.fixture(autouse=True)
-def local_file_system() -> Iterator[None]:
-    """Name every folder's file system a local one; a patch of its own, so a test's `monkeypatch` keeps its place in the teardown."""
+def same_on_any_machine() -> Iterator[None]:
+    """Fix what depends on where the tests lie; a patch of its own, so a test's `monkeypatch` keeps its place in the teardown."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(common_system, "file_system", lambda _folder: ("/", "ext4"))
+        patch.setattr(common_system, "above", lambda _folder: 0)
         yield
 
 

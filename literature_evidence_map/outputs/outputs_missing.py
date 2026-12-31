@@ -151,7 +151,7 @@ def write_missing(path: Path, *, now: dt.datetime) -> tuple[int, tuple[Path, ...
     Parameters
     ----------
     path : Path
-        Project folder on a local file system; its real path is locked and written into.
+        Project folder on a supported file system; its real path is locked and written into.
     now : datetime.datetime
         The time that names a kept file.
 
@@ -165,11 +165,11 @@ def write_missing(path: Path, *, now: dt.datetime) -> tuple[int, tuple[Path, ...
     ValueError
         If the project does not load or a path of the files holds no regular file.
     common.locks.LockError
-        If another writer holds the project lock, or the project lies on no local file system.
+        If another writer holds the project lock, or the project lies on no supported file system.
 
     """
     folder = Path(os.path.realpath(path))
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, build.HELD):
         project = store.load_project(folder)
         settings, works = project.settings, project.wanted

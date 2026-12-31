@@ -653,7 +653,7 @@ def collect(  # noqa: PLR0913 - the project, the sources, the cache, the keys' e
     Parameters
     ----------
     folder : Path
-        Project folder on a local file system.
+        Project folder on a supported file system.
     sources : Sequence[Path]
         The sources (module Notes); none takes those of the setting `literature`, relative ones from the project folder.
     cache : Path
@@ -680,7 +680,7 @@ def collect(  # noqa: PLR0913 - the project, the sources, the cache, the keys' e
         which a rerun continues from the cache and from the PDFs in `inbox/zotero/`; nothing else is written in the project then.
 
     """
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     client = identify.cache_client(cache, env, transport)
     with common.locks.hold_project(folder, _HELD):
         project = store.load_project(folder)

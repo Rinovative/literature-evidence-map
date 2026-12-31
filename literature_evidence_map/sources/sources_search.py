@@ -475,14 +475,14 @@ def _execute(folder: Path, run: str, client: http.JsonClient, search: Callable[[
         If the run id is malformed, the project does not allow search or does not load, the ledger does not load, or the
         search refuses its input.
     common.locks.LockError
-        If the project lock is held (`common.locks.hold_project`) or the folder lies on no local file system.
+        If the project lock is held (`common.locks.hold_project`) or the folder lies on no supported file system.
     http.SourceError
         If a request fails or a list answer has no results list; the hits recorded before stay in the ledger, and a rerun
         of the run id continues from the cache.
 
     """
     _check_run(run)
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, _HELD):
         project = store.load_project(folder)
         if not project.settings.search_allowed:
@@ -503,7 +503,7 @@ def run_queries(folder: Path, run: str, queries: Sequence[str], client: http.Jso
     Parameters
     ----------
     folder : Path
-        Project folder; it must lie on a local file system.
+        Project folder; it must lie on a supported file system.
     run : str
         Run id (`schema.SEARCH_RUN_PATTERN`), every discovery's run and the name of the report `records/reports/search-<run>.md`.
     queries : Sequence[str]
@@ -534,7 +534,7 @@ def run_snowball(folder: Path, run: str, names: Sequence[str], client: http.Json
     Parameters
     ----------
     folder : Path
-        Project folder; it must lie on a local file system.
+        Project folder; it must lie on a supported file system.
     run : str
         Run id, as for `run_queries`.
     names : Sequence[str]

@@ -8,7 +8,7 @@ Responsibilities:
 Design principles:
   - Thin orchestration: lookups, comparison and writes live in `literature_evidence_map.project.bib_refresh`
   - A project that does not load, a held lock, a project on no
-    local file system or a refused cache folder exits with status 1 and the error on stderr; a failed lookup of one work
+    supported file system or a refused cache folder exits with status 1 and the error on stderr; a failed lookup of one work
     is its outcome line, not the command's failure
 
 This module does NOT:

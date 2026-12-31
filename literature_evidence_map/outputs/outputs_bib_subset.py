@@ -35,7 +35,7 @@ def write_subset(project: Path, full: Path, cited: Path, *, now: dt.datetime) ->
     Parameters
     ----------
     project : Path
-        Project folder on a local file system; its real path is locked and written into.
+        Project folder on a supported file system; its real path is locked and written into.
     full : Path
         A `.bib` a build of this tool wrote.
     cited : Path
@@ -56,12 +56,12 @@ def write_subset(project: Path, full: Path, cited: Path, *, now: dt.datetime) ->
     OSError
         If a file cannot be read.
     common.locks.LockError
-        If another writer holds the project lock, the project lies on no local file system, or the folder is no project.
+        If another writer holds the project lock, the project lies on no supported file system, or the folder is no project.
 
     """
     selected, unknown = bib.select(full.read_bytes(), citations.read_keys(cited))
     folder = Path(os.path.realpath(project))
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, build.HELD):
         path = build.own_target(folder, common.paths.outputs(folder), f"{full.stem}-{cited.stem}-cited.bib")
         kept = build.publish(folder, build.read_state(folder), path, selected, now)

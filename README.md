@@ -23,18 +23,29 @@ A project is written in English or German, and its outputs can be built in both.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/network-paper.png" width="100%" alt="A selected paper with its direct neighbours, in the light theme"></td>
+    <td width="50%"><img src="docs/images/network-paper.png" width="100%" alt="A selected paper with its direct neighbours"></td>
     <td width="50%"><img src="docs/images/network-quotes.png" width="100%" alt="The detail panel of a paper: every statement with its checked quote, page and place, one further passage unfolded"></td>
   </tr>
   <tr>
     <td>Select a paper and the map lights up the papers it builds on, cites or is cited by, and the blocks it shows.</td>
     <td>Every statement with its quote, page and place, checked in the PDF.</td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/deck-answers.png" width="100%" alt="The deck's slide «In short»: four guiding questions, each with its answer and the pages it comes from"></td>
+    <td width="50%"><img src="docs/images/workbook-works.png" width="100%" alt="The workbook's sheet «Works»: a row per paper with its citation, its theme and its result"></td>
+  </tr>
+  <tr>
+    <td>The deck starts with the short answers; each source opens the PDF at its page.</td>
+    <td>The workbook has a row per paper, here with three of its columns, to filter and sort.</td>
+  </tr>
 </table>
 
 The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its deck has no figures.
 
-**Planning a system of your own?** Ask the agent for the tab "Architecture". It draws the system block by block and says for each block which papers it comes from. The demo plans a small text-to-image system this way:
+<details>
+<summary><strong>Planning a system of your own? Show the tab "Architecture"</strong></summary>
+
+Ask the agent for this tab. It draws the system block by block and says for each block which papers it comes from. The demo plans a small text-to-image system this way:
 
 ![The Architecture tab of the demo at stage S4: a drawing of nine blocks joined by coloured arrows, with the block "Denoising network" chosen and its four papers beside the drawing](docs/images/architecture-drawing.png)
 
@@ -46,6 +57,8 @@ The pictures show a demo project with twelve open-access arXiv papers on diffusi
 3. **Click a paper** to see its result, its limit and its quotes.
 
 The texts of this tab are the agent's own; the checked quotes stand with each paper.
+
+</details>
 
 <details>
 <summary><strong>Show the demo's PDF folders</strong></summary>
@@ -67,9 +80,7 @@ pdfs/
 
 ## ⚙️ Setup
 
-You need [Claude Code](https://code.claude.com/docs/en/setup) and [Git](https://git-scm.com/downloads) on Windows, macOS or Linux. Windows needs no WSL. Keep the folder on the computer's own disk, not on a network drive and not in a folder that OneDrive or iCloud syncs.
-
-Once, in a terminal (on Windows: PowerShell):
+You need [Claude Code](https://code.claude.com/docs/en/setup) and [Git](https://git-scm.com/downloads) on Windows, macOS or Linux. Once, in a terminal (on Windows: PowerShell):
 
 ```bash
 mkdir ~/literature
@@ -78,18 +89,28 @@ claude plugin marketplace add Rinovative/literature-evidence-map --scope project
 claude plugin install literature-evidence-map@literature-evidence-map --scope project
 ```
 
-Then start `claude` in that folder and write what you want to do.
+Then start `claude` in that folder and write what you want to do. In the first session the agent installs the rest with you.
 
-**Only the VS Code extension, no `claude` in the terminal?** Make a folder, open it in VS Code and start Claude Code there. Type `/plugins`, add `Rinovative/literature-evidence-map` under «Marketplaces», and install the plugin with «Install for this project». Then open a new chat.
+Reading papers in full is what uses your Claude plan most. How many fit depends on the plan, the model and the length of the papers, so begin with a small first look.
 
-In the first session the agent asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
+<details>
+<summary><strong>Only the VS Code extension, no <code>claude</code> in the terminal?</strong></summary>
 
-Reading papers in full uses most of your Claude plan: about ten fit in one session and take a quarter to half an hour, a hundred take several sessions. Ask for a small first look to begin with.
+Make a folder, open it in VS Code and start Claude Code there. Type `/plugins`, add `Rinovative/literature-evidence-map` under «Marketplaces», and install the plugin with «Install for this project». Then open a new chat.
 
-Two free additions are optional. In the first session the agent explains them, lets you choose and leads you through the setup:
+</details>
+
+<details>
+<summary><strong>What the agent sets up in the first session</strong></summary>
+
+It asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
+
+Two free additions are optional. The agent explains them, lets you choose and leads you through the setup:
 
 - **[OpenAlex](https://openalex.org) key:** the search finds more papers.
 - **[Zotero](https://www.zotero.org)** with [a small plugin](zotero-plugin/README.md): looks by itself for PDFs that are not freely available.
+
+</details>
 
 Questions, problems or ideas: [open an issue](https://github.com/Rinovative/literature-evidence-map/issues).
 
@@ -153,8 +174,9 @@ The [user guide](plugins/literature-evidence-map/skills/literature-evidence-map/
 .
 ├── .claude-plugin/
 │   └── marketplace.json              # plugin marketplace of this repository
-├── .github/workflows/
-│   └── quality.yml                   # CI: history guard, lint, format, types, tests
+├── .github/
+│   ├── workflows/quality.yml         # CI: history guard, lint, format, types, tests
+│   └── run_tests.sh                  # CI: pytest, its failures shown as an annotation
 ├── docs/
 │   ├── demo/                         # the demo's knowledge graph, deck and workbook (GitHub Pages)
 │   ├── examples/                     # four example projects: the whole conversation and the outputs

@@ -34,7 +34,7 @@ Responsibilities:
 
 Design principles:
   - One writer per project: the whole run holds the project lock (`common.locks.hold_project`) and needs a project
-    folder on a local file system, as the search does; every PDF, receipt and the report is staged at the project's
+    folder on a supported file system, as the search does; every PDF, receipt and the report is staged at the project's
     slot (`common.paths.SLOT`)
   - Open access only, from no other source: a location is tried only when `is_oa` is true and its `pdf_url` starts with
     `https://`, or its address (without one its landing page's) names an article of PubMed Central; no landing page, other
@@ -634,7 +634,7 @@ def run_fetch(  # noqa: PLR0913 - the project, the downloader, the names, the lo
     Parameters
     ----------
     folder : Path
-        Project folder; it must lie on a local file system.
+        Project folder; it must lie on a supported file system.
     downloader : Downloader
         The downloader; tests inject its transport, clock and sleep.
     names : Sequence[str]
@@ -663,11 +663,11 @@ def run_fetch(  # noqa: PLR0913 - the project, the downloader, the names, the lo
     common.locks.LockError
         If the process's temporary folder, where downloaded bytes wait for PDFium, lies inside a project folder
         (`common.locks.temporary_folder`), the project lock is held (`common.locks.hold_project`) or the folder lies on
-        no local file system.
+        no supported file system.
 
     """
     common.locks.temporary_folder()  # checked again at each use
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, _HELD), tempfile.TemporaryDirectory(prefix="fetch-", dir=common.locks.temporary_folder()) as cache:
         project = store.load_project(folder)
         ledger = candidates.load(folder, project.exclusions)

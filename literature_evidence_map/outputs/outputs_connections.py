@@ -172,7 +172,7 @@ def connect(project: Path) -> Connected:
     Parameters
     ----------
     project : Path
-        Project folder on a local file system.
+        Project folder on a supported file system.
 
     Returns
     -------
@@ -185,11 +185,11 @@ def connect(project: Path) -> Connected:
     ValueError
         If the project does not load or the list or its answer file is no UTF-8 text; nothing is changed then.
     common.locks.LockError
-        If another writer holds the project lock or the project lies on no local file system.
+        If another writer holds the project lock or the project lies on no supported file system.
 
     """
     folder = Path(os.path.realpath(project))
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     path, slot = folder / common.paths.CONNECTIONS, folder / common.paths.SLOT
     answers = agent_files.answer_path(path)
     with common.locks.hold_project(folder, _HELD):

@@ -2,7 +2,7 @@ name: Quality
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
 
 jobs:
@@ -65,12 +65,7 @@ jobs:
 
       - name: Run tests
         shell: bash
-        run: |
-          # GitHub shows a log only to who is signed in; the annotation shows the failures to everyone.
-          uv run --no-sync python -m pytest -q tests 2>&1 | tee pytest.log || {
-            echo "::error title=Failed tests::$(grep -E '^(FAILED|ERROR|E  |tests/.*Error)|passed|failed' pytest.log | tail -n 200 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          }
+        run: bash .github/run_tests.sh tests
 
       - name: Compile maintained Python
         run: uv run --no-sync python -m compileall -q literature_evidence_map scripts
@@ -97,12 +92,7 @@ jobs:
 
       - name: Run tests
         shell: bash
-        run: |
-          # GitHub shows a log only to who is signed in; the annotation shows the failures to everyone.
-          uv run --no-sync python -m pytest -q tests 2>&1 | tee pytest.log || {
-            echo "::error title=Failed tests::$(grep -E '^(FAILED|ERROR|E  |tests/.*Error)|passed|failed' pytest.log | tail -n 200 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          }
+        run: bash .github/run_tests.sh tests
 
       - name: Install the command as a user does and create a project
         shell: bash
@@ -113,3 +103,31 @@ jobs:
           "$tool" init --project "$HOME/literature/projects/Probe" --title "Prüfung für Zürich" --language de
           "$tool" build --project "$HOME/literature/projects/Probe" --cache "$HOME/literature/.cache"
           "$tool" status --project "$HOME/literature/projects/Probe"
+
+      # A network drive as in a company: its server holds the locks, and every path becomes \\localhost\literature\…
+      - name: Share a folder and connect it as drive L
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:\share | Out-Null
+          New-SmbShare -Name literature -Path C:\share -FullAccess Everyone | Out-Null
+          fsutil behavior set SymlinkEvaluation R2L:1 R2R:1  # for the tests that make symbolic links
+          net use L: \\localhost\literature /persistent:no
+
+      - name: Run the tests of files, locks and projects on the network drive
+        if: runner.os == 'Windows'
+        shell: bash
+        run: >-
+          bash .github/run_tests.sh --basetemp L:/tests tests/test_common_files.py tests/test_common_locks.py tests/test_common_system.py
+          tests/test_project_init.py tests/test_project_store.py tests/test_project_update.py tests/test_outputs_build.py
+          tests/test_sources_fetch.py tests/test_sources_import.py
+
+      - name: Create and build a project on the network drive with the installed command
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          tool="$(uv tool dir --bin)/literature-evidence-map"
+          mkdir -p L:/projects L:/.cache/pages
+          "$tool" init --project L:/projects/Probe --title "Prüfung für Zürich" --language de
+          "$tool" build --project L:/projects/Probe --cache L:/.cache
+          "$tool" status --project L:/projects/Probe

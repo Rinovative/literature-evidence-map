@@ -8,7 +8,7 @@ Responsibilities:
 Design principles:
   - The project is written by `write_record` from the settings of test_sources_identify and two small vocabulary files,
     so no fixture file is versioned
-  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
+  - Every folder counts as lying on a supported file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the classification of works or how the outputs show it (test_outputs_xlsx)

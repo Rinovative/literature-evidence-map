@@ -141,7 +141,7 @@ def file_pdfs(folder: Path, project: store.Project) -> int:
         raise FileExistsError(_REFUSAL.format(", ".join(blocked)))
     common.files.ensure_folders(*dict.fromkeys(target.parent for _, target in moves))
     for source, target in moves:
-        common.system.retry(functools.partial(source.rename, target), source)
+        common.system.retry(functools.partial(source.rename, target), source, target)
     for touched in dict.fromkeys(path.parent for move in moves for path in move):
         common.files.sync_folder(touched)
     for current, _, _ in itertools.chain.from_iterable(

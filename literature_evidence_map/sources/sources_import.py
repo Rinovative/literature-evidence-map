@@ -38,7 +38,7 @@ Design principles:
     first overview, and a PDF the import cannot file stays where it is, so the agent can add it with `store` (`new`
     or the `key` of a work without PDF, plus `pdf`)
   - One writer per project: the whole import holds the project lock (`common.locks.hold_project`) on a project on a
-    local file system; every file is written through the project's
+    supported file system; every file is written through the project's
     slot (`common.paths.SLOT`) by the atomic writers, per PDF in the order PDF copy, record, so a PDF counts
     as filed only once its record holds it
   - Rerun after an interruption: a copy below `pdfs/` that no work declares and that holds a PDF's bytes is that PDF's
@@ -196,7 +196,7 @@ class _Filing:
         """
         loaded = store.load_project(project)
         self.project, self.slot, self.cache = project, project / common.paths.SLOT, cache
-        self.limit = keys.pdf_name_limit(common.paths.shared(project).name)
+        self.limit = keys.pdf_name_limit(common.paths.shared(project).name, common.system.above(project))
         self.settings, self.taxonomy, self.resources, self.exclusions = loaded.settings, loaded.taxonomy, loaded.resources, loaded.exclusions
         self.works: dict[str, schema.Work] = dict(loaded.works)
         found = project_pdfs.pdf_files(project)
@@ -559,12 +559,12 @@ def import_pdfs(  # noqa: PLR0913 - the project, the PDFs, the cache, the key's 
     Parameters
     ----------
     project : Path
-        Project folder on a local file system; PDFs are filed in `<project>/pdfs/`.
+        Project folder on a supported file system; PDFs are filed in `<project>/pdfs/`.
     pdfs : Sequence[Path]
         PDF files and folders, a folder read recursively for files of suffix `.pdf` in sorted order; none takes the
         project's `inbox/` and `fetched/` (module Notes).
     cache : Path
-        Existing cache folder outside every project folder on a local file system (`sources_identify` Notes).
+        Existing cache folder outside every project folder on a supported file system (`sources_identify` Notes).
     env : Mapping[str, str]
         Environment that may hold `OPENALEX_API_KEY`; without it the shared quota applies.
     env_file : Path | None
@@ -585,7 +585,7 @@ def import_pdfs(  # noqa: PLR0913 - the project, the PDFs, the cache, the key's 
     ValueError
         If the project does not load; nothing is written in the project then.
     RuntimeError
-        If the project or the cache folder lies on no local file system, the cache folder lies inside a project, or
+        If the project or the cache folder lies on no supported file system, the cache folder lies inside a project, or
         another holder holds the project lock (`common.locks`).
     FileExistsError
         If `reports` or `pdfs` is no folder.
@@ -593,7 +593,7 @@ def import_pdfs(  # noqa: PLR0913 - the project, the PDFs, the cache, the key's 
         If a write fails; a rerun takes the PDFs not filed yet (module Design principles).
 
     """
-    common.locks.require_local(project)
+    common.locks.require_supported(project)
     given, archives = _given(project, pdfs)  # before anything is written
     client = identify.cache_client(cache, env, transport)
     with common.locks.hold_project(project, _HELD):

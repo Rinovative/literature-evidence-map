@@ -1,10 +1,10 @@
 """Refresh and check what the README and GitHub Pages show of the published projects: the pictures and the notice behind PDF links.
 
 Responsibilities:
-  - `pictures`: open the demo page in headless Chromium and write `network-overview.png` (the whole map, cut to its
-    content), `network-paper.png` (a selected paper, light theme), `network-quotes.png` (its statements with their
-    quotes), `architecture-drawing.png` (the last stage with a chosen block, light theme) and `architecture-block.png`
-    (the explanation of that block) into `docs/images/`
+  - `pictures`: open the demo page in headless Chromium, in its dark theme, and write `network-overview.png` (the whole
+    map, cut to its content), `network-paper.png` (a selected paper), `network-quotes.png` (its statements with their
+    quotes), `architecture-drawing.png` (the last stage with a chosen block) and `architecture-block.png` (the
+    explanation of that block) into `docs/images/`
   - `check`: follow every PDF link of the demo and the examples and four other missing paths, by default on a fake host that
     serves `docs/` as GitHub Pages does, with `--live` on the published site, and compare each notice with `docs/404.html`'s
     task: the place of the PDF, its page and the free copy, or the generic text
@@ -15,7 +15,8 @@ Design principles:
   - Without `--live` nothing leaves the machine: every request to the fake host is answered from the checkout
 
 This module does NOT:
-  - Build the demo or the examples, or copy their outputs into `docs/` (`docs/development.md`, section Demo and examples)
+  - Build the demo or the examples, copy their outputs into `docs/`, or draw the README's slide and sheet
+    (`docs/development.md`, section Demo and examples)
 
 Notes:
   Usage (from the checkout, with the development dependencies and playwright's Chromium):
@@ -81,10 +82,9 @@ def _first_card(image: Image.Image) -> Image.Image:
 
 
 def _architecture(browser: Browser, errors: list[str], url: str, width: int) -> Page:
-    """Return the page on the architecture tab in the light theme, its last stage and the denoising network chosen."""
+    """Return the page on the architecture tab, its last stage and the denoising network chosen."""
     page = _open(browser, errors, url, width, 1000)
     page.add_style_tag(content=".mapCorner{display:none!important}")
-    page.click("#themeToggle")
     page.click('[data-map-layout="architecture"]')
     page.select_option("#archStageSelect", "S4")
     page.click('[data-block="network"]')
@@ -96,14 +96,14 @@ def pictures() -> int:
     """Write the pictures of the README; return 1 on a page error, before anything is written."""
     url, errors = (DOCS / DEMO).as_uri(), list[str]()
     result = '#info [data-check-item$="claims.result"] .moreLocators summary'
-    opened = ("#themeToggle", "#info .checkPanel > summary", "#info [data-check-group=statements] > summary", result)
+    opened = ("#info .checkPanel > summary", "#info [data-check-group=statements] > summary", result)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         overview = _open(browser, errors, url, 2400, 1300)
         overview.add_style_tag(content=".mapCorner{display:none!important}")
         shots = {
             "network-overview.png": _around_content(_shot(overview, "#visual")),
-            "network-paper.png": _shot(_open(browser, errors, url + PAPER, 1440, 1000), None, ("#themeToggle",)),
+            "network-paper.png": _shot(_open(browser, errors, url + PAPER, 1440, 1000), None),
             "network-quotes.png": _first_card(_shot(_open(browser, errors, url + PAPER, 1100, 1000), "#info", opened)),
             "architecture-drawing.png": _around_content(_shot(_architecture(browser, errors, url, 1440), "#visual")),
             "architecture-block.png": _shot(_architecture(browser, errors, url, 1100), "#info"),

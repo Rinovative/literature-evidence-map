@@ -47,6 +47,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from literature_evidence_map import common
+
 MAX_KEY = 76  # characters of a key; key plus ".pdf" then always fits into MAX_PDF_NAME
 MAX_PDF_NAME = 120  # characters of a PDF name including ".pdf", more than which nobody reads
 MAX_PART = 24  # characters of the folder name of a cluster or sub-theme (`folder_name`)
@@ -56,10 +58,11 @@ NO_YEAR_LABEL = "n.d."  # year of a citation label without year
 
 _PDF_SUFFIX = ".pdf"
 _MIN_PDF_NAME = MAX_KEY + len(_PDF_SUFFIX)
-# Windows and Office open no path beyond 259 characters. A PDF's path is `C:\Users\<20>\Downloads\` (40), the project's
-# name twice, since unpacking a ZIP of the shared folder may put a folder of its name around it, `pdfs\`, `02_<cluster>\`,
-# `02.03_<sub-theme>\`, `<tier>\` (up to 4) and the name.
-_PATH_ROOM = 259 - 40 - len("//pdfs/") - len("02_/02.03_/") - 2 * MAX_PART - len("Tier/")
+# Windows and Office open no path beyond `common.system.LONGEST_PATH`. A PDF's path is the folder the project lies in, at least
+# `C:\Users\<20>\Downloads\` for one that is passed on, the project's name twice (unpacking a ZIP of the shared folder may put
+# a folder of its name around it, too), `pdfs\`, `02_<cluster>\`, `02.03_<sub-theme>\`, `<tier>\` (up to 4) and the name.
+_DOWNLOADS = 40
+_PATH_ROOM = common.system.LONGEST_PATH - len("//pdfs/") - len("02_/02.03_/") - 2 * MAX_PART - len("Tier/")
 _ET_AL = "etal"
 _YEARS = range(1000, 10000)  # four digits: the cut at MAX_KEY then always keeps the year and its collision suffix
 _TRANSLITERATION = str.maketrans(
@@ -279,12 +282,14 @@ def _suffix(number: int) -> str:
     return letters
 
 
-def pdf_name_limit(project_name: str) -> int:
-    """Return the most characters a PDF name of the project has, so that its path opens on Windows below `Downloads` (`_PATH_ROOM`).
+def pdf_name_limit(project_name: str, above: int = 0) -> int:
+    """Return the most characters a PDF name of the project has, so that its path opens on Windows (`_PATH_ROOM`).
 
-    At most `MAX_PDF_NAME`; at least a key with `.pdf`, which a project name of up to 34 characters leaves room for.
+    It opens below `Downloads` and, with the characters `above` the project folder (`common.system.above`), where the project
+    lies. At most `MAX_PDF_NAME`; at least a key with `.pdf`, for which a project name of up to 34 characters leaves room below
+    `Downloads`, and one of 18 characters in a folder of up to 71.
     """
-    return min(MAX_PDF_NAME, max(_MIN_PDF_NAME, _PATH_ROOM - 2 * len(project_name)))
+    return min(MAX_PDF_NAME, max(_MIN_PDF_NAME, _PATH_ROOM - max(_DOWNLOADS, above) - 2 * len(project_name)))
 
 
 def _pdf_name(key: str, rest: list[str], reserved: Reservations, limit: int) -> str:

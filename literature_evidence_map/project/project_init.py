@@ -17,7 +17,7 @@ Design principles:
     project's name never starts with a dot, so no project is ever taken for such a leftover
   - The staged project has its final name already, inside the private folder, since its shared folder has that name
   - The new folder's parent must exist, lie outside every project (`common.locks.require_outside`) and on a local file
-    system (`common.locks.require_local`, the check every writer of the project makes), else nothing is created
+    system (`common.locks.require_supported`, the check every writer of the project makes), else nothing is created
 
 This module does NOT:
   - Fill the taxonomy, tiers or matrices, import PDFs or search (the agent and the other commands do)
@@ -81,7 +81,7 @@ def init_project(folder: Path, title: str, language: schema.Language) -> None:
     FileNotFoundError
         If the folder's parent does not exist.
     common.locks.LockError
-        If the parent lies inside a project folder or on no local file system (`common.locks.require_local`); before
+        If the parent lies inside a project folder or on no supported file system (`common.locks.require_supported`); before
         anything is written.
     ValueError
         If the folder name is not made of 1 to `MAX_NAME` ASCII letters, digits, `_` and `-`, a letter or digit first, or is that
@@ -102,7 +102,7 @@ def init_project(folder: Path, title: str, language: schema.Language) -> None:
         msg = f"{folder.parent} is no existing folder; create it first"
         raise FileNotFoundError(msg)
     common.locks.require_outside(parent)
-    common.locks.require_local(parent)  # every writer of the project refuses a folder there, so the project is not created
+    common.locks.require_supported(parent)  # every writer of the project refuses a folder there, so the project is not created
     target = parent / folder.name
     prefix = f".{folder.name}.init-"
     for left in parent.glob(f"{glob.escape(prefix)}*"):  # of a killed run: nothing but the empty template

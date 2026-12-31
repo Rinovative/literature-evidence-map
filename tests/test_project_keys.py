@@ -6,7 +6,7 @@ Responsibilities:
     unique PDF names next to existing works; a folder name (umlauts and spaces, the cut at a word boundary, the refusal of
     a text without ASCII letter or digit)
   - Check the PDF name limit of a project name's length, and that the longest path of a PDF below `Downloads` then stays
-    within the 259 characters Windows opens
+    within the 259 characters Windows opens, as in a deeper project folder
   - Check the label format by one to four families and a missing year, its read-back in any script, the key authors of
     the families and the refusal of families whose label would not read back
 
@@ -238,11 +238,16 @@ def test_the_pdf_name_limit_shrinks_with_the_project_name_down_to_a_key(length: 
     assert keys.pdf_name_limit("p" * length) == limit
 
 
-@pytest.mark.parametrize("length", [18, 34])
-def test_the_longest_pdf_path_of_a_passed_on_project_opens_on_windows(length: int) -> None:
-    name, section, pdf = "p" * length, keys.folder_name("s" * 40), "f" * keys.pdf_name_limit("p" * length)
-    parts = ["C:", "Users", "u" * 20, "Downloads", name, name, "pdfs", f"02_{section}", f"02.03_{section}", "Tier", pdf]
-    assert len("\\".join(parts)) <= 259  # the name twice: unpacking a ZIP may put a folder of its name around the shared one
+@pytest.mark.parametrize(
+    ("folder", "length"),
+    [(f"C:\\Users\\{'u' * 20}\\Downloads\\", 18), (f"C:\\Users\\{'u' * 20}\\Downloads\\", 34), (f"C:\\Users\\{'u' * 61}\\", 18)],
+    ids=["downloads", "long-name", "deep"],
+)
+def test_the_longest_pdf_path_of_a_project_opens_on_windows(folder: str, length: int) -> None:
+    name, section = "p" * length, keys.folder_name("s" * 40)
+    pdf = "f" * keys.pdf_name_limit(name, len(folder))
+    parts = [name, name, "pdfs", f"02_{section}", f"02.03_{section}", "Tier", pdf]
+    assert len(folder + "\\".join(parts)) <= 259  # the name twice: unpacking a ZIP may put a folder of its name around the shared one
 
 
 def test_pdf_name_is_the_bare_key_when_nothing_more_fits() -> None:

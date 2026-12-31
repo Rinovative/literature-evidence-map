@@ -283,7 +283,7 @@ def test_a_folder_without_records_project_yaml_is_no_project_folder_for_the_load
     with pytest.raises(FileNotFoundError, match=r"is not a project folder: records/project\.yaml is missing"):
         entry(tmp_path)
     created = sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*"))
-    assert created == (["records"] if layout == "empty-records" else [])  # nothing created: no records/.lock
+    assert created == (["records"] if layout == "empty-records" else [])  # nothing created: no lock file
 
 
 @pytest.mark.parametrize("entry", [store.load_project, _hold], ids=["load", "lock"])
@@ -423,14 +423,15 @@ from literature_evidence_map import common
 from literature_evidence_map.project import project_store as store
 
 project, step, when, key = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
-publish = getattr(os, step)
+module = os if step == "replace" else common.system
+publish = getattr(module, step)
 
 def killing(*args):
     if when == "after":
         publish(*args)
     os._exit(9)  # no cleanup runs, as after a kill; Windows has no SIGKILL
 
-setattr(os, step, killing)
+setattr(module, step, killing)
 with common.locks.hold_project(project, "a writer killed around its publication"):
     slot = project / common.paths.SLOT
     if step == "replace":
@@ -441,7 +442,7 @@ with common.locks.hold_project(project, "a writer killed around its publication"
 """
 
 
-@pytest.mark.parametrize(("step", "when"), [("replace", "before"), ("replace", "after"), ("link", "before"), ("link", "after")])
+@pytest.mark.parametrize(("step", "when"), [("replace", "before"), ("replace", "after"), ("name_new", "before"), ("name_new", "after")])
 def test_a_writer_killed_around_its_publication_leaves_old_or_new_bytes_and_the_next_holder_clears_its_slot(
     project_dir: Path, step: str, when: str
 ) -> None:
@@ -467,9 +468,9 @@ def test_a_writer_killed_around_its_publication_leaves_old_or_new_bytes_and_the_
         if not published:
             assert store.parse_yaml(slot.read_text(encoding="utf-8"))["legacy_id"] == "W9"  # the whole payload, written before the rename
     else:
-        assert (report.exists(), slot.read_text(encoding="utf-8")) == (published, "complete report\n")
-        if published:
-            assert os.path.samestat(slot.stat(), report.stat())  # the link's two names of one inode
+        whole = report if published else slot
+        assert (report.exists(), whole.read_text(encoding="utf-8")) == (published, "complete report\n")
+        assert slot.exists() is (not published or sys.platform == "linux")  # there a link leaves the slot's name
     with locks.hold_project(project_dir, "the next writer"):
         assert not slot.exists()
     assert store.load_project(project_dir).works[ALPHA].legacy_id == ("W9" if step == "replace" and published else "W1")

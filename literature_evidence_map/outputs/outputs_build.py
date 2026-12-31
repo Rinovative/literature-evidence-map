@@ -2,7 +2,7 @@
 
 Responsibilities:
   - Refuse a cache inside a project (`common.locks.require_outside`) before anything is locked or written
-  - Hold the project lock (`common.locks.hold_project`, on a local file system) from the one load of the project to the
+  - Hold the project lock (`common.locks.hold_project`, on a supported file system) from the one load of the project to the
     last publication, so every output shows one state of the project
   - Right after the load, move the PDFs into the folders of the sorting (`project_pdfs.file_pdfs`), so a taxonomy edit
     made directly in the records is followed, and pass page, workbook and deck each PDF's path below `pdfs/` by name
@@ -145,11 +145,11 @@ def _write_state(folder: Path, state: BuildState) -> None:
 
 
 def _keep(path: Path, now: dt.datetime) -> Path:
-    """Give the file the further name `<stem>_edited_<stamp><suffix>`, never one in use, and return it."""
+    """Give the file the name `<stem>_edited_<stamp><suffix>`, never one in use, and return it; `publish` then writes the output anew."""
     stem = f"{path.stem}_edited_{now.strftime(_STAMP)}"
     names = itertools.chain([stem], (f"{stem}-{number}" for number in itertools.count(2)))
     kept = next(free for name in names if not os.path.lexists(free := path.with_name(f"{name}{path.suffix}")))
-    common.system.retry(lambda: os.link(path, kept), path)  # unlike a rename it fails on an existing name, and the output is never missing
+    common.system.retry(lambda: common.system.name_new(path, kept), path)
     common.files.sync_folder(path.parent)  # durable before the old name is replaced
     return kept
 
@@ -222,7 +222,7 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
     Parameters
     ----------
     project : Path
-        Project folder on a local file system; its real path is locked, loaded and written into.
+        Project folder on a supported file system; its real path is locked, loaded and written into.
     cache : Path
         Existing cache folder outside every project, whose `pages/` serves the deck's page texts.
     now : datetime.datetime
@@ -243,13 +243,13 @@ def build_outputs(project: Path, cache: Path, *, now: dt.datetime, date: dt.date
         entry that is no regular file, the table of translations is unreadable, the deck's slide template is no file
         inside the project, or a builder refuses; before any file is replaced.
     common.locks.LockError
-        If the cache lies inside a project folder, another writer holds the project lock, the project lies on no local
+        If the cache lies inside a project folder, another writer holds the project lock, the project lies on no supported
         file system, or the process's temporary folder lies inside a project folder.
 
     """
     common.locks.require_outside(cache)
     folder = Path(os.path.realpath(project))
-    common.locks.require_local(folder)
+    common.locks.require_supported(folder)
     with common.locks.hold_project(folder, HELD):
         loaded = store.load_project(folder)
         pdfs.file_pdfs(folder, loaded)

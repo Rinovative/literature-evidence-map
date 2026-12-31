@@ -17,7 +17,7 @@ Responsibilities:
     error or a SystemExit; that of two signals noted in one block the first decides the exit
 
 Design principles:
-  - The publication step (`os.replace` or `os.link`) is replaced by a fake that raises the signal in the process and then
+  - The publication step (`os.replace` or `common_system.name_new`) is replaced by a fake that raises the signal in the process and then
     fails, so the signal only reaches the handler of the publication
   - The test installs handlers of its own for both signals (SystemExit(128 + signal), as the recovery script does), so a
     signal the publication fails to defer ends the test, never the test runner
@@ -31,7 +31,7 @@ import signal
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import NoReturn
 
 import pytest
@@ -179,9 +179,13 @@ def test_sync_tree_flushes_every_file_and_folder_of_a_tree_each_folder_after_its
 
 @pytest.mark.usefixtures("stopping_handlers")
 @pytest.mark.parametrize("signum", _SIGNALS, ids=["sigterm", "sigint"])
-@pytest.mark.parametrize(("publish", "step"), [(common.files.replace_text, "replace"), (common.files.write_new_text, "link")])
+@pytest.mark.parametrize(
+    ("publish", "step"),
+    [(common.files.replace_text, (os, "replace")), (common.files.write_new_text, (common.system, "name_new"))],
+    ids=["replace", "new"],
+)
 def test_a_signal_during_a_failing_publication_still_exits_after_cleanup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publish: Callable[[Path, str], None], step: str, signum: signal.Signals
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publish: Callable[[Path, str], None], step: tuple[ModuleType, str], signum: signal.Signals
 ) -> None:
     def fail(_source: str, _target: Path) -> None:
         signal.raise_signal(signum)  # handled synchronously by the handler the publication installed
@@ -189,7 +193,7 @@ def test_a_signal_during_a_failing_publication_still_exits_after_cleanup(
         raise OSError(msg)
 
     before = signal.getsignal(signum)
-    monkeypatch.setattr(os, step, fail)
+    monkeypatch.setattr(*step, fail)
     with pytest.raises(SystemExit) as caught:
         publish(tmp_path / "file.txt", "text")
     assert caught.value.code == 128 + signum
