@@ -48,7 +48,7 @@ import os
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 
 import yaml
@@ -301,7 +301,7 @@ def _read_taxonomy(folder: Path, errors: list[str]) -> tuple[Taxonomy, set[str]]
     return taxonomy, unloaded
 
 
-def _read_records[R: (schema.Work, schema.Resource)](folder: Path, name: Path, model: type[R], errors: list[str]) -> dict[str, R | None]:
+def _read_records[R: (schema.Work, schema.Resource)](folder: Path, name: PurePosixPath, model: type[R], errors: list[str]) -> dict[str, R | None]:
     """Read every `<key>.yaml` of a record folder (`name`, relative to the project folder); any other entry is refused.
 
     Returns every file by its name without `.yaml`, never by the key it holds: its record, or None when it did not load. A

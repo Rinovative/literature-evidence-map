@@ -11,8 +11,8 @@ Responsibilities:
     calls before it locks or reads anything
 
 Design principles:
-  - Every name is a path relative to the project folder, so a message names the path the user finds; no other module spells
-    a project path literally
+  - Every name is a path relative to the project folder, so a message names the path the user finds, written with `/` on
+    every system; no other module spells a project path literally
   - A project has one name, the project folder's: the shared folder and the outputs carry it, so a passed-on folder says
     what it is; a project folder renamed without its shared folder is refused, not given a second, empty one
   - A folder is a project folder iff `PROJECT_FILE` is a file; a reader or writer takes it only with a real `RECORDS`
@@ -24,13 +24,13 @@ This module does NOT:
 """
 
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-OUTPUTS = Path("outputs")  # in the shared folder: built outputs and `.bib` cuts, beside `PDFS`, so their links `../pdfs/<name>` reach the PDFs
-PDFS = Path("pdfs")  # in the shared folder: the filed PDFs, named by work key, in the folders of their topic clusters (`project.pdfs`)
-INBOX = Path("inbox")  # the PDFs the user adds
+OUTPUTS = PurePosixPath("outputs")  # in the shared folder: outputs and `.bib` cuts, beside `PDFS`, so their links `../pdfs/<name>` reach the PDFs
+PDFS = PurePosixPath("pdfs")  # in the shared folder: the filed PDFs, named by work key, in the folders of their topic clusters (`project.pdfs`)
+INBOX = PurePosixPath("inbox")  # the PDFs the user adds
 ZOTERO = INBOX / "zotero"  # the PDFs `collect` takes from the user's Zotero library
-RECORDS = Path("records")  # everything the tool and the agent keep
+RECORDS = PurePosixPath("records")  # everything the tool and the agent keep
 PROJECT_FILE = RECORDS / "project.yaml"  # the file that makes a folder a project folder
 TAXONOMY = RECORDS / "taxonomy"
 WORKS = RECORDS / "works"

@@ -9,7 +9,7 @@ Responsibilities:
 Design principles:
   - The repository files are read where they stand; the project of the command tests is written by `write_record` from
     the settings of test_sources_identify, so no fixture file is versioned
-  - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
+  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the vocabulary merge itself (test_project_vocabulary) or the other commands (their source tests)
@@ -37,11 +37,8 @@ SKILL = PLUGIN / "skills" / "literature-evidence-map"
 
 
 @pytest.fixture
-def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Return a project without works whose areas and methods hold one current and one retired entry, on a local lock."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
+def demo(tmp_path: Path) -> Path:
+    """Return a project without works whose areas and methods hold one current and one retired entry."""
     folder = tmp_path / "demo"
     for name in ("taxonomy", "works", "resources"):
         (folder / "records" / name).mkdir(parents=True)

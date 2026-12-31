@@ -91,6 +91,7 @@ import os
 import re
 import socket
 import string
+import sys
 from collections import Counter
 from collections.abc import Container, Iterator, Sequence
 from dataclasses import dataclass
@@ -127,6 +128,8 @@ _UNSPACED = re.compile(
 )
 UNMAPPED = re.compile("[\ue000-\uf8ff\ufffd]")  # private use area and replacement character
 _LAST_BMP = 0xFFFF  # the text range loses every character above the Basic Multilingual Plane
+_CUT = re.compile("[\ud400-\ud7ff]")  # where Windows shows a letter of a formula (U+1D400 to U+1D7FF), cut to 16 bits: Korean syllables
+_KOREAN = re.compile("[\uac00-\ud3ff]")  # the Korean syllables no cut letter reads as; no page of 895 papers held only other ones
 
 type Recovery = Literal["repaired", "recovered", "has_text", "nothing_recognised"]
 
@@ -154,6 +157,16 @@ class PageTexts:
     pages_sha256: str
 
 
+def _cuts(shown: str) -> bool:
+    """Return whether the characters of `_CUT` in a text range are cut letters of formulas: on Windows, on a page without other Korean."""
+    return sys.platform == "win32" and not _KOREAN.search(shown)
+
+
+def _range(shown: str) -> str:
+    """Return the text range of a page as every system gives it: Linux and macOS lose the letters Windows cuts."""
+    return _CUT.sub("", shown) if _cuts(shown) else shown
+
+
 def _extract(data: bytes, sha256: str) -> PageTexts:
     """Read the text of every page of the PDF bytes."""
     document = pdfium.PdfDocument(data)
@@ -164,7 +177,7 @@ def _extract(data: bytes, sha256: str) -> PageTexts:
             try:
                 textpage = page.get_textpage()
                 try:
-                    pages.append(textpage.get_text_range())
+                    pages.append(_range(textpage.get_text_range()))
                 finally:
                     textpage.close()
             finally:
@@ -202,7 +215,8 @@ def _repaired_page(textpage: Any) -> tuple[str, bool] | None:  # noqa: ANN401 - 
     `SEPARATOR_DROP`, so a page of genuine letters that copy the signature sends the whole PDF to OCR.
     """
     handle = textpage.raw
-    text = textpage.get_text_range()
+    whole = textpage.get_text_range()
+    text, cuts = _range(whole), _cuts(whole)
     shown: list[tuple[str, bytes]] = []
     nuls: dict[int, bytes] = {}  # the font of each NUL without a text index, by its character index
     paired: Counter[bytes] = Counter()  # per font the letters shown right after such a NUL of the same font
@@ -211,7 +225,7 @@ def _repaired_page(textpage: Any) -> tuple[str, bool] | None:  # noqa: ANN401 - 
         if pdfium_c.FPDFText_GetTextIndexFromCharIndex(handle, index) < 0:
             if char == "\0":
                 nuls[index] = _font(handle, index)
-        elif ord(char) <= _LAST_BMP:
+        elif ord(char) <= _LAST_BMP and not (cuts and _CUT.match(char)):
             font = _font(handle, index)
             shown.append(("\ufffe" if char == _HYPHEN_MARK else char, font))
             paired[font] += not char.isspace() and nuls.get(index - 1) == font
@@ -253,7 +267,7 @@ def _repaired(data: bytes, sha256: str) -> PageTexts | None:
             try:
                 textpage = page.get_textpage()
                 try:
-                    layer.append(textpage.get_text_range())
+                    layer.append(_range(textpage.get_text_range()))
                     repaired = _repaired_page(textpage)
                 finally:
                     textpage.close()

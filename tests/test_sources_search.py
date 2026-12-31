@@ -154,14 +154,6 @@ def ledger_files(project: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in (project / "records" / "candidates").glob("*.yaml")}
 
 
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the project lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
-
-
 # ---------------------------------------------------------------- query runs
 W2 = work(
     2,

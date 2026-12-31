@@ -24,7 +24,6 @@ from test_outputs_graph_page import browser as browser  # noqa: PLC0414 - the mo
 from test_outputs_xlsx import ALPHA, BETA, _write_project
 
 from literature_evidence_map import cli
-from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_missing as missing
 from literature_evidence_map.project import project_schema as schema
@@ -44,11 +43,8 @@ def _work(number: int, title: str = "Work", publisher: str | None = None, *, cor
 
 
 def test_the_command_writes_a_list_and_a_page_of_the_works_without_a_pdf_in_place_of_the_previous(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(locks, "MOUNTS", mounts)
     folder = _write_project(tmp_path / "project")  # Alpha with a PDF, Beta without
     for left_out in ([], [schema.Exclusion(id=BETA, reason="not readable", until_pdf=True)]):
         store.write_record(folder / "records/exclusions.yaml", left_out)

@@ -19,7 +19,7 @@ Responsibilities:
 
 Design principles:
   - `match` is tested on page texts given as strings; the run on a small project whose page texts lie in the cache
-  - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
+  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the quote check, the title letters or the heading rule themselves (their own tests)
@@ -28,6 +28,7 @@ This module does NOT:
 import hashlib
 import json
 import re
+import shlex
 import urllib.parse
 from collections.abc import Mapping
 from pathlib import Path
@@ -37,7 +38,7 @@ import pytest
 import yaml
 from test_evidence_layout import _pdf, _raise
 
-from literature_evidence_map import cli, common, evidence
+from literature_evidence_map import cli, evidence
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.project import project_schema as schema
 from literature_evidence_map.project import project_store as store
@@ -416,11 +417,8 @@ def test_a_pdf_is_asked_only_where_glued_numbers_could_cite_and_brackets_cite_wh
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def project(tmp_path: Path) -> Path:
     """Return a project of five works, one excluded: Adler cites Brandt in its PDF, whose page texts lie in the cache beside the project."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
     folder, records = tmp_path / "project", tmp_path / "project" / "records"
     for path in (records / "taxonomy", records / "works", records / "resources", paths.pdfs(folder), tmp_path / "cache" / "pages"):
         path.mkdir(parents=True)
@@ -468,7 +466,8 @@ def test_a_run_sets_openalex_beside_the_pdf_and_writes_an_update_file_that_store
     assert cli.main(["cite-links", "--project", str(project), "--cache", str(cache)]) == 0  # answered from the cache of the run before
     printed = capsys.readouterr().out
     assert "proposed: 1\n" in printed
-    assert f"store --project {project} --cache {cache} {project / citations.UPDATE_FILE}\n" in printed
+    command = ["store", "--project", str(project), "--cache", str(cache), str(project / citations.UPDATE_FILE)]
+    assert f"{shlex.join(command)}\n" in printed
     assert _pairs(links.proven) == [(CITING, CITED)]
     assert links.confirmed == 1
     assert _pairs(links.openalex_only) == [(CITING, "2011_Ernst_Channel_flow")]

@@ -28,7 +28,6 @@ import pytest
 import test_project_architecture as architecture
 from test_outputs_xlsx import ALPHA, BETA, GAMMA, SETTINGS, VERIFIED, _edit_work, _enrich, _exclude, _write_project
 
-from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.outputs import outputs_translation as translation
 from literature_evidence_map.project import project_store as store
 
@@ -75,10 +74,8 @@ def written(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
-def project(written: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Return a copy of the project on a local file system by the test's mount table."""
-    (tmp_path / "mounts").write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(locks, "MOUNTS", tmp_path / "mounts")
+def project(written: Path, tmp_path: Path) -> Path:
+    """Return a copy of the project."""
     return shutil.copytree(written, tmp_path / "project")
 
 

@@ -66,6 +66,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.request import url2pathname
 
 import yaml
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -328,7 +329,11 @@ def _read_ris(path: Path, source: int, notes: list[str]) -> list[Entry]:
     entries: list[Entry] = []
     for record in records:
         title = _first(record, "TI", "T1", "CT")
-        files = [name.removeprefix("file://") for tag in ("L1", "L2", "L3", "L4") for name in record.get(tag, [])]
+        files = [
+            url2pathname(name.removeprefix("file://")) if name.startswith("file://") else name
+            for tag in ("L1", "L2", "L3", "L4")
+            for name in record.get(tag, [])
+        ]
         entries.append(
             _entry(
                 source,

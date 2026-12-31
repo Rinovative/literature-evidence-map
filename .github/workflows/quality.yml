@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -34,12 +34,12 @@ jobs:
           fi
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.11.7"
           enable-cache: true
@@ -64,7 +64,52 @@ jobs:
         run: uv run --no-sync python -m playwright install --with-deps chromium
 
       - name: Run tests
-        run: uv run --no-sync python -m pytest -q tests
+        shell: bash
+        run: |
+          # GitHub shows a log only to who is signed in; the annotation shows the failures to everyone.
+          uv run --no-sync python -m pytest -q tests 2>&1 | tee pytest.log || {
+            echo "::error title=Failed tests::$(grep -E '^(FAILED|ERROR|E  |tests/.*Error)|passed|failed' pytest.log | tail -n 200 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
 
       - name: Compile maintained Python
         run: uv run --no-sync python -m compileall -q literature_evidence_map scripts
+
+  # The suite on the other systems the tool runs on; the browser tests skip there, since the page is the same everywhere.
+  systems:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.7"
+          enable-cache: true
+
+      - name: Synchronize locked development environment
+        run: uv sync --locked --group dev
+
+      - name: Run tests
+        shell: bash
+        run: |
+          # GitHub shows a log only to who is signed in; the annotation shows the failures to everyone.
+          uv run --no-sync python -m pytest -q tests 2>&1 | tee pytest.log || {
+            echo "::error title=Failed tests::$(grep -E '^(FAILED|ERROR|E  |tests/.*Error)|passed|failed' pytest.log | tail -n 200 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
+
+      - name: Install the command as a user does and create a project
+        shell: bash
+        run: |
+          uv tool install --python 3.12 .
+          mkdir -p "$HOME/literature/projects" "$HOME/literature/.cache/pages"
+          tool="$(uv tool dir --bin)/literature-evidence-map"
+          "$tool" init --project "$HOME/literature/projects/Probe" --title "Prüfung für Zürich" --language de
+          "$tool" build --project "$HOME/literature/projects/Probe" --cache "$HOME/literature/.cache"
+          "$tool" status --project "$HOME/literature/projects/Probe"

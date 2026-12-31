@@ -273,7 +273,8 @@ Reading in full uses most of your plan. About ten papers fit in one session; a h
 
 ## Limits
 
-- Linux, or Windows with WSL (Linux inside Windows), on a local Linux disk, not a network drive or `C:`; no macOS. Tested with Claude Code.
+- Windows, macOS or Linux, on the computer's own disk: not on a network drive, a USB stick or in a folder that OneDrive or iCloud syncs. Tested with Claude Code.
+- On Windows close a workbook or deck before you build it again: Windows does not let an open file be replaced.
 - Projects and outputs in English or German only.
 - No logins or interface keys at publishers.
 - A search can miss work. OpenAlex sees the search phrases and looked-up titles.

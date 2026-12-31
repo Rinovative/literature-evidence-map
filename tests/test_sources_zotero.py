@@ -34,7 +34,7 @@ from typing import Any
 import pytest
 import yaml
 from test_project_update import SETTINGS, FakeApi, _pdf
-from test_sources_collect import HELD, _search, local_mounts, project  # noqa: F401 - the fixtures serve this module too
+from test_sources_collect import HELD, _search, project  # noqa: F401 - the fixture serves this module too
 
 from literature_evidence_map import cli
 from literature_evidence_map.common import common_paths as paths

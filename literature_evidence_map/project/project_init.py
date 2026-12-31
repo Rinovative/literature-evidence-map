@@ -11,9 +11,8 @@ Responsibilities:
   - Check that the staged folder loads (`project_store.load_project`) and publish it whole
 
 Design principles:
-  - All or nothing: the project is staged in a private folder beside the target, then published by claiming the
-    target with `mkdir` and one rename onto that claimed empty folder, so an entry that appears there meanwhile, an
-    empty folder included, refuses; on any failure the staging folder is removed and the claim released, and one that a
+  - All or nothing: the project is staged in a private folder beside the target, then published by one rename, unless an
+    entry appeared there meanwhile; on any failure the staging folder is removed, and one that a
     killed run left there goes with the next creation of the same name, when it holds nothing but that project. A
     project's name never starts with a dot, so no project is ever taken for such a leftover
   - The staged project has its final name already, inside the private folder, since its shared folder has that name
@@ -25,8 +24,8 @@ This module does NOT:
 
 """
 
-import contextlib
 import dataclasses
+import functools
 import glob
 import re
 import shutil
@@ -114,17 +113,10 @@ def init_project(folder: Path, title: str, language: schema.Language) -> None:
         draft = staging / folder.name
         _stage(draft, title, language)
         common.files.sync_tree(draft)
-        try:
-            target.mkdir()  # claims the name; any entry that appeared meanwhile refuses
-        except FileExistsError as error:
+        if target.exists(follow_symlinks=False):
             msg = f"{folder} appeared while the project was staged; nothing was published"
-            raise FileExistsError(msg) from error
-        try:
-            draft.rename(target)  # replaces only the empty folder claimed above
-        except BaseException:
-            with contextlib.suppress(OSError):
-                target.rmdir()
-            raise
+            raise FileExistsError(msg)
+        common.system.retry(functools.partial(draft.rename, target), target)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     common.files.sync_path(parent)

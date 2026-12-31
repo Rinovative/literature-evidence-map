@@ -135,7 +135,7 @@ def test_connections_is_a_top_level_command_that_prints_what_is_left_and_the_nex
         "refused, open again with the reason: 1",
         "  47 cases: why",
         "filed 1, open 2, refused 1",
-        "next: one writer agent on the model haiku answers P/list.txt; then run connections again",
+        f"next: one writer agent on the model haiku answers {Path('P/list.txt')}; then run connections again",
         "filed 2, open 0, refused 0",
         "next: run build, which draws the diagrams at the end of the deck",
     ]

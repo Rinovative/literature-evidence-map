@@ -149,7 +149,7 @@ def _keep(path: Path, now: dt.datetime) -> Path:
     stem = f"{path.stem}_edited_{now.strftime(_STAMP)}"
     names = itertools.chain([stem], (f"{stem}-{number}" for number in itertools.count(2)))
     kept = next(free for name in names if not os.path.lexists(free := path.with_name(f"{name}{path.suffix}")))
-    os.link(path, kept)  # unlike a rename it fails on an existing name, and the output is never missing
+    common.system.retry(lambda: os.link(path, kept), path)  # unlike a rename it fails on an existing name, and the output is never missing
     common.files.sync_folder(path.parent)  # durable before the old name is replaced
     return kept
 
@@ -176,7 +176,7 @@ def publish(folder: Path, state: BuildState, path: Path, data: bytes, now: dt.da
         The kept file (module Design principles), None when the previous one was unchanged or there was none.
 
     """
-    changed = path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() != state.outputs.get(path.name)
+    changed = path.exists() and hashlib.sha256(common.system.retry(path.read_bytes, path)).hexdigest() != state.outputs.get(path.name)
     kept = _keep(path, now) if changed else None
     common.files.replace_bytes(path, data, temporary=folder / common.paths.SLOT)
     state.outputs[path.name] = hashlib.sha256(data).hexdigest()

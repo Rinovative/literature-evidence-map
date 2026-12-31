@@ -61,11 +61,18 @@ def _exit_on_signal(signum: int, _frame: FrameType | None) -> None:
     raise SystemExit(128 + signum)
 
 
+def _cores() -> int:
+    """Return how many cores this process may use; only Linux tells a process its share."""
+    if sys.platform == "linux":
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
 def run(args: argparse.Namespace) -> int:
     """Recover each PDF in order and print its outcome; return 1 if any was refused."""
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, _exit_on_signal)
-    threads = min(len(os.sched_getaffinity(0)), MAX_THREADS)
+    threads = min(_cores(), MAX_THREADS)
     refused = False
     for pdf in args.pdfs:
         try:

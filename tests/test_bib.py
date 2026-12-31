@@ -16,7 +16,7 @@ Responsibilities:
 
 Design principles:
   - Works are validated records built here, the full `.bib` is rendered by the writer under test, and the project of
-    the subset is a folder with a `project.yaml`, on a local file system by the test's mount table
+    the subset is a folder with a `project.yaml`
 
 This module does NOT:
   - Test the build's lock and publication of the `.bib` or the check report's section (test_outputs_build,
@@ -30,7 +30,6 @@ from typing import Any
 import pytest
 
 from literature_evidence_map import cli
-from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.outputs import outputs_bib as bib
 from literature_evidence_map.outputs import outputs_bib_subset as bib_subset
@@ -174,15 +173,12 @@ def test_cited_keys_are_read_from_aux_tex_and_lists(tmp_path: Path, files: dict[
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Return a project folder on a local file system by the test's mount table, and its full `.bib` beside it."""
+def project(tmp_path: Path) -> Path:
+    """Return a project folder and its full `.bib` beside it."""
     folder = tmp_path / "project"
     (folder / paths.RECORDS).mkdir(parents=True)
     (folder / paths.PROJECT_FILE).write_text("", encoding="utf-8")
     paths.shared(folder).mkdir()
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(locks, "MOUNTS", mounts)
     (tmp_path / "demo.bib").write_bytes(bib.render({KEY: _work(), OTHER: _work(OTHER, year=None)}, "en")[0])
     return folder
 

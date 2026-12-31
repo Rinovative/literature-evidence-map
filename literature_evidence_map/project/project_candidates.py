@@ -51,7 +51,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -218,26 +218,25 @@ def _append(folder: Path, line: schema.Candidate | schema.CandidateHit) -> None:
     if created := not path.exists():
         common.files.ensure_folders(path.parent)
     data = line.model_dump_json(exclude_defaults=True).encode() + b"\n"
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o666)
-    try:
-        end = _end(descriptor)
-        os.ftruncate(descriptor, end)
-        if os.pwrite(descriptor, data, end) != len(data):
-            msg = f"{path}: the line of candidate {line.id} was not written whole"
-            raise OSError(msg)
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+    with path.open("a+b") as handle:  # every write goes to the end, which the truncation moved
+        handle.truncate(_end(handle))
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
     if created:
         common.files.sync_folder(path.parent)
 
 
-def _end(descriptor: int) -> int:
+def _end(handle: BinaryIO) -> int:
     """Return the position after the file's last line end: its size, unless an append was interrupted."""
-    end = os.fstat(descriptor).st_size
-    if end == 0 or os.pread(descriptor, 1, end - 1) == b"\n":
+    end = handle.seek(0, os.SEEK_END)
+    if end == 0:
+        return 0
+    handle.seek(end - 1)
+    if handle.read(1) == b"\n":
         return end
-    return os.pread(descriptor, end, 0).rfind(b"\n") + 1
+    handle.seek(0)
+    return handle.read().rfind(b"\n") + 1
 
 
 def record(folder: Path, ledger: Ledger, found: schema.Candidate) -> tuple[Outcome, Ledger]:

@@ -2,7 +2,7 @@
 Root package of literature-evidence-map.
 
 Provides:
-- common: shared file infrastructure (atomic publication of new and replaced files, `flock` locks of a project)
+- common: shared file infrastructure (atomic publication of new and replaced files, locks of a project)
 - evidence: PDF page text and quote verification (REFERENCE.md section 5)
 - extraction: inputs the agent steps share: folder containment, PDF page texts, the page file and the quote locator
   (REFERENCE.md section 3)

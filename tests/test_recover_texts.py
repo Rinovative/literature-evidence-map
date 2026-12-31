@@ -82,11 +82,13 @@ def test_the_recovery_uses_the_cores_the_process_may_use_but_at_most_the_bound(
     seen: list[int] = []
     monkeypatch.setattr(text, "recover_page_texts", lambda _pdf, _cache, *, threads, force: seen.append(threads) or str(force))
     monkeypatch.setattr(signal, "signal", lambda *_arguments: None)
-    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: set(range(cores)))
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: set(range(cores)), raising=False)  # asked on Linux only
+    monkeypatch.setattr(os, "cpu_count", lambda: cores)  # asked elsewhere
     assert cli.main(["recover-texts", "--cache", str(tmp_path), str(blank_pdf)]) == 0
     assert seen == [expected]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends a process without telling it")
 def test_sigterm_removes_the_lock_and_leaves_the_entry(blank_pdf: Path, tmp_path: Path) -> None:
     cache, started = tmp_path / "cache", tmp_path / "started"
     cache.mkdir()

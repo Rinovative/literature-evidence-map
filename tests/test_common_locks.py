@@ -1,4 +1,4 @@
-"""Tests of the `flock` locks of permanent lock files and of the local file system check.
+"""Tests of the locks of permanent lock files and of the local file system check.
 
 Responsibilities:
   - Check `hold`: it creates the lock file, yields its status and holds the lock until the block ends, leaving the file;
@@ -15,15 +15,12 @@ Responsibilities:
   - Check `temporary_folder`: the process temporary folder as `tempfile` gives it (TMPDIR), refused with `LockError` when
     it resolves into a project folder, through a symbolic link too; a set `TMPDIR`, `TEMP` or `TMP` inside a project
     refuses before `tempfile`, its folder not chosen yet, writes its probe file there
-  - Check `require_local` on mount tables of the test (a refusal raises `LockError`): a local type passes; the longest
-    mount point that is a prefix of the folder decides, a later line winning a tie (a remote mount on a local one refuses, a local mount on a remote
-    one passes), with octal escapes decoded and short lines skipped; a folder under no listed mount refuses
+  - Check that `require_local` refuses a file system outside `LOCAL_TYPES` with `LockError`, naming folder, type and mount
   - Offer `held`, a lock held by another process, to the tests of the lock's callers
 
 Design principles:
   - Another process holds or probes the lock, as a concurrent writer would, so a probe opens no descriptor of the file
-    in the process under test
-  - The mount table is a file of the test, so no result depends on the machine
+    in the process under test; it locks through `common_system.lock`, the lock of the machine that runs the test
 
 This module does NOT:
   - Test the callers' use of the project lock (test_sources_import and the tests of the other writers)
@@ -31,7 +28,6 @@ This module does NOT:
 
 import contextlib
 import errno
-import fcntl
 import os
 import re
 import subprocess
@@ -44,19 +40,20 @@ import pytest
 
 from literature_evidence_map.common import common_locks as locks
 from literature_evidence_map.common import common_paths as paths
+from literature_evidence_map.common import common_system as system
 
 _LOCK = "run.lock"  # the name of a lock file of the `hold` tests
-_HOLD = (
-    "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT); fcntl.flock(fd, fcntl.LOCK_EX); "
-    "print('locked', flush=True); sys.stdin.read()"
-)
-_PROBE = "import fcntl, os, sys; fcntl.flock(os.open(sys.argv[1], os.O_RDWR), fcntl.LOCK_EX | fcntl.LOCK_NB)"
+_ROOT = Path(__file__).resolve().parents[1]  # the other process imports the package from here
+_LOCKING = "import os, sys; from literature_evidence_map.common import common_system as system; "
+_HOLD = _LOCKING + "assert system.lock(os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)); print('locked', flush=True); sys.stdin.read()"
+_PROBE = _LOCKING + "sys.exit(not system.lock(os.open(sys.argv[1], os.O_RDWR)))"
 
 
 @contextlib.contextmanager
 def held(path: Path) -> Iterator[None]:
-    """Hold the `flock` lock of a file in another process while the block runs."""
-    holder = subprocess.Popen([sys.executable, "-c", _HOLD, str(path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)  # noqa: S603 - the test's own interpreter and code
+    """Hold the lock of a file in another process while the block runs."""
+    argv = [sys.executable, "-c", _HOLD, str(path)]
+    holder = subprocess.Popen(argv, cwd=_ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)  # noqa: S603 - the test's own interpreter and code
     try:
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "locked"
@@ -69,7 +66,7 @@ def held(path: Path) -> Iterator[None]:
 
 def _lockable(path: Path) -> bool:
     """Return whether another process can take the lock of the file right now."""
-    return subprocess.run([sys.executable, "-c", _PROBE, str(path)], check=False, capture_output=True).returncode == 0  # noqa: S603 - the test's own interpreter and code
+    return subprocess.run([sys.executable, "-c", _PROBE, str(path)], cwd=_ROOT, check=False, capture_output=True).returncode == 0  # noqa: S603 - the test's own interpreter and code
 
 
 @pytest.fixture
@@ -125,11 +122,14 @@ def test_hold_keeps_the_lock_while_another_descriptor_of_the_file_opens_and_clos
     with locks.hold(path, "a test"):
         os.link(path, alias)
         for other in (path, alias):  # the file itself and a hard link of it, as an input path of a holder could name it
-            other.read_bytes()
+            other.open("rb").close()  # not read: Windows lets nobody else read the locked byte
         assert not _lockable(path)
 
 
-@pytest.mark.parametrize("kind", ["dangling-link", "link-to-a-file", "folder", "fifo"])
+_FIFO = pytest.param("fifo", marks=pytest.mark.skipif(sys.platform == "win32", reason="Windows has no FIFO"))
+
+
+@pytest.mark.parametrize("kind", ["dangling-link", "link-to-a-file", "folder", _FIFO])
 def test_hold_refuses_a_lock_path_that_is_a_symbolic_link_or_no_regular_file_and_creates_nothing_through_it(tmp_path: Path, kind: str) -> None:
     path, target = tmp_path / "run" / ".apply.lock", tmp_path / "other" / "works" / "stray"  # a link there leads into another project
     path.parent.mkdir()
@@ -148,10 +148,10 @@ def test_hold_refuses_a_lock_path_that_is_a_symbolic_link_or_no_regular_file_and
 
 
 def test_hold_passes_any_other_lock_error_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_locks(*_: object) -> None:
+    def no_locks(_descriptor: int) -> bool:
         raise OSError(errno.ENOLCK, "no locks available")
 
-    monkeypatch.setattr(fcntl, "flock", no_locks)
+    monkeypatch.setattr(system, "lock", no_locks)
     with pytest.raises(OSError, match="no locks available") as caught, locks.hold(tmp_path / "lock", "a test"):
         pass
     assert caught.value.errno == errno.ENOLCK
@@ -237,26 +237,7 @@ def test_enclosing_project_finds_the_nearest_project_folder_through_symbolic_lin
     assert found == [project.resolve(), project.resolve(), project.resolve(), None]
 
 
-@pytest.mark.parametrize(
-    ("table", "refused"),
-    [
-        ("rootfs / ext4 rw 0 0", None),
-        ("rootfs / ext4 rw 0 0\npool {folder} zfs rw 0 0\nserver:/share {folder} nfs4 rw 0 0", "lies on nfs4 file system at"),
-        ("server:/share / nfs4 rw 0 0\na-short-line\npool {folder} zfs rw 0 0", None),
-        ("pool /elsewhere zfs rw 0 0", "lies on no known file system at ?"),
-    ],
-    ids=["local", "remote-on-local", "local-on-remote", "no-mount"],
-)
-def test_require_local_takes_the_type_of_the_longest_mount_point_of_the_folder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: str, refused: str | None
-) -> None:
-    folder = tmp_path / "a b"  # the table writes its space as the escape \040
-    folder.mkdir()
-    mounts = tmp_path / "mounts"
-    mounts.write_text(table.format(folder=os.path.realpath(folder).replace(" ", "\\040")) + "\n", encoding="utf-8")
-    monkeypatch.setattr(locks, "MOUNTS", mounts)
-    if refused is None:
-        locks.require_local(folder)
-    else:
-        with pytest.raises(locks.LockError, match=re.escape(refused)):
-            locks.require_local(folder)
+def test_require_local_names_the_folder_the_type_and_the_mount_of_a_refused_file_system(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "file_system", lambda _folder: ("/export", "nfs4"))
+    with pytest.raises(locks.LockError, match=re.escape(f"{tmp_path} lies on nfs4 file system at /export; a project lies on a local disk")):
+        locks.require_local(tmp_path)

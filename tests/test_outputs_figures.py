@@ -78,7 +78,7 @@ def test_figures_refuses_an_unknown_key_and_a_cache_in_a_project_or_without_fold
     for place, key, message in (
         (cache, "2020_Nobody_Knows", "no work of the project has the key 2020_Nobody_Knows"),
         (paths.outputs(project), FIRST, "lies inside the project folder"),
-        (project.parent / "missing", FIRST, "missing/pages"),
+        (project.parent / "missing", FIRST, str(Path("missing/pages"))),
     ):
         with pytest.raises(SystemExit) as exit_info:
             cli.main(["figures", "--project", str(project), "--cache", str(place), FIRST, key])

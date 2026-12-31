@@ -36,6 +36,7 @@ import contextlib
 import io
 import os
 import signal
+import sys
 import tempfile
 import traceback
 import zipfile
@@ -43,12 +44,16 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
+from . import common_system as system
+
 _SIGNALS = (signal.SIGTERM, signal.SIGINT)  # a Slurm cancellation or time limit, an interrupt
 _ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # the earliest zip member time, written for every member
 
 
 def sync_folder(folder: Path) -> None:
     """Flush the entries of a folder to disk (`fsync` of the directory), so a created, renamed or removed name survives a crash."""
+    if sys.platform == "win32":  # it flushes no folder
+        return
     descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(descriptor)
@@ -102,11 +107,8 @@ def sync_tree(folder: Path) -> None:
     """Flush every file and folder of a staged tree (`fsync`; a folder after its entries), before one rename publishes it."""
     for current, _, names in os.walk(folder, topdown=False):
         for name in names:
-            descriptor = os.open(Path(current) / name, os.O_RDONLY | os.O_NOFOLLOW)  # a staged tree holds no symbolic link
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+            with (Path(current) / name).open("r+b") as handle:  # Windows flushes only a file open for writing
+                os.fsync(handle.fileno())
         sync_folder(Path(current))
 
 
@@ -184,7 +186,7 @@ def _publish(path: Path, data: str | bytes, publish: Callable[[str, Path], objec
                 handle.write(data.encode("utf-8") if isinstance(data, str) else data)
                 handle.flush()
                 os.fsync(handle.fileno())  # the content is durable before its name is
-            publish(handle.name, path)
+            system.retry(lambda: publish(handle.name, path), path)
             sync_folder(path.parent)
         finally:
             Path(handle.name).unlink(missing_ok=True)  # a rename already moved it; after a link only this name goes

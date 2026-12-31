@@ -69,10 +69,22 @@ def test_replace_text_through_a_named_temporary_file_refuses_an_existing_one(tmp
     path, temporary, elsewhere = tmp_path / "file.txt", tmp_path / ".file.tmp", tmp_path / "elsewhere.txt"
     common.files.replace_text(path, "first", temporary=temporary)
     assert (path.read_text(encoding="utf-8"), [entry.name for entry in tmp_path.iterdir()]) == ("first", ["file.txt"])
-    temporary.symlink_to(elsewhere)  # a leftover or an alias under that name is never written through
+    if sys.platform == "win32":  # there an exclusive creation follows a link; `clear_slot` refuses one before
+        temporary.write_text("left", encoding="utf-8")
+    else:
+        temporary.symlink_to(elsewhere)  # a leftover or an alias under that name is never written through
     with pytest.raises(FileExistsError):
         common.files.replace_text(path, "second", temporary=temporary)
-    assert (path.read_text(encoding="utf-8"), temporary.is_symlink(), elsewhere.exists()) == ("first", True, False)
+    assert (path.read_text(encoding="utf-8"), temporary.exists(follow_symlinks=False), elsewhere.exists()) == ("first", True, False)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere an open file can be replaced")
+def test_a_file_open_in_another_program_is_named_and_stays_as_it_was(tmp_path: Path) -> None:
+    path = tmp_path / "map.xlsx"
+    path.write_bytes(b"old")
+    with path.open("rb"), pytest.raises(PermissionError, match=r"map\.xlsx is open in another program"):
+        common.files.replace_bytes(path, b"new", temporary=tmp_path / ".file.tmp")
+    assert {entry.name: entry.read_bytes() for entry in tmp_path.iterdir()} == {"map.xlsx": b"old"}
 
 
 def test_write_new_bytes_refuses_an_existing_path_and_replace_bytes_replaces_it(tmp_path: Path) -> None:
@@ -94,7 +106,8 @@ def test_replace_text_fsyncs_file_and_folder_and_keeps_the_old_content_when_the_
     fsync = os.fsync
     monkeypatch.setattr(os, "fsync", lambda descriptor: (synced.append(descriptor), fsync(descriptor)))
     common.files.replace_text(path, "new")
-    assert (path.read_text(encoding="utf-8"), len(synced)) == ("new", 2)  # the temporary file, then the folder
+    flushes = 1 if sys.platform == "win32" else 2  # the temporary file, then the folder, which Windows does not flush
+    assert (path.read_text(encoding="utf-8"), len(synced)) == ("new", flushes)
 
     def fail(_source: str, _target: Path) -> None:
         msg = "injected failure"
@@ -126,7 +139,7 @@ def test_ensure_folders_creates_what_is_missing_and_syncs_each_path_up_to_its_mo
         common.files.ensure_folders(tmp_path / "file")
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root opens every folder")
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="root opens every folder, and on Windows a mode closes none")
 @pytest.mark.parametrize("closed", ["unwritable-ancestor", "writable-ancestor", "the-folder"])
 def test_sync_path_ends_at_an_ancestor_it_can_neither_open_nor_write_and_refuses_any_other_folder_it_cannot_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closed: str
@@ -156,10 +169,12 @@ def test_sync_tree_flushes_every_file_and_folder_of_a_tree_each_folder_after_its
     synced, fsync = [], os.fsync
     monkeypatch.setattr(os, "fsync", lambda descriptor: (synced.append(os.fstat(descriptor).st_ino), fsync(descriptor)))
     common.files.sync_tree(tree)
-    inode = {path.name: path.stat().st_ino for path in [tree, *tree.rglob("*")]}
+    folders = sys.platform != "win32"  # Windows flushes no folder
+    inode = {path.name: path.stat().st_ino for path in [tree, *tree.rglob("*")] if folders or path.is_file()}
     assert sorted(synced) == sorted(inode.values())
-    assert synced.index(inode["tree"]) > max(synced.index(inode[name]) for name in ("a.txt", "sub"))
-    assert synced.index(inode["sub"]) > synced.index(inode["b.txt"])
+    if folders:
+        assert synced.index(inode["tree"]) > max(synced.index(inode[name]) for name in ("a.txt", "sub"))
+        assert synced.index(inode["sub"]) > synced.index(inode["b.txt"])
 
 
 @pytest.mark.usefixtures("stopping_handlers")

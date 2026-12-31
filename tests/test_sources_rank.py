@@ -79,14 +79,6 @@ def order(ranking: rank.Ranking) -> list[str]:
     return [item.candidate.id for item in ranking.ranked]
 
 
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the project lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
-
-
 @pytest.mark.parametrize(
     ("tiers", "excluded", "links"),
     [(True, (), [2, 1, 0, 4]), (False, (), [1, 1, 0, 3]), (True, (FIRST,), [0, 1, 0, 2])],  # with tiers, without, the first tier's work excluded

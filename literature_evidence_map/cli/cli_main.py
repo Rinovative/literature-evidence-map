@@ -4,7 +4,7 @@ Responsibilities:
   - Register `init`, `install-vocabulary`, `status`, `collect`, `import`, `search`, `candidates`, `fetch`, `texts`,
     `store`, `cite-links`, `figures`, `connections`, `translate`, `build`, `recover-texts`, `bib-refresh`, `bib-subset`, `missing`,
     `zotero-find` and `store-key` with the arguments their command modules add, and `--version`
-  - Parse the arguments and return the exit status of the chosen subcommand's handler
+  - Parse the arguments and return the exit status of the chosen subcommand's handler, its output in UTF-8 on every system
 
 Design principles:
   - Thin dispatch: each command module adds its own arguments and handler; the operations live in the domain packages
@@ -14,6 +14,8 @@ This module does NOT:
 """
 
 import argparse
+import io
+import sys
 from collections.abc import Sequence
 from importlib import metadata
 
@@ -79,5 +81,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the subcommand `argv` names (default: the process arguments) and return its exit status."""
+    for stream in (sys.stdout, sys.stderr):  # Windows gives a program behind a pipe its old code page, which lacks many characters
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
     return args.handler(args)

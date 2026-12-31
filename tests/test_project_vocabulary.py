@@ -8,7 +8,7 @@ Responsibilities:
 Design principles:
   - The project is written by `write_record` from the settings of test_sources_identify and two small vocabulary files,
     so no fixture file is versioned
-  - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
+  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the classification of works or how the outputs show it (test_outputs_xlsx)
@@ -28,14 +28,6 @@ from literature_evidence_map.project import project_vocabulary as vocabulary
 AREAS = [{"name": "Image synthesis", "description": "images"}, {"name": "Old area", "description": "d", "retired": True}]
 METHODS = [{"name": "Learned samplers", "description": "d"}, {"name": "Old method", "description": "d", "retired": True}]
 EDITING = {"name": "Image editing", "description": "editing"}
-
-
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
 
 
 @pytest.fixture

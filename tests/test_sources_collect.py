@@ -19,13 +19,15 @@ Responsibilities:
 
 Design principles:
   - The projects are written by `write_record`, the PDFs built by the helper of test_project_update; all content is invented
-  - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
+  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the request client, the store's own checks or the import
 """
 
 import itertools
+import shlex
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +36,7 @@ import yaml
 from test_project_update import SETTINGS, FakeApi, _pdf
 from test_sources_identify import TAXONOMY
 
-from literature_evidence_map import cli, common
+from literature_evidence_map import cli
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_schema as schema
@@ -45,14 +47,7 @@ from literature_evidence_map.sources import sources_http as http
 from literature_evidence_map.sources import sources_zotero as zotero
 
 HELD = "2018_Lee_Held_Work"
-
-
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the project lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
+_SIGN = ";" if sys.platform == "win32" else ":"  # a sign a `file` field escapes; Windows allows no colon in a file name
 
 
 def _project(folder: Path, works: list[dict[str, Any]], **settings: object) -> Path:
@@ -106,7 +101,7 @@ def _list(path: Path, *entries: dict[str, Any]) -> Path:
 
 def test_a_bib_file_gives_plain_titles_names_ids_and_the_named_pdf(project: Path, tmp_path: Path) -> None:
     (tmp_path / "files/1").mkdir(parents=True)
-    (tmp_path / "files/1/needle: one.pdf").write_bytes(_pdf(["text"]))
+    (tmp_path / f"files/1/needle{_SIGN} one.pdf").write_bytes(_pdf(["text"]))
     bib = tmp_path / "zotero.bib"
     bib.write_text(
         r"""@string{jf = "Journal, of Flow"}
@@ -122,14 +117,14 @@ def test_a_bib_file_gives_plain_titles_names_ids_and_the_named_pdf(project: Path
 }
 @online{preprint, title = "A {"}Quoted{"} Preprint", author = "Kim, Ann", date = {2021-03-04},
   eprint = {2103.00001v2}, eprinttype = {arXiv}, file = {files/1/gone.pdf}}
-""",
+""".replace(r"needle\:", rf"needle\{_SIGN}"),
         encoding="utf-8",
     )
     collected = _collect(project, bib)
     names = ["Józef Müller", "Ada van der Berg", "Flow and Team", "Eva Hošek"]
     needle = {"doi": "10.1000/a_b", "title": "The DNA of Öttinger's Straße & β-Flows, Part 2", "year": 2019, "authors": names}
     preprint = {"arxiv": "2103.00001", "title": 'A "Quoted" Preprint', "year": 2021, "authors": ["Ann Kim"]}
-    assert _entries(project) == [{"new": needle, "pdf": str(tmp_path / "files/1/needle: one.pdf")}, {"new": preprint}]
+    assert _entries(project) == [{"new": needle, "pdf": str(tmp_path / f"files/1/needle{_SIGN} one.pdf")}, {"new": preprint}]
     (source,) = collected.sources
     assert source.counts == {"resolved": 2}
     assert [note.split(" is ")[0] for note in source.notes] == ["entry broken at line 9", 'no PDF at files/1/gone.pdf («A "Quoted" Preprint»)']
@@ -167,11 +162,11 @@ def test_declared_strings_are_resolved_and_an_undeclared_one_is_noted_with_its_e
 
 def test_a_file_field_names_its_path_in_the_second_part_or_alone(project: Path, tmp_path: Path) -> None:
     (tmp_path / "files").mkdir()
-    for name in ("paper.pdf", "files/paper.pdf", "files/b: c.pdf", "files/alone.pdf"):
+    for name in ("paper.pdf", "files/paper.pdf", f"files/b{_SIGN} c.pdf", "files/alone.pdf"):
         (tmp_path / name).write_bytes(_pdf([name]))
     fields = [
         "paper.pdf:files/paper.pdf:application/pdf",  # Zotero, its label the name of another PDF beside the list
-        r":files/b\: c.pdf:PDF",  # JabRef
+        rf":files/b\{_SIGN} c.pdf:PDF",  # JabRef
         "files/alone.pdf",
         r"paper.pdf:C\:\\Users\\Ann\\paper.pdf:application/pdf",
         r":C:\Users\Ann\old.pdf:PDF",  # an older JabRef, nothing escaped
@@ -180,7 +175,7 @@ def test_a_file_field_names_its_path_in_the_second_part_or_alone(project: Path, 
     entries = [f"@article{{k{n}, title = {{T{n}}}, doi = {{10.1000/{n}}}, file = {{{value}}}}}\n" for n, value in enumerate(fields)]
     bib.write_text("".join(entries), encoding="utf-8")
     collected = _collect(project, bib)
-    paths = [tmp_path / "files/paper.pdf", tmp_path / "files/b: c.pdf", tmp_path / "files/alone.pdf"]
+    paths = [tmp_path / "files/paper.pdf", tmp_path / f"files/b{_SIGN} c.pdf", tmp_path / "files/alone.pdf"]
     assert [entry.get("pdf") for entry in _entries(project)] == [*map(str, paths), None, None]
     assert collected.sources[0].notes == [r"no PDF at C:\Users\Ann\paper.pdf («T3»)", r"no PDF at C:\Users\Ann\old.pdf («T4»)"]
 
@@ -435,9 +430,10 @@ def test_the_setting_serves_a_call_without_sources_and_the_update_file_passes_st
     assert printed[7] == "PDFs for import: 1"
     assert any(line.startswith(f"{tmp_path / 'refs.docx'}: not readable: write its works as a .yaml list") for line in printed)
     assert any(line.startswith(f"{tmp_path / 'nowhere'}: not readable: no such") for line in printed)
-    assert printed[-1].endswith(f" {tmp_path / 'cache'} {folder}")  # the import names the folder, the report its PDFs
+    assert printed[-1].endswith(f" {shlex.join([str(tmp_path / 'cache'), str(folder)])}")  # the import names the folder, the report its PDFs
     report = (project / "records/reports/collect.md").read_text(encoding="utf-8")
-    assert [name for name in ("held", "loose", "named") if f"{folder / 'deep' / name}.pdf" in report.partition("## PDFs")[2]] == ["loose"]
+    listed = report.partition("## PDFs")[2]  # the report writes each path as `repr` does
+    assert [name for name in ("held", "loose", "named") if repr(f"{folder / 'deep' / name}.pdf")[1:-1] in listed] == ["loose"]
     assert "its author list ends in «and others»" in report
     stored = update.store_files(project, tmp_path / "cache", [project / "records/reports/collect.yaml"], env={}, transport=FakeApi({}))
     assert [line.split(":")[0] for line in stored.lines] == [f"stored {HELD}", "new 2020_Kim_Named_Flows (unidentified)"]

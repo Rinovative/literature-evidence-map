@@ -16,8 +16,8 @@ Responsibilities:
 
 Design principles:
   - The project is read back through `load_project` and the ledger's `load`, the readers the other commands use
-  - The mount table is a file of the test outside `tmp_path` naming the root as local (or as NFS), so the check gives
-    the same answer on any machine
+  - The file system is the one the tests name (local by `conftest`, or NFS), so the check gives the same answer on any
+    machine
 
 This module does NOT:
   - Test the store's validation or the other commands on the new project
@@ -32,15 +32,6 @@ from literature_evidence_map import cli, common
 from literature_evidence_map.project import project_candidates as candidates
 from literature_evidence_map.project import project_init as init
 from literature_evidence_map.project import project_store as store
-
-
-@pytest.fixture(autouse=True)
-def mounts(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the mount table at a file outside `tmp_path` naming the root as ext4, so the parent counts as local on any machine."""
-    table = tmp_path_factory.mktemp("mounts") / "mounts"
-    table.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", table)
-    return table
 
 
 def test_init_writes_a_project_that_loads(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -104,9 +95,9 @@ def test_init_refuses_an_existing_path(tmp_path: Path) -> None:
 
 
 def test_init_refuses_a_parent_on_no_local_file_system_before_anything_is_created(
-    tmp_path: Path, mounts: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    mounts.write_text("server:/export / nfs4 rw 0 0\n", encoding="utf-8")
+    monkeypatch.setattr(common.system, "file_system", lambda _folder: ("/export", "nfs4"))
     with pytest.raises(common.locks.LockError) as refused:
         common.locks.require_local(tmp_path)  # the refusal every writer of the project would give
     with pytest.raises(SystemExit) as exit_info:

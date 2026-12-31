@@ -18,7 +18,7 @@ Responsibilities:
 
 Design principles:
   - The answers are small dictionaries by URL and the project is written by `write_record`, so no fixture file and no
-    real content is versioned; the mount table is a file of the test
+    real content is versioned
 
 This module does NOT:
   - Test the providers' parsing (test_sources_openalex, test_sources_identify) or the enrichment inside `store` and
@@ -58,14 +58,6 @@ def _openalex(doi: str = DOI, **changes: object) -> dict[str, Any]:
 def _lookup(tmp_path: Path, answers: dict[str, tuple[int, Any]], doi: str | None = DOI, openalex_id: str | None = None) -> schema.Publication | None:
     (tmp_path / "cache").mkdir(parents=True, exist_ok=True)
     return publication.lookup(http.JsonClient(tmp_path / "cache", transport=FakeApi(answers)), doi, openalex_id)
-
-
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the project lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
 
 
 def test_crossref_alone_gives_its_values_as_strings(tmp_path: Path) -> None:
@@ -279,8 +271,10 @@ def test_a_refresh_gives_a_filed_pdf_without_an_address_that_of_its_arxiv_stamp_
     assert found == sources | {stamped: "https://arxiv.org/abs/2101.00001v2"}
 
 
-def test_the_command_refuses_a_project_where_the_lock_cannot_exclude_a_writer(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    common.locks.MOUNTS.write_text("server:/export / nfs4 rw 0 0\n", encoding="utf-8")
+def test_the_command_refuses_a_project_where_the_lock_cannot_exclude_a_writer(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(common.system, "file_system", lambda _folder: ("/export", "nfs4"))
     before = {path: path.read_bytes() for path in (project / "records" / "works").iterdir()}
     with pytest.raises(SystemExit) as refused:
         cli.main(["bib-refresh", "--project", str(project), "--cache", str(project.parent / "cache")])

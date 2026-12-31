@@ -59,7 +59,7 @@ Responsibilities:
 Design principles:
   - The project folder is written by `write_record` from small dictionaries and the PDFs are built in the test, so no
     fixture file and no real content is versioned
-  - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
+  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the quote check, the key rule, the lookups' parsing or the store's validators themselves (their own tests)
@@ -140,14 +140,6 @@ class FakeApi:
         self.calls.append(url)
         answer = self.answers.get(re.sub(r"[?&]api_key=[^&]*$", "", url))
         return (404, b"not found") if answer is None else (200, json.dumps(answer).encode())
-
-
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the project lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
 
 
 @pytest.fixture

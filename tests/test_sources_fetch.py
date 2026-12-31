@@ -262,14 +262,6 @@ def name_of(candidate_id: str, data: bytes = GOOD) -> str:
 
 
 @pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the project lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
-
-
-@pytest.fixture(autouse=True)
 def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail every socket connection, so a lookup that reached the real transport sends nothing."""
 
@@ -777,7 +769,8 @@ def test_the_report_lists_the_import_command_and_the_manual_lines(project: Path)
     text = (project / "records" / "reports" / "fetch.md").read_text(encoding="utf-8")
     assert report.path == project / "records" / "reports" / "fetch.md"
     assert f"records/fetched/{name_of('W1')}" in text
-    assert f"literature-evidence-map import --project {project} --cache <cache> {project / 'records' / 'fetched' / name_of('W1')}" in text
+    head = shlex.join(["literature-evidence-map", "import", "--project", str(project)])
+    assert f"{head} --cache <cache> {shlex.join([str(project / 'records' / 'fetched' / name_of('W1'))])}" in text
     (manual_doi,) = [line for line in text.splitlines() if "W2" in line]
     assert "https://doi.org/10.1000/manual" in manual_doi
     assert "no open-access PDF address" in manual_doi
@@ -880,8 +873,9 @@ def test_the_script_sends_the_file_overlaid_key_with_each_lookup_and_discloses_n
     assert cli.main(["fetch", "--project", str(project), *(["--env-file", "keys.env"] if file_key else []), "W1", NO_CANDIDATE]) == 0
     assert lookups.calls == [lookup_url("W13") + (f"&api_key={sent}" if sent else "")]
     text = (project / "records" / "reports" / "fetch.md").read_text(encoding="utf-8")
-    option = f" --env-file {Path.cwd() / 'keys.env'} " if file_key else " "
-    assert f"literature-evidence-map import --project {project}{option}--cache <cache> {project / 'records' / 'fetched' / name_of('W1')}" in text
+    option = ["--env-file", str(Path.cwd() / "keys.env")] if file_key else []
+    head = shlex.join(["literature-evidence-map", "import", "--project", str(project), *option])
+    assert f"{head} --cache <cache> {shlex.join([str(project / 'records' / 'fetched' / name_of('W1'))])}" in text
     captured = capsys.readouterr()
     assert ("warning: OPENALEX_API_KEY is not set" in captured.err) is (sent is None)
     for key in (file_key, env_key):

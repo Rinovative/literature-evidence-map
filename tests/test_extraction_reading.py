@@ -18,7 +18,7 @@ Responsibilities:
 
 Design principles:
   - The projects are written by `write_record`, the PDFs built by the helper of test_project_update; all content is invented
-  - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
+  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the page file's other characters (test_extraction_inputs) or the quote check
@@ -34,7 +34,7 @@ import pytest
 import yaml
 from test_project_update import SETTINGS, FakeApi, _pdf
 
-from literature_evidence_map import cli, common
+from literature_evidence_map import cli
 from literature_evidence_map.common import common_paths as paths
 from literature_evidence_map.extraction import extraction_reading as reading
 from literature_evidence_map.project import project_schema as schema
@@ -63,14 +63,6 @@ TAXONOMY: dict[str, list[dict[str, Any]]] = {
     "areas": [{"name": "Old area", "description": "d", "retired": True}, {"name": "Fluids", "description": "d"}],
     "methods": [{"name": "Stepping", "description": "d", "family": "F1"}],
 }
-
-
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the project lock is taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
 
 
 def _taxonomy(folder: Path, name: str, entries: list[dict[str, Any]]) -> None:

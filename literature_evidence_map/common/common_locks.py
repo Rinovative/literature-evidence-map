@@ -1,9 +1,9 @@
-"""Locks of permanent lock files (`fcntl.flock`) and the check for a local file system they rely on.
+"""Locks of permanent lock files (`common_system.lock`) and the check for a local file system they rely on.
 
 Responsibilities:
-  - Hold the exclusive `fcntl.flock` lock of a permanent lock file through a descriptor of its own for a block and yield
+  - Hold the exclusive lock of a permanent lock file through a descriptor of its own for a block and yield
     the file's status (`hold`); a lock another holder has, in this process or another, refuses
-  - Refuse a folder whose mount has no file system type of `LOCAL_TYPES` (`require_local`), where `flock` is known to work
+  - Refuse a folder on no file system of `LOCAL_TYPES` (`require_local`), where the locks and hard links are known to work
   - Hold the project lock file `paths.LOCK`, the mutex of every writer of a project folder (`hold_project`), after
     `paths.require_records` refused a folder that is no project folder of this version (the layout of version 0.1.0, a
     `records/` that is a symbolic link, no `records/project.yaml`), so no lock file is created and no slot cleared there
@@ -16,8 +16,8 @@ Responsibilities:
     `TMPDIR`, `TEMP` and `TMP` before `tempfile` probes one
 
 Design principles:
-  - A lock file is created once and never deleted or renamed, so every holder locks the same file; it is opened and
-    created without following a symbolic link, so no lock path creates or locks a file elsewhere
+  - A lock file is created once and never deleted or renamed, so every holder locks the same file; a symbolic link in
+    its place is refused, so no lock path creates or locks a file elsewhere
   - The lock belongs to the open file description of `hold`'s descriptor, not to the process: it excludes every other
     holder, a nested `hold` or another thread of the same process included, and closing any other descriptor of the
     file, under its own name or a link, keeps it; the descriptor is not inheritable, so no program a holder starts
@@ -36,57 +36,39 @@ This module does NOT:
   - Remove any other leftover of a project: a stray file in `records/works/`, `records/candidates/`, `records/resources/` or
     `records/taxonomy/` is still refused by the loaders
 
-Notes:
-  Mount table:
-    `MOUNTS` (`/proc/mounts`; tests point it at a file of their own). The mount of a folder is the longest mount point
-    that is a prefix of the folder's real path, a later line winning a tie (a later mount on a point hides earlier
-    ones); the table's octal escapes (a backslash and three octal digits, as for a space) are decoded, and lines with
-    fewer than three fields are skipped.
-
 """
 
 import contextlib
-import errno
-import fcntl
 import os
-import re
 import stat
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 from . import common_paths as paths
+from . import common_system as system
 
-MOUNTS = Path("/proc/mounts")  # the mount table the local file system check reads
-LOCAL_TYPES = frozenset({"zfs", "ext4", "xfs", "btrfs", "tmpfs"})  # local file systems, where flock is reliable; any other type refuses
-_OCTAL = re.compile(r"\\([0-7]{3})")  # the escapes of /proc/mounts (a space is \040)
-_FIELDS = 3  # device, mount point and type
+# Local file systems with reliable locks and hard links: those of Linux, then macOS and Windows; any other type refuses.
+LOCAL_TYPES = frozenset({"zfs", "ext4", "xfs", "btrfs", "tmpfs", "apfs", "hfs", "NTFS"})
 
 
 class LockError(RuntimeError):
-    """A lock the caller cannot take: held, no regular file, in a folder where `flock` is not relied on, or inside a project it does not lock."""
+    """A lock the caller cannot take: held, no regular file, in a folder whose locks are not relied on, or inside a project it does not lock."""
 
 
 def require_local(folder: Path) -> None:
-    """Refuse a folder whose mount (the longest mount-point prefix of its real path) has no type of `LOCAL_TYPES`.
+    """Refuse a folder that lies on no file system of `LOCAL_TYPES`.
 
     Raises
     ------
     LockError
-        If the mount's type is outside `LOCAL_TYPES` or no mount of the table holds the folder.
+        If the type of its file system (`common_system.file_system`) is outside `LOCAL_TYPES` or unknown.
 
     """
-    real, mount, kind = os.path.realpath(folder), "", None
-    for line in MOUNTS.read_text(encoding="utf-8").splitlines():
-        fields = line.split()
-        if len(fields) < _FIELDS:
-            continue
-        point = _OCTAL.sub(lambda match: chr(int(match[1], 8)), fields[1])
-        if (real == point or real.startswith(point.rstrip("/") + "/")) and len(point) >= len(mount):  # a later mount on a point hides earlier ones
-            mount, kind = point, fields[2]
+    mount, kind = system.file_system(folder)
     if kind not in LOCAL_TYPES:
-        allowed = ", ".join(sorted(LOCAL_TYPES))
-        msg = f"{folder} lies on {kind or 'no known'} file system at {mount or '?'}; flock locks are taken only on {allowed}"
+        allowed = ", ".join(sorted(LOCAL_TYPES, key=str.casefold))
+        msg = f"{folder} lies on {kind or 'no known'} file system at {mount or '?'}; a project lies on a local disk ({allowed})"
         raise LockError(msg)
 
 
@@ -154,13 +136,12 @@ def clear_slot(project: Path) -> None:
 
 @contextlib.contextmanager
 def hold(path: Path, held: str) -> Iterator[os.stat_result]:
-    """Hold the exclusive `flock` lock of a permanent lock file through a descriptor of its own and yield its status; a held one refuses.
+    """Hold the exclusive lock of a permanent lock file through a descriptor of its own and yield its status; a held one refuses.
 
     Parameters
     ----------
     path : Path
-        The lock file; it is created (mode 0644) when missing and never removed; neither the open nor the creation
-        follows a symbolic link at the path.
+        The lock file; it is created (mode 0644) when missing and never removed.
     held : str
         What a held lock means, for the refusal (for example "another import runs on the project").
 
@@ -174,26 +155,20 @@ def hold(path: Path, held: str) -> Iterator[os.stat_result]:
         If the file cannot be opened or the lock call fails otherwise.
 
     """
-    refused = f"{path} is no regular file; a lock file is created and held only as one"
-    try:  # created once, never removed; not inheritable; never through a symbolic link, which could lead into another project
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644)
-    except OSError as error:
-        if error.errno not in {errno.ELOOP, errno.EISDIR, errno.ENXIO}:  # a symbolic link, a folder, a socket
-            raise
-        raise LockError(refused) from error
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        msg = f"{path} is no regular file; a lock file is created and held only as one"
+        raise LockError(msg)
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)  # created once, never removed; not inheritable
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):  # a FIFO opens
-            raise LockError(refused)
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            if error.errno not in {errno.EWOULDBLOCK, errno.EAGAIN}:  # flock's code for a lock held elsewhere (one number on Linux)
-                raise
+        if not system.lock(descriptor):
             msg = f"{path} is held: {held}"
-            raise LockError(msg) from error
-        yield os.fstat(descriptor)
+            raise LockError(msg)
+        try:
+            yield os.fstat(descriptor)
+        finally:
+            system.unlock(descriptor)
     finally:
-        os.close(descriptor)  # releases the lock
+        os.close(descriptor)
 
 
 @contextlib.contextmanager

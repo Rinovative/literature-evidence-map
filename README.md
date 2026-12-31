@@ -67,9 +67,9 @@ pdfs/
 
 ## ⚙️ Setup
 
-You need [Claude Code](https://code.claude.com/docs/en/setup) on Linux, or on Windows inside [WSL 2](https://learn.microsoft.com/windows/wsl/install): install and start Claude Code there, and keep the folder in the Linux home, not under `/mnt/c`. macOS is not supported yet.
+You need [Claude Code](https://code.claude.com/docs/en/setup) and [Git](https://git-scm.com/downloads) on Windows, macOS or Linux. Windows needs no WSL. Keep the folder on the computer's own disk, not on a network drive and not in a folder that OneDrive or iCloud syncs.
 
-Once, in a Linux or WSL terminal:
+Once, in a terminal (on Windows: PowerShell):
 
 ```bash
 mkdir ~/literature
@@ -78,7 +78,11 @@ claude plugin marketplace add Rinovative/literature-evidence-map --scope project
 claude plugin install literature-evidence-map@literature-evidence-map --scope project
 ```
 
-Then start `claude` in that folder and write what you want to do. In the first session the agent asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
+Then start `claude` in that folder and write what you want to do.
+
+**Only the VS Code extension, no `claude` in the terminal?** Make a folder, open it in VS Code and start Claude Code there. Type `/plugins`, add `Rinovative/literature-evidence-map` under «Marketplaces», and install the plugin with «Install for this project». Then open a new chat.
+
+In the first session the agent asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
 
 Reading papers in full uses most of your Claude plan: about ten fit in one session and take a quarter to half an hour, a hundred take several sessions. Ask for a small first look to begin with.
 

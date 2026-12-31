@@ -44,7 +44,8 @@ def test_a_checked_key_stands_in_the_file_beside_the_others(terminal: pytest.Mon
     terminal.setitem(keys.check.__kwdefaults__ or {}, "transport", lambda url: (200 if url.endswith(KEY) else 401, b"{}"))
     assert cli.main(["store-key", "zotero", "--env-file", str(file)]) == 0
     assert file.read_text(encoding="utf-8") == f"ZOTERO_API_KEY={KEY}\n"
-    assert (stat.S_IMODE(file.stat().st_mode), stat.S_IMODE(file.parent.stat().st_mode)) == (0o600, 0o700)
+    if sys.platform != "win32":  # there a mode closes neither a file nor a folder
+        assert (stat.S_IMODE(file.stat().st_mode), stat.S_IMODE(file.parent.stat().st_mode)) == (0o600, 0o700)
     file.write_text(OTHER, encoding="utf-8")
     for service in ("zotero", "openalex", "zotero"):
         assert cli.main(["store-key", service, "--env-file", str(file)]) == 0

@@ -30,13 +30,14 @@ Responsibilities:
 Design principles:
   - The PDFs are built from page texts (the builder of test_sources_identify) and the project is written by
     `write_record` from small dictionaries, so no fixture file and no real content is versioned
-  - The mount table is a file of the test naming the root as local, so the project lock is taken on any machine
+  - Every folder counts as lying on a local file system (`conftest`), so the project lock is taken on any machine
 
 This module does NOT:
   - Test the DOI identification rules themselves (test_sources_identify) or the text recovery (test_evidence_text)
 """
 
 import hashlib
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -78,14 +79,6 @@ ANSWERS = {
     ),
     f"{CROSSREF}/10.1000/new": (200, {"message": {"DOI": "10.1000/new", "type": "journal-article", "container-title": ["J. Flow"], "volume": "5"}}),
 }
-
-
-@pytest.fixture(autouse=True)
-def local_mounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the mount table at a file of the test naming the root as ext4, so the locks are taken on any machine."""
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(common.locks, "MOUNTS", mounts)
 
 
 @pytest.fixture
@@ -290,7 +283,7 @@ def test_a_pdf_without_usable_text_is_reported_with_the_ocr_command(project: Pat
     rendered = (project / "records" / "reports" / "import.md").read_text(encoding="utf-8")
     pages = project.parent / "cache" / "pages"
     assert "Recover the text of the `no_text` PDFs, then import them again:" in rendered
-    assert f"literature-evidence-map recover-texts --cache {pages} {project / 'inbox' / 'b_blank.pdf'}" in rendered
+    assert shlex.join(["literature-evidence-map", "recover-texts", "--cache", str(pages), str(project / "inbox" / "b_blank.pdf")]) in rendered
     assert "--env-file" not in rendered  # the import was given none
     assert "if nothing is recognised, add it with `store`" in rendered  # the way out where the recovery finds no text
 
@@ -312,7 +305,8 @@ def test_the_rerun_import_of_a_no_text_pdf_names_the_imports_env_file_and_the_te
     recover, rerun = commands
     assert "recover-texts" in recover
     assert "--env-file" not in recover
-    assert rerun == f"literature-evidence-map import --project {project} --env-file {Path.cwd() / 'keys.env'} --cache {cache} {blank}"
+    command = ["literature-evidence-map", "import", "--project", project, "--env-file", Path.cwd() / "keys.env", "--cache", cache, blank]
+    assert rerun == shlex.join(map(str, command))
 
 
 def _fetched(project: Path, candidate: str, pages: list[str]) -> Path:

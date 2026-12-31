@@ -1,6 +1,8 @@
-"""Shared fixtures of the layout tests: one small synthetic literature graph and its layout.
+"""Shared fixtures: a local file system for every test, and one small synthetic literature graph and its layout.
 
 Responsibilities:
+  - Take every folder of every test as lying on a local file system (`common_system.file_system`), so the locks are
+    taken on any machine
   - Build the synthetic graph document: four clusters (one with a single node), 30 nodes, one node without
     edges, one reverse pair, one pair with two edge types and edges inside and between clusters
   - Compute the layout of that graph once per session for the tests that only read it
@@ -13,11 +15,13 @@ This module does NOT:
   - Hold assertions or the layout project fixtures (tests/fixtures/layout belongs to test_layout_projects)
 """
 
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
 from literature_evidence_map import layout
+from literature_evidence_map.common import common_system
 
 _EDGE_TYPES = ("cites", "compares", "extends")
 _CLUSTER_SIZES = {"alpha": 12, "beta": 9, "gamma": 8, "delta": 1}
@@ -67,6 +71,14 @@ def build_synthetic_document() -> dict[str, Any]:
         "nodes": nodes,
         "edges": edges,
     }
+
+
+@pytest.fixture(autouse=True)
+def local_file_system() -> Iterator[None]:
+    """Name every folder's file system a local one; a patch of its own, so a test's `monkeypatch` keeps its place in the teardown."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(common_system, "file_system", lambda _folder: ("/", "ext4"))
+        yield
 
 
 @pytest.fixture

@@ -57,13 +57,15 @@ def _project(clusters: tuple[schema.TopicCluster, ...] = CLUSTERS) -> store.Proj
 def _files(folder: Path) -> dict[str, str]:
     """Return every file and link below `pdfs/` by its path relative to `pdfs/`, with its content."""
     root = paths.pdfs(folder)
-    return {path.relative_to(root).as_posix(): path.read_text() for path in sorted(root.rglob("*")) if path.is_file() or path.is_symlink()}
+    return {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8") for path in sorted(root.rglob("*")) if path.is_file() or path.is_symlink()
+    }
 
 
 def _write(folder: Path, relative: str, text: str) -> None:
     path = paths.pdfs(folder) / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
 
 
 def test_the_lookup_finds_every_regular_file_below_pdfs_without_following_links(tmp_path: Path) -> None:

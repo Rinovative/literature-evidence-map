@@ -1,0 +1,2 @@
+# Every text file has LF line ends on every system, also in an installation from GitHub on Windows.
+* text=auto eol=lf

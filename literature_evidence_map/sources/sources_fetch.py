@@ -600,7 +600,7 @@ def render_report(report: FetchReport) -> str:
     lines += [f"| {names[name]} | {count} |" for name, count in report.counts().items()]
     fetched = [report.project / common.paths.FETCHED / entry.pdf for entry in report.entries if entry.pdf is not None and entry.holder is None]
     lines += ["", "## Fetched PDFs", ""]
-    lines += [f"- {path.relative_to(report.project)}" for path in fetched] or ["None."]
+    lines += [f"- {path.relative_to(report.project).as_posix()}" for path in fetched] or ["None."]
     lines += [f"- {entry.candidate.id}: fetched earlier, filed with {entry.holder}" for entry in report.entries if entry.holder is not None]
     if fetched:
         head = shlex.join(["literature-evidence-map", "import", "--project", str(report.project), *env_file_option(report.env_file)])

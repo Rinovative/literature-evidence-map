@@ -27,8 +27,7 @@ Responsibilities:
     refuses the build with its field before anything is written
 
 Design principles:
-  - The project is the two-work project of test_outputs_xlsx listing all three outputs; the mount table is the test's,
-    so the local file system check does not depend on the machine
+  - The project is the two-work project of test_outputs_xlsx listing all three outputs
   - The architecture is test_project_architecture's test-owned one
 
 This module does NOT:
@@ -69,13 +68,10 @@ NAMES = ["project.html", "project.xlsx", "project.pptx", "project.bib"]  # the p
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Return the project folder listing all three outputs, on a local file system by the test's mount table."""
+def project(tmp_path: Path) -> Path:
+    """Return the project folder listing all three outputs."""
     folder = _write_project(tmp_path / "project")
     store.write_record(folder / "records" / "project.yaml", schema.ProjectSettings.model_validate({**SETTINGS, "outputs": ["pptx", "html", "xlsx"]}))
-    mounts = tmp_path / "mounts"
-    mounts.write_text("rootfs / ext4 rw 0 0\n", encoding="utf-8")
-    monkeypatch.setattr(locks, "MOUNTS", mounts)
     return folder
 
 

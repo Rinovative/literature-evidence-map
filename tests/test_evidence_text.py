@@ -69,6 +69,7 @@ import time
 from collections.abc import Callable, Iterator
 from importlib import metadata
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, NoReturn
 
 import pytest
@@ -456,6 +457,12 @@ def test_a_separator_font_is_repaired_and_a_page_without_one_reads_as_the_text_l
     changed = [(old, new) for old, new in zip(layer.pages[0], repaired.pages[0], strict=True) if old != new]
     assert changed == [("g", " ")] * len(words)  # only the separator letters change, the "g" of the text font stay
     assert repaired.pages[1] == layer.pages[1]  # parity with the text range
+
+
+def test_a_letter_of_a_formula_windows_cuts_to_a_korean_syllable_is_left_out_as_elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(text, "sys", SimpleNamespace(platform="win32"))
+    assert text._range("a x\ud465 b") == "a x b"
+    assert text._range("\ud55c\uad6d \ud465") == "\ud55c\uad6d \ud465"  # a page with Korean keeps all of it
 
 
 def test_a_page_whose_characters_do_not_rebuild_its_text_range_is_not_repaired(monkeypatch: pytest.MonkeyPatch) -> None:

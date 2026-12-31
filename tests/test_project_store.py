@@ -18,7 +18,7 @@ Responsibilities:
   - Check that the load and the project lock refuse, before anything is created, a folder in the layout of version
     0.1.0, a folder without `records/project.yaml` (an empty `records/` or none: no project folder) and a `records/`
     that is a symbolic link (no lock created and no slot cleared in its target)
-  - Check a writer under the project lock that a SIGKILL ends right before or right after its publication through the
+  - Check a writer under the project lock that ends at once, as a kill ends it, right before or right after its publication through the
     slot (a rename of a record, a link of a new file): the target holds its old or its new complete bytes, a load leaves
     the slot alone, the next holder of the lock removes the slot by name only and the project loads; and that a stray
     temporary file in `records/works/` still refuses the load after that holder
@@ -38,7 +38,6 @@ This module does NOT:
 import copy
 import os
 import shutil
-import signal
 import subprocess
 import sys
 from collections.abc import Callable
@@ -418,7 +417,7 @@ def test_write_record_replaces_the_file_atomically(project_dir: Path, monkeypatc
 
 
 _KILLED_WRITER = """
-import os, signal, sys
+import os, sys
 from pathlib import Path
 from literature_evidence_map import common
 from literature_evidence_map.project import project_store as store
@@ -429,7 +428,7 @@ publish = getattr(os, step)
 def killing(*args):
     if when == "after":
         publish(*args)
-    os.kill(os.getpid(), signal.SIGKILL)
+    os._exit(9)  # no cleanup runs, as after a kill; Windows has no SIGKILL
 
 setattr(os, step, killing)
 with common.locks.hold_project(project, "a writer killed around its publication"):
@@ -460,7 +459,7 @@ def test_a_writer_killed_around_its_publication_leaves_old_or_new_bytes_and_the_
         timeout=120,
         check=False,
     )
-    assert done.returncode == -signal.SIGKILL, done.stderr
+    assert done.returncode == 9, done.stderr
     published = when == "after"
     if step == "replace":
         assert store.load_project(project_dir).works[ALPHA].legacy_id == ("W9" if published else "W1")  # a load leaves the slot alone
