@@ -3,9 +3,9 @@
     "literature-evidence-map@rinovative.github.io": {
       "updates": [
         {
-          "version": "0.5.1",
+          "version": "0.5.2",
           "update_link": "https://rinovative.github.io/literature-evidence-map/zotero/literature-evidence-map.xpi",
-          "update_hash": "sha256:1d62414cfea1aeaebbf7f528e3ad1e394b473c270efcde56371a69b8a27ba1a6",
+          "update_hash": "sha256:c6ec200d5bcac1c9780dc9c6203844a98356b589f1ba2eafb36cb2f69bce071d",
           "applications": {
             "zotero": {
               "strict_min_version": "7.0",

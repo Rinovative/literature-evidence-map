@@ -267,7 +267,7 @@ Keep the agent's records to yourself: they hold your conversations. From a remot
 | Add or replace a key | "New Zotero key" | Never via the chat: paste it into a terminal or a file the agent opens for you. |
 | Another model for a step | "Use Haiku for reading" | The agent follows a [recommendation](SKILL.md#models-for-agents) for each step; what you name goes first. |
 | Update | "Update the literature tool" | Takes effect in a new session. |
-| Remove | "Remove the tool" | Asks once; deleting your projects too needs a second yes. |
+| Remove | "Remove the tool with everything installed for it" | Says what goes and asks once: plugin, program, download cache, and uv itself when you say that nothing else needs it. Deleting your projects too needs a second yes. |
 
 Reading in full is what uses your plan most. How many papers fit depends on the plan, the model and the length of the papers. At the plan's limit the work stops; later "continue" goes on where it stood.
 

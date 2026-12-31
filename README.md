@@ -86,10 +86,10 @@ You need [Claude Code](https://code.claude.com/docs/en/overview) (in VS Code, th
 2. Write in the chat:
 
    ```text
-   Set up https://github.com/Rinovative/literature-evidence-map in this folder.
+   Set up the plugin https://github.com/Rinovative/literature-evidence-map in this folder.
    ```
 
-3. When Claude says so, open a new chat in the same folder and write what you want to do.
+3. Claude installs the plugin, asks before it installs the tool's program, and goes on in the same chat: write what you want to do.
 
 Reading papers in full is what uses your Claude plan most. How many fit depends on the plan, the model and the length of the papers, so begin with a small first look.
 
@@ -108,9 +108,9 @@ claude plugin install literature-evidence-map@literature-evidence-map --scope pr
 <details>
 <summary><strong>Steps for Claude, when a user asks you to set this up</strong></summary>
 
-1. Run the two commands above in the user's folder. When the shell knows no `claude` (only the VS Code extension or the desktop app is installed), call the program this chat runs on: `"$CLAUDE_CODE_EXECPATH" plugin …` in Bash, `& $env:CLAUDE_CODE_EXECPATH plugin …` in PowerShell.
-2. `plugin list --json` names the plugin's `installPath`. Read `skills/literature-evidence-map/SKILL.md` below it and do what «Workspace and installation» says about the folder and the tool's command, which you install after a yes. Leave OpenAlex, Zotero and the first project to the next chat.
-3. Ask the user to open a new chat in this folder. When you have just installed uv, they close and reopen VS Code, the app or the terminal first, so that the new chat finds the command.
+1. Run the two commands above in the user's folder; clone nothing into it. When the shell knows no `claude` (only the VS Code extension or the desktop app is installed), call the program this chat runs on: `"$CLAUDE_CODE_EXECPATH" plugin …` in Bash, `& $env:CLAUDE_CODE_EXECPATH plugin …` in PowerShell.
+2. `plugin list --json` names the plugin's `installPath`. Read `skills/literature-evidence-map/SKILL.md` below it completely, it holds from here on: check the folder and install the tool's command as «Workspace and installation» says.
+3. Go on in this chat with the first session as the skill describes it, without `/reload-plugins` or a new chat. In later chats in this folder the plugin loads by itself.
 
 </details>
 
