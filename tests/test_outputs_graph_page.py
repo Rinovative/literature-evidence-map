@@ -1452,13 +1452,17 @@ def test_short_names_stand_beside_the_works_only_while_nine_of_ten_have_room(bro
 
 def test_the_works_names_give_way_to_a_theme_name_the_bar_of_a_selection_moves(browser: "Browser", tmp_path: Path) -> None:
     opened = _Tab(browser, _write_page(_five_regions(), tmp_path / "graph.html"), width=800)
-    click = """down => { S.sel = null; highlight(); fitAll(); cameraTo(1, S.cam.x, S.cam.y);
-      cameraTo(1, S.cam.x, S.cam.y - down * cameraView().height);
-      const names = () => [...document.querySelectorAll('#clusterBands text')].map(text => text.getBoundingClientRect().y).join(), before = names();
-      S.sel = scene.ids[0]; highlight(); return names() !== before; }"""
-    seen = [(opened.page.evaluate(click, down / 100), opened.page.evaluate(_COVERED)) for down in range(10, 22, 2)]  # themes below the bar
+    click = """index => {  // the map moved so that this theme's name lies where the bar of a selection comes
+      const name = () => document.querySelectorAll('#clusterBands [data-region] text')[index].getBoundingClientRect();
+      S.sel = scene.ids[0]; highlight(); const bar = $('#readout').getBoundingClientRect();
+      S.sel = null; highlight(); fitAll(); cameraTo(1, S.cam.x, S.cam.y);
+      const from = name(), scale = physicalScale(), middle = box => [box.x + box.width / 2, box.y + box.height / 2];
+      const [x, y] = middle(from).map((value, axis) => (value - middle(bar)[axis]) / scale);
+      cameraTo(1, S.cam.x + x, S.cam.y + y); const before = name().y;
+      S.sel = scene.ids[0]; highlight(); return name().y !== before; }"""
+    seen = [(opened.page.evaluate(click, index), opened.page.evaluate(_COVERED)) for index in range(5)]
     opened.close()
-    assert (any(moved for moved, _ in seen), [name for _, names in seen for name in names]) == (True, [])
+    assert seen == [(True, [])] * 5
 
 
 def test_an_arrow_head_ends_just_outside_the_shape_its_link_leads_to_at_every_scale(browser: "Browser", tmp_path: Path) -> None:
