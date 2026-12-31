@@ -80,30 +80,44 @@ pdfs/
 
 ## ⚙️ Setup
 
-You need [Claude Code](https://code.claude.com/docs/en/setup) and [Git](https://git-scm.com/downloads) on Windows, macOS or Linux. Once, in a terminal (on Windows: PowerShell):
+You need [Claude Code](https://code.claude.com/docs/en/overview) (in VS Code, the desktop app or a terminal) and [Git](https://git-scm.com/downloads) on Windows, macOS or Linux.
 
-```bash
-mkdir ~/literature
-cd ~/literature
-claude plugin marketplace add Rinovative/literature-evidence-map --scope project
-claude plugin install literature-evidence-map@literature-evidence-map --scope project
-```
+1. Make a folder for your literature, for example `literature`, and open Claude Code in it.
+2. Write in the chat:
 
-Then start `claude` in that folder and write what you want to do. In the first session the agent installs the rest with you.
+   ```text
+   Set up https://github.com/Rinovative/literature-evidence-map in this folder.
+   ```
+
+3. When Claude says so, open a new chat in the same folder and write what you want to do.
 
 Reading papers in full is what uses your Claude plan most. How many fit depends on the plan, the model and the length of the papers, so begin with a small first look.
 
 <details>
-<summary><strong>Only the VS Code extension, no <code>claude</code> in the terminal?</strong></summary>
+<summary><strong>Rather by hand, in a terminal</strong></summary>
 
-Make a folder, open it in VS Code and start Claude Code there. Type `/plugins`, add `Rinovative/literature-evidence-map` under «Marketplaces», and install the plugin with «Install for this project». Then open a new chat.
+In the folder (on Windows in PowerShell), then start `claude` there:
+
+```bash
+claude plugin marketplace add Rinovative/literature-evidence-map --scope project
+claude plugin install literature-evidence-map@literature-evidence-map --scope project
+```
 
 </details>
 
 <details>
-<summary><strong>What the agent sets up in the first session</strong></summary>
+<summary><strong>Steps for Claude, when a user asks you to set this up</strong></summary>
 
-It asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
+1. Run the two commands above in the user's folder. When the shell knows no `claude` (only the VS Code extension or the desktop app is installed), call the program this chat runs on: `"$CLAUDE_CODE_EXECPATH" plugin …` in Bash, `& $env:CLAUDE_CODE_EXECPATH plugin …` in PowerShell.
+2. `plugin list --json` names the plugin's `installPath`. Read `skills/literature-evidence-map/SKILL.md` below it and do what «Workspace and installation» says about the folder and the tool's command, which you install after a yes. Leave OpenAlex, Zotero and the first project to the next chat.
+3. Ask the user to open a new chat in this folder. When you have just installed uv, they close and reopen VS Code, the app or the terminal first, so that the new chat finds the command.
+
+</details>
+
+<details>
+<summary><strong>What gets installed, and two free additions</strong></summary>
+
+Claude asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
 
 Two free additions are optional. The agent explains them, lets you choose and leads you through the setup:
 
