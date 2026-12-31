@@ -295,7 +295,7 @@ def test_named_candidates_and_work_keys_are_fetched_and_a_work_without_candidate
     assert sorted(path.name for path in (project / "records" / "fetched").iterdir()) == sorted(["W1.yaml", name_of("W1"), "W11.yaml", name_of("W11")])
     text = (project / "records" / "reports" / "fetch.md").read_text(encoding="utf-8")
     assert [f"- {key}: no candidate (" in text for key in report.without] == [True, True, True]
-    assert "W2" not in text
+    assert "W2" not in text.replace(str(project), "")  # whatever letters the temporary folder has
     assert "## To obtain by hand\n\nNone.\n" in text
 
 
@@ -771,10 +771,11 @@ def test_the_report_lists_the_import_command_and_the_manual_lines(project: Path)
     assert f"records/fetched/{name_of('W1')}" in text
     head = shlex.join(["literature-evidence-map", "import", "--project", str(project)])
     assert f"{head} --cache <cache> {shlex.join([str(project / 'records' / 'fetched' / name_of('W1'))])}" in text
-    (manual_doi,) = [line for line in text.splitlines() if "W2" in line]
+    lines = text.replace(str(project), "").splitlines()  # whatever letters the temporary folder has
+    (manual_doi,) = [line for line in lines if "W2" in line]
     assert "https://doi.org/10.1000/manual" in manual_doi
     assert "no open-access PDF address" in manual_doi
-    (manual_landing,) = [line for line in text.splitlines() if "W3" in line]
+    (manual_landing,) = [line for line in lines if "W3" in line]
     assert "https://a.org/landing" in manual_landing
     assert "HTTP 500" in manual_landing
     assert "retryable" in manual_landing
