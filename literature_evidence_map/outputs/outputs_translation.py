@@ -94,6 +94,8 @@ _LABEL = re.compile(r"""(\saria-label\s*=\s*)(?:"([^"]*)"|'([^']*)')""")
 _BREAK, _WAS, _TEXTS = "⏎", " · was: ", "## Texts"
 _HEAD = """\
 Translate the texts below from {source} into {target}, as an expert of the field would write them.
+Write no {source} in {target} words: before a line goes into the answer, read it alone, without its source, as an engineer whose first language is
+{target}, and put right what they would not write so: the word order, a verb or adverb taken over word for word, a missing article. The meaning stays.
 Each text stands behind a mark of a few letters and a tab; a line with `#` only names the work or part the texts below it belong to.
 Write only answers, into `{answer}` beside this file: per text one line with its mark, copied, a tab and the translation, never the source text.
 {purpose}

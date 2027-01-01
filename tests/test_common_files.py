@@ -82,7 +82,7 @@ def test_replace_text_through_a_named_temporary_file_refuses_an_existing_one(tmp
 def test_a_file_open_in_another_program_is_named_and_stays_as_it_was(tmp_path: Path) -> None:
     path = tmp_path / "map.xlsx"
     path.write_bytes(b"old")
-    with path.open("rb"), pytest.raises(PermissionError, match=r"map\.xlsx is open in another program"):
+    with path.open("rb"), pytest.raises(PermissionError, match=r"map\.xlsx, mostly because another program .* has it open"):
         common.files.replace_bytes(path, b"new", temporary=tmp_path / ".file.tmp")
     assert {entry.name: entry.read_bytes() for entry in tmp_path.iterdir()} == {"map.xlsx": b"old"}
 

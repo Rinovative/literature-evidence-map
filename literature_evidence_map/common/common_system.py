@@ -138,7 +138,8 @@ def retry[T](step: Callable[[], T], path: Path, target: Path | None = None) -> T
     Raises
     ------
     PermissionError
-        On Windows when the file is still open in another program, naming it; elsewhere the system's own error.
+        On Windows when the access stays denied, mostly by a program that has the file open, naming it; elsewhere the
+        system's own error.
     FileNotFoundError
         On Windows when the target, else the path, is longer than it opens (`LONGEST_PATH`), saying so; else the system's
         own error.
@@ -158,6 +159,9 @@ def retry[T](step: Callable[[], T], path: Path, target: Path | None = None) -> T
             if not _WAITS:
                 raise
             if (wait := next(waits, None)) is None:
-                msg = f"{path} is open in another program, such as Excel, PowerPoint or a PDF viewer; close it there and run the command again"
+                msg = (
+                    f"Windows denies access to {path}, mostly because another program such as Excel, PowerPoint or a PDF viewer has it open; "
+                    "close it there, wait a few seconds and run the command again, or check the rights to its folder"
+                )
                 raise PermissionError(msg) from error
         time.sleep(wait)

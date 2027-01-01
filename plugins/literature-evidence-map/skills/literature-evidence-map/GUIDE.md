@@ -30,20 +30,12 @@ This file lists every possibility and option; the README has the basics, the age
 
 ## Ways to start
 
-**The first time,** the agent offers two free additions for all your projects: OpenAlex, a catalogue of papers to search, and Zotero, a program that looks for PDFs.
-
-| You want | Say for example | What you get or can choose |
-| --- | --- | --- |
-| No setup now | "Later" | Everything works without. Recommended for a first try or papers you bring. |
-| An explanation first | "Explain" | Then you choose. Recommended for a larger project with a search. |
-| Deeper search | "Set up OpenAlex" | With a free key (a personal access code) each search phrase reads 200 hits, without it 100. Now (recommended), later or without. |
-| Guidance | "Step by step" | One step per message (recommended), or all steps at once. |
-
 **Your starting point**
 
 | You want | Say for example | What you get or can choose |
 | --- | --- | --- |
-| Order your papers | "Make a map of this folder" | Sorting; further search only if you want it. |
+| Order your papers | "Sort the PDFs in <folder>" | Copies in a folder per topic and a list or map of what they say; further search only if you want it. On a small plan they can first be sorted by their abstracts, and you choose which are read in full. |
+| Check a reference list | "Check the entries of thesis.bib" | What is wrong in it, and a corrected copy with your citation keys; the missing PDFs and a map if you want them. With LaTeX cite from the copy; in Citavi, EndNote or Zotero correct the entries by the list, since an import can double them. |
 | Find papers | "Start a project on <topic>" | A few questions, a short look on the web, then search and reading. |
 | Sharpen an idea | "Let's discuss my question" | Discussion with papers looked up alongside. |
 | Use an earlier chat | "Start from <chat export>" | A summary of where it stands, then work goes on. |
@@ -52,11 +44,24 @@ This file lists every possibility and option; the README has the basics, the age
 
 You can bring:
 
-- PDFs: folders with subfolders, archives, or files given in the chat.
+- PDFs: folders with subfolders, wherever they lie, archives (the agent unpacks them), or files given in the chat.
 - Reference lists ending in .bib or .ris (from Citavi, EndNote, Mendeley and others).
 - A Zotero collection, best exported with its files.
 - The reference list of your paper or thesis, as PDF or text.
 - Another project of this tool.
+
+**Your files stay as they are.** You need not move, copy or rename anything: the project works on copies, with readable names and sorted by topic, which take the space a second time. The agent asks once whether it may delete the originals after copying. With "yes, delete the originals" those it took for the project go for good, once an identical copy is filed; without that word they stay. Folders that others use or that belong to Zotero, Citavi or EndNote are never touched. PDFs you put into the project's `inbox` folder leave it once they are filed.
+
+**Confidential files:** what the agent reads goes to Anthropic, file names included, and it looks up the titles of papers in public catalogues. Say beforehand what must not go there, or keep it in a folder you do not name.
+
+**Two free additions** make the tool find more, for all your projects. You need neither to start; the agent offers them when a project needs one.
+
+| You want | Say for example | What you get or can choose |
+| --- | --- | --- |
+| Deeper search | "Set up OpenAlex" | With a free key (a personal access code) each search phrase reads 200 hits, without it 100. Recommended before a wide search. |
+| Missing PDFs | "Set up Zotero" | A program that looks for them by itself ([below](#pdfs-that-are-not-free)). Recommended when many are missing. |
+| An explanation first | "Explain" | Then you choose. |
+| Guidance | "Step by step" | One step per message (recommended), or all steps at once. |
 
 ## Settings of a project
 
@@ -66,11 +71,11 @@ Before it begins, the agent says what you will get, what you can choose and what
 | --- | --- | --- |
 | Title and language | "Call it <title>, in English" | English or German; recommended: the one you write in, else English. |
 | Size, when searching | "A small first look" | Up to about ten papers, without tiers (levels of importance) or sub-topics (recommended to try the tool), or as far as the topic needs (otherwise recommended). |
-| Search or not | "Only order my papers" | Only order (recommended for finished work) or search further (recommended for a running topic). |
+| Search or not | "Only order my papers" | Only order (recommended for finished work; your papers are still looked up in the catalogues, for their data and free PDFs) or search further (recommended for a running topic). |
 | Who sorts | "You sort, I change later" | The agent proposes and you confirm (recommended for your main project), or it decides (recommended for further ones). |
-| Reading in full | "Only the core papers" | All (recommended), only the core papers (recommended for large collections you only order), or none. Others are sorted by their abstract. |
+| Reading in full | "Only the core papers" | All (recommended), only the core papers (recommended for large collections you only order and for a small Claude plan), none, or two or three first, so that you see what it uses. Others are sorted by their abstract. |
 | Missing PDFs | "Don't chase them" | As set up for your workspace, the folder you start in (default), or no further fetching. |
-| Outputs | "Graph and workbook only" | Knowledge graph (interactive web page), workbook (Excel file), deck (slides). Default and recommended: all three. |
+| Outputs | "Graph and workbook only" | Knowledge graph (interactive web page), workbook (Excel file), deck (slides): any of them, or none when you only have a list checked. All three are recommended when you will present, otherwise the first two. A `.bib` and a check report always come with them. |
 | Detail slides (one paper per slide) | "For every first-tier paper" | The agent chooses (recommended: mainly papers your work builds on or is measured against); every first-tier paper; your list; none. |
 | Look | "Light slides" | Dark (default) or light, separately for graph and slides. |
 
@@ -81,7 +86,7 @@ Before it begins, the agent says what you will get, what you can choose and what
 | Exceptions | "Project 2 in German, rest as recommended" | What you don't name stays as recommended. |
 | Deciding everything | "Step by step" | One question per setting. |
 
-After one confirmation the agent works on its own; only a sorting you want to confirm comes back. Ten papers take roughly a quarter to half an hour, a hundred several hours. Look in now and then: a permission request stops the work until you answer.
+After one confirmation the agent works on its own and comes back only with a sorting you want to confirm, a stop you asked for and, before the first slides, the question whether you want diagrams of the connections. Ten papers take roughly a quarter to half an hour, a hundred several hours. Look in now and then: a permission request stops the work until you answer.
 
 ## Finding literature
 
@@ -106,10 +111,10 @@ The tool downloads every openly available PDF, and the agent looks for other fre
 
 | You want | Say for example | What you get or can choose |
 | --- | --- | --- |
-| Zotero searches by itself (recommended) | "Set up Zotero" | Once: program and account, a private group, a key, sync settings, a small add-on. It searches while open, best in your university network. Your own library stays closed to the tool. |
+| Zotero searches by itself (recommended) | "Set up Zotero" | Once: program and account, a private group only you see, a key, sync settings, a small add-on. It searches while open, best in your university network; what it finds goes into your project folder. Your own library stays closed to the tool and is not uploaded for it. |
 | A stricter key | "Only that one group" | The key opens no other group. |
 | Zotero with a list | "Give me a list for Zotero" | No key: import the list, click "Find Full Text", export with files into the project's `inbox` folder. |
-| By hand (recommended for a handful or a first try) | "Which PDFs are missing?" | A page of links that opens five at once and marks the free works; for the others you sign in through your institution. Save one at a time. |
+| By hand (recommended for a handful, a first try, or papers that need a login in the browser) | "Which PDFs are missing?" | A page of links that opens five at once and marks the free works; for the others you sign in through your institution. Save one at a time. |
 | Leave them out | "Don't chase what isn't free" | They stay on the map without checked quotes (exception below). |
 | Hand over PDFs | "Import my inbox" | Any file names, in `inbox` or in the chat. |
 | Save from the browser | "Can I save with one click?" | Zotero's browser button saves into the project's collection. |
@@ -240,6 +245,7 @@ Quotes, titles and the papers' short names stay as printed. The second files end
 | Fresh outputs | "Build the outputs" | Replaces the old ones; a file you edited is kept under another name. |
 | Drop an output | "No more slides" | The old file is deleted only with your consent. |
 | Resume | "Continue" | Goes on where it stood, also after a usage limit. |
+| Folders | "Where is what?" | What to open, where the PDFs lie, where yours go in, and what the agent keeps. |
 | Rename | "Rename the project" | Title, or folder and file names. |
 
 ## Several projects
@@ -257,6 +263,7 @@ The inner folder, named like the project, holds `outputs` and `pdfs`.
 | --- | --- |
 | To yourself or a group allowed to have the papers | The whole inner folder; PDF links work. |
 | To others | Only `outputs`, since many licences forbid passing PDFs on. Quotes and publisher links remain; PDF links lead nowhere. |
+| To somebody who goes on working on it | The whole project folder, with the agent's records and so your conversations; they set the tool up on their computer. To look at the outputs nobody needs the tool. |
 
 Keep the agent's records to yourself: they hold your conversations. From a remote computer, copy the folder to yours; on Windows use a short path.
 
@@ -266,21 +273,22 @@ Keep the agent's records to yourself: they hold your conversations. From a remot
 | --- | --- | --- |
 | Add or replace a key | "New Zotero key" | Never via the chat: paste it into a terminal or a file the agent opens for you. |
 | Another model for a step | "Use Haiku for reading" | The agent follows a [recommendation](SKILL.md#models-for-agents) for each step; what you name goes first. |
+| Codex for reading | "Let Codex read the papers" | With the Codex command line and a ChatGPT plan: in a test on one project it read as well as Sonnet for about a third of the price, and it spares your Claude plan. It can also check and translate. Tried on Linux only. The texts go to OpenAI. |
 | Update | "Update the literature tool" | Takes effect in a new session. |
-| Remove | "Remove the tool with everything installed for it" | Says what goes and asks once: plugin, program, download cache, and uv itself when you say that nothing else needs it. Deleting your projects too needs a second yes. |
+| Remove | "Remove the tool with everything installed for it" | Says what goes and asks once: plugin and program, and uv with its download cache and Python when they came with the tool and nothing else needs them. Deleting your projects too needs a second yes. |
 
-Reading in full is what uses your plan most. How many papers fit depends on the plan, the model and the length of the papers. At the plan's limit the work stops; later "continue" goes on where it stood.
+Reading in full is what uses your plan most. How many papers fit depends on the plan, the model and the length of the papers. A plan has a limit for five hours and one for the week, and both hold for your other chats with Claude too. At a limit the work stops; later "continue" goes on where it stood.
 
 ## Limits
 
 - Windows, macOS or Linux. Tested with Claude Code.
-- The folder lies on a disk of your computer, also where OneDrive or iCloud syncs it, or on Windows on a network drive. Not on a network drive on macOS or Linux, nor on a USB stick.
-- In a synced folder work on a project from one computer at a time, and let the sync finish before you go on at another; otherwise it can keep two versions of a file. It copies your keys in `.secrets/` too. OneDrive and iCloud themselves are untested.
+- The folder lies on a disk of your computer, also where OneDrive or iCloud syncs it, or on Windows on a network drive, also one without a drive letter (`\\server\share`). Not on a network drive on macOS or Linux, nor on a USB stick.
+- In a synced folder work on a project from one computer at a time, and let the sync finish before you go on at another; otherwise it can keep two versions of a file. It copies your keys in `.secrets/` too. Tried with OneDrive on one Windows computer; iCloud is untested.
 - On Windows keep project names short and the folder's path to about 60 characters, such as `C:\Users\kim\OneDrive - Company\literature`: Windows opens no path beyond 259, and projects and PDFs need the rest.
-- On Windows close a workbook or deck before you build it again: Windows does not let an open file be replaced.
+- On Windows close a workbook or deck some seconds before you build it again: Windows does not let an open file be replaced.
 - Projects and outputs in English or German only.
 - No logins or interface keys at publishers.
 - A search can miss work. OpenAlex sees the search phrases and looked-up titles.
-- A paper found by the agent enters only if a public catalogue (OpenAlex or Crossref) knows it or its PDF is there; your own papers are always filed.
+- A paper found by the agent enters only if a public catalogue (OpenAlex or Crossref) knows it or its PDF is there; your own papers are filed without that when title, authors and year are known.
 - A filed PDF is not replaced.
 - A verified quote does not prove the statement. Outputs are a first overview, not a basis for citing: read the source.

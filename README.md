@@ -8,14 +8,14 @@
 
 ## 📌 Overview
 
-A build gives, by default:
+A finished project gives you, by default:
 
 - **Knowledge graph (HTML):** an interactive page that opens with a short answer to each guiding question and leads from question to method to work, with the links between the works.
-- **Workbook (xlsx):** a row per work with its result, its limit and the number of unchecked statements, and further sheets by method, by what builds on what, and for your own rating tables. The quotes and their pages are in the knowledge graph.
-- **Deck (pptx):** the short answers, a table of the works by topic and detail slides with figures from the PDFs; on request diagrams of how the works build on each other.
-- **BibTeX (`.bib`):** for biber, BibTeX, Citavi and Zotero.
+- **Workbook (Excel):** a row per work with its result, its limit and the number of unchecked statements, and further sheets by method, by what builds on what, and for your own rating tables. The quotes and their pages are in the knowledge graph.
+- **Slides (PowerPoint):** the short answers, a table of the works by topic and detail slides with figures from the PDFs; on request diagrams of how the works build on each other.
+- **Reference list (`.bib`):** for LaTeX, Citavi and Zotero.
 
-The project lists which of the knowledge graph, workbook and deck it wants; the `.bib` and a check report come with every build.
+You choose which of the knowledge graph, workbook and slides you want; the reference list and a check report always come with them.
 
 **Who does what.** The agent does the judgement: it talks the scope through with you, reads and classifies the works and picks the quotes. This is what uses your Claude plan. The code does the mechanics without a model call: it gathers the literature you already have, searches OpenAlex, ranks the hits, downloads open-access PDFs, names every PDF and files it by topic, finds which works cite each other, and builds the outputs.
 
@@ -35,12 +35,12 @@ A project is written in English or German, and its outputs can be built in both.
     <td width="50%"><img src="docs/images/workbook-works.png" width="100%" alt="The workbook's sheet «Works»: a row per paper with its citation, its theme and its result"></td>
   </tr>
   <tr>
-    <td>The deck starts with the short answers; each source opens the PDF at its page.</td>
+    <td>The slides start with the short answers; each source opens the PDF at its page.</td>
     <td>The workbook has a row per paper, here with three of its columns, to filter and sort.</td>
   </tr>
 </table>
 
-The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [deck](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its deck has no figures.
+The pictures show a demo project with twelve open-access arXiv papers on diffusion models for image generation. [Open the demo knowledge graph](https://rinovative.github.io/literature-evidence-map/demo/diffusion.html) in your browser, or download its [slides](docs/demo/diffusion.pptx) and [workbook](docs/demo/diffusion.xlsx). The demo leaves out the PDFs, so a PDF link only shows where the project files the PDF, and its slides have no figures.
 
 <details>
 <summary><strong>Planning a system of your own? Show the tab "Architecture"</strong></summary>
@@ -80,18 +80,30 @@ pdfs/
 
 ## ⚙️ Setup
 
-You need [Claude Code](https://code.claude.com/docs/en/overview) (in VS Code, the desktop app or a terminal) and [Git](https://git-scm.com/downloads) on Windows, macOS or Linux.
+You need [Claude Code](https://code.claude.com/docs/en/overview) (in VS Code, the desktop app or a terminal) and [Git](https://git-scm.com/downloads) on Windows, macOS or Linux. The tool itself is free and runs on your Claude plan.
 
-1. Make a folder for your literature, for example `literature`, and open Claude Code in it.
+1. Make a folder for your literature, for example `literature`, and open Claude Code in it. A folder that already holds your papers is fine too.
 2. Write in the chat:
 
    ```text
-   Set up the plugin https://github.com/Rinovative/literature-evidence-map in this folder.
+   Set up the plugin https://github.com/Rinovative/literature-evidence-map
    ```
 
-3. Claude installs the plugin, asks before it installs the tool's program, and goes on in the same chat: write what you want to do.
+3. Claude sets the plugin up for this folder only. Claude Code asks for your permission a few times on the way.
+4. Claude asks what you want to do and whether it may install the tool's program. Answer both at once, in your own words and your own language:
 
-Reading papers in full is what uses your Claude plan most. How many fit depends on the plan, the model and the length of the papers, so begin with a small first look.
+| You have | Write for example | What happens |
+| --- | --- | --- |
+| **Papers as PDFs** | Sort the PDFs in Downloads and in the folder Pumps on my desktop, don't search for more. | You get copies in a folder per topic and a map of what they say. Name the folders where they lie: you move and rename nothing. |
+| **Only a topic or a question** | What makes heat pumps quieter? I need a quick overview for Thursday. | Claude searches, downloads the free PDFs, reads and orders them. |
+| **A reference list** (`.bib`, `.ris`) | Check the entries of thesis.bib. | Each entry is looked up. You get what is wrong and a corrected copy with your citation keys, and a map if you want one. |
+| **Collections in Zotero** | Make a project of each of my three collections. | You export them once, which needs no setup; your library stays unchanged. |
+| **An idea, or an earlier chat** | Let's discuss how to detect leaks in heating pipes. Here is my chat export: … | You talk it through, with papers looked up alongside. |
+| **No plan yet** | I don't know yet what I can do with it. | Claude asks two or three questions and makes a proposal. |
+
+Before the work begins, Claude says in one message what you will get, what you can choose and how long it takes, and waits for your yes. **Your files stay as they are:** the project works on copies, and Claude asks whether it may delete the originals after copying. **Confidential files:** what Claude reads goes to Anthropic, so keep them out of the folders you name.
+
+Reading papers in full is what uses your Claude plan most, and the plan's limits hold for your other chats with Claude too. How many papers fit depends on the plan, the model and their length, so begin with a small first look, on Claude Pro with about six.
 
 <details>
 <summary><strong>Rather by hand, in a terminal</strong></summary>
@@ -108,18 +120,19 @@ claude plugin install literature-evidence-map@literature-evidence-map --scope pr
 <details>
 <summary><strong>Steps for Claude, when a user asks you to set this up</strong></summary>
 
-1. Run the two commands above in the user's folder; clone nothing into it. When the shell knows no `claude` (only the VS Code extension or the desktop app is installed), call the program this chat runs on: `"$CLAUDE_CODE_EXECPATH" plugin …` in Bash, `& $env:CLAUDE_CODE_EXECPATH plugin …` in PowerShell.
-2. `plugin list --json` names the plugin's `installPath`. Read `skills/literature-evidence-map/SKILL.md` below it completely, it holds from here on: check the folder and install the tool's command as «Workspace and installation» says.
-3. Go on in this chat with the first session as the skill describes it, without `/reload-plugins` or a new chat. In later chats in this folder the plugin loads by itself.
+1. Look where this chat runs. In the user's home folder, the root of a disk or a folder with other work, such as a code repository, first propose a folder of its own, for example `literature` in the home folder; on a yes make it, run the commands there and go on in this chat with it as the workspace. A folder with the user's papers is fine as it is.
+2. Say in two sentences what the tool gives the user (an overview of the literature on their topic: a map for the browser, an Excel table, slides if they want them) and that Claude Code now asks for a few permissions. Then run the two commands above and `claude plugin list --json` in that folder, also when the user names none, joined with `&&` in one call, so that it asks once. Clone nothing into it. When the shell knows no `claude` (only the VS Code extension or the desktop app is installed), call the program this chat runs on, in the Bash tool, on Windows too (in PowerShell the variable is empty): `"$CLAUDE_CODE_EXECPATH" plugin …`.
+3. The list names the plugin's `installPath`. In `skills/literature-evidence-map/` below it read «Workspace and installation» of `SKILL.md` and `START.md` completely, and the rest of `SKILL.md` before the work on a project begins: they hold from here on.
+4. Go on in this chat, without `/reload-plugins` or a new chat: check the folder and the program's version as «Workspace and installation» says, then continue with step 2 of «The first chat in a workspace» in `START.md`. In later chats in this folder the plugin loads by itself.
 
 </details>
 
 <details>
 <summary><strong>What gets installed, and two free additions</strong></summary>
 
-Claude asks before it installs the tool's command with [uv](https://docs.astral.sh/uv/), and uv itself if it is missing. It also updates or removes the tool when you ask; your projects stay.
+Claude asks before it installs the tool's program, which searches, downloads, checks the quotes and builds the outputs on your computer. With it come its own Python and, if it is missing, [uv](https://docs.astral.sh/uv/), a free, open-source installer by the company Astral that fetches both. All of it lies in your user folder (some 500 MB) and needs no administrator rights. Write "remove the tool" and it goes again, the plugin too; your projects stay.
 
-Two free additions are optional. The agent explains them, lets you choose and leads you through the setup:
+Two free additions are optional. You need neither to start; Claude offers them when your project needs one, explains them and leads you through the setup:
 
 - **[OpenAlex](https://openalex.org) key:** the search finds more papers.
 - **[Zotero](https://www.zotero.org)** with [a small plugin](zotero-plugin/README.md): looks by itself for PDFs that are not freely available.
@@ -130,17 +143,13 @@ Questions, problems or ideas: [open an issue](https://github.com/Rinovative/lite
 
 ## 💬 Usage
 
-Sort the literature you already have (folders with PDFs, `.bib` or `.ris` lists, Zotero collections exported with their files, other projects of this tool), discuss an idea or a question, or go on from an earlier chat; one project or many at once. The agent recommends the settings in a few sentences, shows them all when you ask, and works by itself after your confirmation. Messages could read:
+After your yes the agent works by itself; look in now and then, since a question for permission stops the work. To go on another day, open the same folder in Claude Code and write "continue". Later messages could read:
 
 ```text
-Start a new literature project on <topic>.
-Start a project from this conversation: <path to an exported chat>.
-Take the Zotero collection I exported to <folder> as the literature, without searching for more.
-Set up Zotero, so that it looks for the missing PDFs by itself.
-Make a project of each of the folders <X>, <Y> and <Z>, one after the other, without asking me in between.
-Import the PDFs I put into projects/<project>/inbox/.
 Continue <project>: search for more work on <direction> and fetch the open-access PDFs.
-Build the outputs.
+Import the PDFs I put into projects/<project>/inbox/.
+Make a project of each of the folders <X>, <Y> and <Z>, one after the other, without asking me in between.
+Set up Zotero, so that it looks for the missing PDFs by itself.
 Build the outputs in English as well.
 Cut the .bib to the citations of my paper <paper>.aux.
 ```
@@ -166,7 +175,7 @@ The [user guide](plugins/literature-evidence-map/skills/literature-evidence-map/
 └── projects/
     └── <project>/             # one folder per literature project
         ├── <project>/         # the folder to pass on or download
-        │   ├── outputs/       # what you open: knowledge graph, workbook, deck and .bib of the last build
+        │   ├── outputs/       # what you open: knowledge graph, workbook, slides and .bib of the last build
         │   └── pdfs/          # the PDFs of the works, in a folder per topic cluster and sub-theme
         ├── inbox/             # your own PDFs, to be imported; emptied once they are filed
         └── records/           # kept by the agent: settings, works, taxonomy, candidates, reports
@@ -174,7 +183,7 @@ The [user guide](plugins/literature-evidence-map/skills/literature-evidence-map/
 
 </details>
 
-**Your data.** Projects stay in your folder. Claude receives what the agent reads and your chat, as in every Claude Code session; the catalogues OpenAlex, Crossref and arXiv receive search phrases, titles and ids of papers, and the sites that offer a free PDF, such as PubMed Central, the request for it. Zotero is asked only when you set it up. To share a project, pass on its inner `<project>/` folder as a whole, where the links to the PDFs work. Many papers are under a licence that does not allow passing their PDFs on; then share `outputs/` alone, which still shows the quotes with their pages. `records/` holds your conversations with the agent and stays with you.
+**Your data.** Projects stay in your folder. Anthropic receives what the agent reads and your chat, as in every Claude Code session; the catalogues OpenAlex, Crossref and arXiv receive search phrases, titles and ids of papers, and the sites that offer a free PDF, such as PubMed Central, the request for it. Zotero is asked only when you set it up. To share a project, pass on its inner `<project>/` folder as a whole, where the links to the PDFs work. Many papers are under a licence that does not allow passing their PDFs on; then share `outputs/` alone, which still shows the quotes with their pages. `records/` holds your conversations with the agent and stays with you.
 
 ## 📂 Repository Structure
 

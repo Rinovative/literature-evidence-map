@@ -77,7 +77,7 @@ def test_the_temporary_folder_of_this_machine_lies_on_a_supported_file_system(tm
 
 @pytest.mark.parametrize(
     ("waits", "failures", "error"),
-    [((0, 0), 2, None), ((0, 0), 9, "{path} is open in another program"), ((), 9, "^held$")],
+    [((0, 0), 2, None), ((0, 0), 9, "{path}, mostly because another program .* has it open"), ((), 9, "^held$")],
     ids=["further-try", "named", "own-error"],
 )
 def test_retry_runs_the_step_again_after_a_permission_error_and_raises_when_it_never_succeeds(

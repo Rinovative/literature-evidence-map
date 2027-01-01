@@ -112,6 +112,8 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
 - Copy a quote verbatim from one page, at least 20 letters, without a formula, a line number of your reading tool or a `=== page N ===` line.
 - A `\N{REPLACEMENT CHARACTER}` in the text is a sign the PDF does not name: take a passage without it where one says the same, otherwise copy it as
   it stands.
+- Where the text joins a reference number to a word (`capacity18`, `model19,22`), take the number into the quote or end it before that word: a
+  quote that stops between them is not found.
 - `quote` is the passage a reader sees first, and its page the one the outputs name; the `supporting` ones are folded below it: choose the one that
   by itself says most of what the statement says, a whole sentence rather than a fragment. Take it from the body: results, method, conclusion or a
   caption; abstract and introduction serve only as a further passage, or where the statement stands nowhere else.
@@ -119,7 +121,7 @@ quote carries its statement is your judgment. Write all texts in {language}. Rea
   at home or in every setting, a failed run). A result that holds for one of several objects names that object.
 - Every part of a statement stands in one of its quotes: the finding, what it is compared with, the condition it holds under. Add a `supporting`
   passage for each part `quote` leaves open, as many as that takes and none that only repeats. Drop a part no passage holds.
-- More passages never make a statement longer: it stays one short sentence with the one finding that counts for this project.
+- More passages never make a statement longer: it stays one short sentence with one finding.
 - `page` is the N of the page's `=== page N ===` line, `place` the section, table, figure or equation («Sec. 4.2», «Table 1»).
 - Claim no more than the quotes carry: a simulated result stays «in simulation».
 
@@ -144,6 +146,18 @@ quotation mark or a `#` in it breaks the file otherwise; put another text that h
 
 ```yaml
 {example}```
+
+## Before you finish a file
+Go through it once more with the paper beside it and repair it; a line on a field this project or work does not have falls away:
+- `result` says the main result: what abstract, main table and conclusion put first, with what it is compared with and by how much. A side
+  experiment (an ablation, a transfer to other data) never stands there instead.
+- `limit` names the main limit the paper gives of the method, not of one side experiment, and says so where the gain does not hold in every case.
+- Every step the authors name as their own contribution is described in the `how` of an implementation, not only assigned as a building block.
+- A work whose data, benchmark, network, code or own equations go into the paper's method or tests is `uses`, also when the paper compares itself
+  with it; one it only compares its results with, run as a baseline or as reported, is `compares`, and one it develops further is `extends`.
+- Every assigned building block and every matrix code but `\N{EN DASH}` and `?` is shown by a quote of its entry; drop the one that is not. Look at
+  each matrix column once.
+- Every part of a text with quotes stands in one of them, units included.
 
 ## Answer
 One line per work: its key, «written» or why not (also when the paper gives nothing beyond what is filed), which pages you did not read, what you
